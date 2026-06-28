@@ -1,0 +1,65 @@
+// function will only calculate the results, not populate the final DF
+//function either get yfinance df, or nothing
+
+[
+  "symbol",
+  "date",
+  "open",
+  "close",
+  "high",
+  "low",
+  "gap",  //Gal
+  "preformance_last_5_buissness_days",   //Gal
+  "preformance_last_25_buissness_days",   //Gal
+  "atr",   //Noam
+  "sma_20",  //Noam
+  "sma_50",  //Noam
+  "sma_150",  //Noam
+  "ema_20",  //Gal
+  "ema_50",  //Gal
+  "ema_150",  //Gal
+  "sma_20_change",  //Gal
+  "sma_50_change",  //Gal
+  "sma_150_change",  //Gal
+  "sma_50_more_than_sma_150",  //Gal
+  "open/close/high/low for last 20 days... (in % relative to last close)",  //Ilay  - result["Open"][8] = % from close of 9 days ago to open of 8 days ago
+  "current RSI",  //Noam
+  "current CCI",  //Noam
+//  "big_strong_line",  //Noam
+  "bitcoin_price_pct",  //Noam
+  "crypto_fear_greed_index",  //Noam
+  "double_bottom",  //Noam
+  "ethereum_price_pct",  //Noam
+  "ftse100_value_pct",  //Noam
+  "global_temperature",  //Noam
+  "global_wind_speed",  //Noam
+  "golden cross",  //Noam
+  "gold price",  //Noam
+  "losing_momentum",  //Noam
+  "micho",  //Noam
+  "micho_100",  //Noam
+  "micho_150",  //Noam
+  "micho_20",  //Noam
+  "micho_50",  //Noam
+  "nasdaq_value_pct",  //Noam
+  "nikkei225_value_pct",  //Noam
+  "recent_earthquakes_count",  //Noam
+  "rhns_outcome",  //Noam
+  "rsi_cross",  //Gal
+  "sp500_value_pct",  //Noam
+  "volume_difference_from_avg",  //Gal
+  "lc_red",  //Noam
+  "lc_green",  //Noam
+  "lc_full",  //Noam
+  "lc_bullish",  //Noam
+  "lc_inverted_hammer",  //Noam
+  "lc_tweezer_bottom",  //Noam
+  "lc_three_white_soldiers",  //Noam
+  "lc_rising_three",  //Noam
+  "week_day__friday", //one hot encoding  //Ilay
+  "week_day__monday",//one hot encoding   //Ilay
+  "week_day__thursday",//one hot encoding   //Ilay
+  "week_day__tuesday",//one hot encoding   //Ilay
+  "week_day__wednesday",//one hot encoding   //Ilay
+  "fibonacci",  //Noam
+]
