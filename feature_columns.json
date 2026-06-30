@@ -23,8 +23,8 @@
   "sma_150_change",  //Gal
   "sma_50_more_than_sma_150",  //Gal
   "open/close/high/low for last 20 days... (in % relative to last close)",  //Ilay  - result["Open"][8] = % from close of 9 days ago to open of 8 days ago
-  "current RSI",  //Noam
-  "current CCI",  //Noam
+  "current_RSI",  //Noam
+  "current_CCI",  //Noam
 //  "big_strong_line",  //Noam
   "bitcoin_price_pct",  //Noam
   "crypto_fear_greed_index",  //Noam
@@ -33,8 +33,8 @@
   "ftse100_value_pct",  //Noam
   "global_temperature",  //Noam
   "global_wind_speed",  //Noam
-  "golden cross",  //Noam
-  "gold price",  //Noam
+  "golden_cross",  //Noam
+  "gold_price",  //Noam
   "losing_momentum",  //Noam
   "micho",  //Noam
   "micho_100",  //Noam
