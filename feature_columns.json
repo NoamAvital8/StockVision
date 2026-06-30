@@ -8,20 +8,20 @@
   "close",
   "high",
   "low",
-  "gap",  //Gal
-  "preformance_last_5_buissness_days",   //Gal
-  "preformance_last_25_buissness_days",   //Gal
+  "gap",  //Gal -> Done
+  "preformance_last_5_buissness_days",   //Gal -> Done
+  "preformance_last_25_buissness_days",   //Gal -> Done
   "atr",   //Noam
   "sma_20",  //Noam
   "sma_50",  //Noam
   "sma_150",  //Noam
-  "ema_20",  //Gal
-  "ema_50",  //Gal
-  "ema_150",  //Gal
-  "sma_20_change",  //Gal
-  "sma_50_change",  //Gal
-  "sma_150_change",  //Gal
-  "sma_50_more_than_sma_150",  //Gal
+  "ema_20",  //Gal -> Done
+  "ema_50",  //Gal -> Done
+  "ema_150",  //Gal -> Done
+  "sma_20_change",  //Gal -> Done
+  "sma_50_change",  //Gal -> Done
+  "sma_150_change",  //Gal -> Done
+  "sma_50_more_than_sma_150",  //Gal -> Done
   "open/close/high/low for last 20 days... (in % relative to last close)",  //Ilay  - result["Open"][8] = % from close of 9 days ago to open of 8 days ago
   "current_RSI",  //Noam
   "current_CCI",  //Noam
@@ -45,10 +45,10 @@
   "nikkei225_value_pct",  //Noam
   "recent_earthquakes_count",  //Noam
   "rhns_outcome",  //Noam
-  "rsi_above_x",//Gal
-  "rsi_under_y", //Gal
+  "rsi_above_x",//Gal -> Done
+  "rsi_under_y", //Gal -> Done
   "sp500_value_pct",  //Noam
-  "volume_difference_from_avg",  //Gal
+  "volume_difference_from_avg",  //Gal -> Done
   "lc_red",  //Noam
   "lc_green",  //Noam
   "lc_full",  //Noam
