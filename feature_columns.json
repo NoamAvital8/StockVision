@@ -11,10 +11,10 @@
   "gap",  //Gal -> Done
   "preformance_last_5_buissness_days",   //Gal -> Done
   "preformance_last_25_buissness_days",   //Gal -> Done
-  "atr",   //Noam
-  "sma_20",  //Noam
-  "sma_50",  //Noam
-  "sma_150",  //Noam
+  "atr",   //Noam✅
+  "sma_20",  //Noam✅
+  "sma_50",  //Noam✅
+  "sma_150",  //Noam✅
   "ema_20",  //Gal -> Done
   "ema_50",  //Gal -> Done
   "ema_150",  //Gal -> Done
@@ -23,44 +23,42 @@
   "sma_150_change",  //Gal -> Done
   "sma_50_more_than_sma_150",  //Gal -> Done
   "open/close/high/low for last 20 days... (in % relative to last close)",  //Ilay  - result["Open"][8] = % from close of 9 days ago to open of 8 days ago
-  "current_RSI",  //Noam
-  "current_CCI",  //Noam
-//  "big_strong_line",  //Noam
-  "bitcoin_price_pct",  //Noam
-  "crypto_fear_greed_index",  //Noam
-  "double_bottom",  //Noam
-  "ethereum_price_pct",  //Noam
-  "ftse100_value_pct",  //Noam
-  "global_temperature",  //Noam
-  "global_wind_speed",  //Noam
-  "golden_cross",  //Noam
-  "gold_price",  //Noam
-  "losing_momentum",  //Noam
-  "micho",  //Noam
-  "micho_100",  //Noam
-  "micho_150",  //Noam
-  "micho_20",  //Noam
-  "micho_50",  //Noam
-  "nasdaq_value_pct",  //Noam
-  "nikkei225_value_pct",  //Noam
-  "recent_earthquakes_count",  //Noam
-  "rhns_outcome",  //Noam
-  "rsi_above_x",//Gal -> Done
-  "rsi_under_y", //Gal -> Done
-  "sp500_value_pct",  //Noam
+  "current RSI",  //Noam✅
+  "current CCI",  //Noam✅
+  "big_strong_line",  //Noam✅
+  "crypto_fear_greed_index",  //Noam✅
+  "double_bottom",  //Noam✅
+  "bitcoin_price_pct",  //Noam✅
+  "ethereum_price_pct",  //Noam✅
+  "ftse100_value_pct",  //Noam✅
+  "nasdaq_value_pct",  //Noam✅
+  "nikkei225_value_pct",  //Noam✅
+  "sp500_value_pct",  //Noam✅
+  "gold_value_pct",  //Noam✅
+  "oil_value_pct",  //Noam✅
+  "golden cross",  //Noam✅
+  "losing_momentum",  //Noam✅
+  "micho",  //Noam✅
+  "micho_20",  //Noam✅
+  "micho_50",  //Noam✅
+  "micho_100",  //Noam✅
+  "micho_150",  //Noam✅
+  "reversal head and shoulders",  //Noam✅
+  "rsi_cross",  //Gal -> Done
   "volume_difference_from_avg",  //Gal -> Done
-  "lc_red",  //Noam
-  "lc_green",  //Noam
-  "lc_full",  //Noam
-  "lc_bullish",  //Noam
-  "lc_inverted_hammer",  //Noam
-  "lc_tweezer_bottom",  //Noam
-  "lc_three_white_soldiers",  //Noam
-  "lc_rising_three",  //Noam
+  "lc_red",  //Noam✅
+  "lc_green",  //Noam✅
+  "lc_full",  //Noam✅
+  "lc_bullish",  //Noam✅
+  "lc_inverted_hammer",  //Noam✅
+  "lc_tweezer_bottom",  //Noam✅
+  "lc_three_white_soldiers",  //Noam✅
+  "lc_rising_three",  //Noam✅
   "week_day__friday", //one hot encoding  //Ilay
   "week_day__monday",//one hot encoding   //Ilay
   "week_day__thursday",//one hot encoding   //Ilay
   "week_day__tuesday",//one hot encoding   //Ilay
   "week_day__wednesday",//one hot encoding   //Ilay
-  "fibonacci",  //Noam
+  "fibonacci", //Noam✅
+  "next_market_day_one_hot" //Noam✅
 ]
