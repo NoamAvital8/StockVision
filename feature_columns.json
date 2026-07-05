@@ -24,7 +24,7 @@ Precision=Tp/(Tp+Fp)  over the next thing: "model predictes if the stock price w
   "sma_20_change",  //Gal -> Done
   "sma_50_change",  //Gal -> Done
   "sma_150_change",  //Gal -> Done
-  "sma_50_more_than_sma_150",  //Gal -> Done
+  "sma_50_more_than_sma_150",  //Gal -> No need for a function
   "open/close/high/low for last 20 days... (in % relative to last close)",  //Ilay  - result["Open"][8] = % from close of 9 days ago to open of 8 days ago
   "current RSI",  //Noam✅
   "current CCI",  //Noam✅
@@ -47,7 +47,8 @@ Precision=Tp/(Tp+Fp)  over the next thing: "model predictes if the stock price w
   "micho_100",  //Noam✅
   "micho_150",  //Noam✅
   "reversal head and shoulders",  //Noam✅
-  "rsi_cross",  //Gal -> Done
+  "rsi_above_x", //Gal -> No need for a function
+  "rsi_under_y", //Gal -> No need for a function
   "volume_difference_from_avg",  //Gal -> Done
   "lc_red",  //Noam✅
   "lc_green",  //Noam✅
