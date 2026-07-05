@@ -1,5 +1,8 @@
 // function will only calculate the results, not populate the final DF
 //function either get yfinance df, or nothing
+// The matric we will start with to estimate the model performance is 
+Precision=Tp/(Tp+Fp)  over the next thing: "model predictes if the stock price will reach an increase of x% before a decrease of y% from the given date". 
+
 
 [
   "symbol",
