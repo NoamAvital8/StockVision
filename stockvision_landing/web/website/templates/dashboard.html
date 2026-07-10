@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | דשבורד{% endblock %}
+
+{% block content %}
+<main class="placeholder-main">
+  <section class="placeholder-card">
+    <p class="section-kicker">StockVision</p>
+    <h1>ברוך הבא, {{ username }}</h1>
+    <p>זהו דשבורד מקומי בסיסי. נתוני מניות, מודלים, התראות ורשימות מעקב ימומשו בהמשך.</p>
+    <div class="placeholder-actions">
+      <a class="cta-button cta-primary" href="{{ url_for('views.home') }}">חזרה לדף הבית</a>
+      <a class="cta-button cta-secondary" href="{{ url_for('auth.logout') }}">התנתק</a>
+    </div>
+  </section>
+</main>
+{% endblock %}

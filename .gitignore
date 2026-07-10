@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.db
+web/instance/*.db
+stockvision_landing/web/instance/*.db
+.pytest_cache/
+.DS_Store
