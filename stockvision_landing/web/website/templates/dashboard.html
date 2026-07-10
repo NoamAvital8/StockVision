@@ -1,17 +1,89 @@
 {% extends "base.html" %}
 
-{% block title %}StockVision | דשבורד{% endblock %}
+{% block title %}StockVision | Stock dashboard{% endblock %}
 
 {% block content %}
-<main class="placeholder-main">
-  <section class="placeholder-card">
-    <p class="section-kicker">StockVision</p>
-    <h1>ברוך הבא, {{ username }}</h1>
-    <p>זהו דשבורד מקומי בסיסי. נתוני מניות, מודלים, התראות ורשימות מעקב ימומשו בהמשך.</p>
-    <div class="placeholder-actions">
-      <a class="cta-button cta-primary" href="{{ url_for('views.home') }}">חזרה לדף הבית</a>
-      <a class="cta-button cta-secondary" href="{{ url_for('auth.logout') }}">התנתק</a>
+<main class="stock-dashboard-page">
+  <div class="dashboard-train" aria-hidden="true">
+    <img src="{{ url_for('static', filename='images/train-no-background-animated.gif') }}" alt="">
+  </div>
+
+  <section class="stock-dashboard-shell">
+    <div class="dashboard-intro">
+      <div>
+        <p class="section-kicker">STOCK DASHBOARD</p>
+        <h1>Good to see you, {{ username }}</h1>
+        <p>One focused view of Apple Inc. with price movement, technical signals, and the model recommendation.</p>
+      </div>
+      <div class="dashboard-search" role="search">
+        <span aria-hidden="true">⌕</span>
+        <input aria-label="Search a stock" placeholder="Search a symbol or company" value="AAPL">
+        <button type="button">Search</button>
+      </div>
     </div>
+
+    <section class="stock-hero-panel" aria-label="Apple stock summary">
+      <div class="company-summary">
+        <div class="company-logo">A</div>
+        <div>
+          <div class="company-name-row"><h2>Apple Inc.</h2><span class="market-badge">NASDAQ</span></div>
+          <p>AAPL · Technology · Consumer Electronics</p>
+          <span class="market-status"><i></i> Market closed · 16:00 ET</span>
+        </div>
+      </div>
+      <div class="dashboard-price">
+        <span>Current price</span>
+        <strong>$175.43</strong>
+        <b>+2.45 <small>(+1.42%)</small> ↑</b>
+      </div>
+      <div class="ai-signal">
+        <span>StockVision signal</span>
+        <strong>BUY</strong>
+        <small>High confidence</small>
+        <div class="signal-score" aria-label="Confidence score 78 out of 100"><b>78</b><span>/100</span></div>
+      </div>
+    </section>
+
+    <section class="dashboard-layout">
+      <article class="stock-chart-card">
+        <div class="card-heading">
+          <div><span>PRICE PERFORMANCE</span><h2>AAPL price chart</h2></div>
+          <div class="range-tabs" aria-label="Chart period"><button>1D</button><button>1W</button><button>1M</button><button>3M</button><button class="selected">1Y</button><button>ALL</button></div>
+        </div>
+        <div class="chart-legend"><span><i class="legend-price"></i>Price</span><span><i class="legend-average"></i>50-day average</span></div>
+        <svg class="stock-page-chart" viewBox="0 0 900 330" role="img" aria-label="Mock AAPL one year price chart">
+          <defs><linearGradient id="chartFill" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#21dc8b" stop-opacity=".30"/><stop offset="1" stop-color="#21dc8b" stop-opacity="0"/></linearGradient></defs>
+          <g class="stock-chart-grid"><line x1="55" y1="45" x2="840" y2="45"/><line x1="55" y1="105" x2="840" y2="105"/><line x1="55" y1="165" x2="840" y2="165"/><line x1="55" y1="225" x2="840" y2="225"/><line x1="55" y1="285" x2="840" y2="285"/></g>
+          <path class="stock-chart-area" d="M55 238 L100 223 L145 237 L190 205 L235 186 L280 195 L325 154 L370 173 L415 142 L460 156 L505 128 L550 145 L595 109 L640 122 L685 87 L730 105 L775 66 L820 79 L840 56 L840 285 L55 285 Z"/>
+          <polyline class="stock-average-line" points="55,225 100,218 145,210 190,202 235,190 280,184 325,174 370,164 415,154 460,147 505,137 550,130 595,119 640,111 685,100 730,92 775,80 820,70 840,63"/>
+          <polyline class="stock-price-line" points="55,238 100,223 145,237 190,205 235,186 280,195 325,154 370,173 415,142 460,156 505,128 550,145 595,109 640,122 685,87 730,105 775,66 820,79 840,56"/>
+          <circle class="stock-current-dot" cx="840" cy="56" r="7"/>
+          <g class="stock-chart-labels"><text x="12" y="49">190</text><text x="12" y="109">175</text><text x="12" y="169">160</text><text x="12" y="229">145</text><text x="55" y="315">AUG</text><text x="245" y="315">OCT</text><text x="435" y="315">DEC</text><text x="625" y="315">FEB</text><text x="785" y="315">APR</text></g>
+        </svg>
+      </article>
+
+      <aside class="watchlist-card">
+        <div class="card-heading"><div><span>YOUR WATCHLIST</span><h2>Market pulse</h2></div><button class="add-stock" type="button">+ Add</button></div>
+        <div class="watchlist-item active"><span class="watch-symbol">AAPL</span><span>Apple Inc.</span><strong>$175.43 <b>+1.42%</b></strong></div>
+        <div class="watchlist-item"><span class="watch-symbol">NVDA</span><span>NVIDIA Corp.</span><strong>$121.67 <b>+2.18%</b></strong></div>
+        <div class="watchlist-item"><span class="watch-symbol">MSFT</span><span>Microsoft Corp.</span><strong>$449.78 <b>+0.64%</b></strong></div>
+        <div class="watchlist-item"><span class="watch-symbol">TSLA</span><span>Tesla Inc.</span><strong>$193.57 <b class="negative">-0.88%</b></strong></div>
+        <a class="watchlist-link" href="#">View full watchlist →</a>
+      </aside>
+    </section>
+
+    <section class="signal-grid">
+      <article class="signal-card"><span>RSI (14)</span><strong>62.3</strong><p class="neutral">Neutral · not overbought</p><div class="progress-track"><i style="width:62%"></i></div></article>
+      <article class="signal-card"><span>MACD</span><strong>1.25</strong><p class="positive">Bullish crossover</p><svg viewBox="0 0 150 38" aria-hidden="true"><polyline class="spark-green" points="2,33 22,30 42,31 62,23 82,25 102,16 122,19 148,4"/></svg></article>
+      <article class="signal-card"><span>50-DAY AVG.</span><strong>$172.45</strong><p class="positive">Price above average</p><svg viewBox="0 0 150 38" aria-hidden="true"><polyline class="spark-blue" points="2,32 23,31 44,28 65,29 86,22 107,19 128,15 148,7"/></svg></article>
+      <article class="signal-card"><span>VOLUME</span><strong>1.32×</strong><p class="neutral">Above 30-day average</p><svg viewBox="0 0 150 38" aria-hidden="true"><polyline class="spark-purple" points="2,31 22,27 42,30 62,17 82,24 102,14 122,21 148,5"/></svg></article>
+    </section>
+
+    <section class="insight-grid">
+      <article class="prediction-card"><span>MODEL OUTLOOK · NEXT 7 DAYS</span><h2>Positive momentum likely to continue</h2><p>The mock model sees a bullish technical setup with price holding above its moving average and strong relative volume.</p><div><b>72%</b><span>estimated probability of an upward move</span></div></article>
+      <article class="levels-card"><span>KEY LEVELS</span><div><p>Resistance</p><strong>$180.00</strong></div><div><p>Support</p><strong>$169.20</strong></div><div><p>Stop-loss guide</p><strong>$166.80</strong></div></article>
+      <article class="news-card"><span>RECENT NEWS</span><h2>Apple announces expanded on-device AI features</h2><p>Illustrative news card for the dashboard mockup.</p><a href="#">Read analysis →</a></article>
+    </section>
   </section>
 </main>
 {% endblock %}
