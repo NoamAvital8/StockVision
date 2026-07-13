@@ -85,71 +85,28 @@
       {% endif %}
     </section>
 
-    <section class="detail-grid">
-      <article class="content-panel">
-        <div class="panel-heading">
-          <div>
-            <p class="section-kicker">Indicators</p>
-            <h2>אינדיקטורים טכניים</h2>
-          </div>
+    <section class="content-panel indicator-section-panel">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">Indicators</p>
+          <h2>אינדיקטורים</h2>
         </div>
-        <div class="indicator-grid">
-          {% for indicator in stock.indicator_cards %}
-          <div class="indicator-card">
-            <span>{{ indicator.label }}</span>
-            <strong class="{{ indicator.class }}">{{ indicator.value }}</strong>
-            <small>{{ indicator.note }}</small>
+      </div>
+      <div class="indicator-sections">
+        {% for section in stock.indicator_sections %}
+        <section class="indicator-group">
+          <h3>{{ section.title }}</h3>
+          <div class="indicator-grid">
+            {% for indicator in section.cards %}
+            <div class="indicator-card">
+              <span>{{ indicator.label }}</span>
+              <strong class="{{ indicator.class }}">{{ indicator.value }}</strong>
+            </div>
+            {% endfor %}
           </div>
-          {% endfor %}
-        </div>
-      </article>
-
-      <article class="content-panel technical-summary {{ stock.technical_summary.tone }}">
-        <p class="section-kicker">Technical</p>
-        <h2>{{ stock.technical_summary.title }}</h2>
-        {% for message in stock.technical_summary.messages %}
-        <p>{{ message }}</p>
+        </section>
         {% endfor %}
-        <small>{{ stock.technical_summary.disclaimer }}</small>
-      </article>
-    </section>
-
-    <section class="detail-grid">
-      <article class="content-panel">
-        <div class="panel-heading">
-          <div>
-            <p class="section-kicker">Fibonacci</p>
-            <h2>איתות פיבונאצ'י</h2>
-          </div>
-        </div>
-        <div class="fib-table">
-          <div>
-            <span>{{ stock.fibonacci_signal.label }}</span>
-            <strong class="{{ stock.fibonacci_signal.class }}">{{ stock.fibonacci_signal.value }}</strong>
-          </div>
-        </div>
-      </article>
-
-      <article class="content-panel">
-        <div class="panel-heading">
-          <div>
-            <p class="section-kicker">stockdata</p>
-            <h2>מאפיינים מקומיים</h2>
-          </div>
-        </div>
-        {% if stock.feature_summary %}
-        <div class="feature-summary-grid">
-          {% for feature in stock.feature_summary %}
-          <div>
-            <span>{{ feature.label }}</span>
-            <strong class="{{ feature.class }}">{{ feature.value }}</strong>
-          </div>
-          {% endfor %}
-        </div>
-        {% else %}
-        <p class="muted-copy">לא נמצאו מאפיינים מקומיים עבור הסימול הזה.</p>
-        {% endif %}
-      </article>
+      </div>
     </section>
   {% endif %}
 </main>

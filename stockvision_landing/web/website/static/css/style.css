@@ -1323,10 +1323,25 @@ svg {
   direction: ltr;
 }
 
-.detail-grid {
+.indicator-section-panel {
+  overflow: visible;
+}
+
+.indicator-sections {
   display: grid;
-  grid-template-columns: minmax(0, 1.45fr) minmax(300px, 0.85fr);
   gap: 22px;
+}
+
+.indicator-group {
+  display: grid;
+  gap: 12px;
+}
+
+.indicator-group h3 {
+  margin: 0;
+  color: #d9e1f2;
+  font-size: 1rem;
+  letter-spacing: 0;
 }
 
 .indicator-grid {
@@ -1334,32 +1349,14 @@ svg {
 }
 
 .indicator-card {
-  min-height: 122px;
+  min-height: 96px;
   padding: 14px;
 }
 
 .indicator-card strong {
   display: block;
-  margin: 7px 0 3px;
+  margin-top: 7px;
   font-size: 1.22rem;
-}
-
-.technical-summary p {
-  color: var(--muted);
-  line-height: 1.75;
-}
-
-.technical-summary small {
-  color: #fff2c7;
-  font-weight: 800;
-}
-
-.technical-summary.positive {
-  border-color: rgba(33, 220, 139, 0.28);
-}
-
-.technical-summary.warning {
-  border-color: rgba(245, 196, 81, 0.34);
 }
 
 .fib-table {
@@ -1479,8 +1476,7 @@ svg {
   }
 
   .page-hero,
-  .stock-title-grid,
-  .detail-grid {
+  .stock-title-grid {
     grid-template-columns: 1fr;
   }
 

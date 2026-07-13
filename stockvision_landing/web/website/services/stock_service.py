@@ -17,11 +17,11 @@ except ImportError:  # pragma: no cover - handled gracefully at runtime
 
 try:
     import plotly.graph_objects as go
-    from plotly.offline import plot
+    from plotly.io import to_html
     from plotly.subplots import make_subplots
 except ImportError:  # pragma: no cover - handled gracefully at runtime
     go = None
-    plot = None
+    to_html = None
     make_subplots = None
 
 
@@ -427,10 +427,8 @@ def build_stock_context(symbol, period=DEFAULT_RANGE):
         "chart_html": build_candlestick_chart(symbol, candles),
         "price": price_summary,
         "indicators": indicators,
-        "indicator_cards": build_indicator_cards(indicators),
+        "indicator_sections": build_indicator_sections(indicators, fibonacci_signal),
         "fibonacci_signal": fibonacci_signal,
-        "feature_summary": build_feature_summary(local_features),
-        "technical_summary": build_technical_summary(indicators, price_summary),
         "data_source": describe_source(chart_history),
         "data_notice": data_notice,
         "error_message": error_message,
@@ -540,64 +538,77 @@ def calculate_indicators(candles, local_features):
     }
 
 
-def build_indicator_cards(indicators):
+def build_indicator_sections(indicators, fibonacci_signal):
     return [
-        indicator_card(
-            "RSI 14",
-            indicators["rsi"],
-            note_for_rsi(indicators["rsi"]),
-            css_class=class_for_rsi(indicators["rsi"]),
-        ),
-        indicator_card("MACD", indicators["macd"], css_class="technical-value"),
-        indicator_card(
-            "SMA 20",
-            indicators["sma_20"],
-            formatter=format_price,
-            css_class="technical-value",
-        ),
-        indicator_card(
-            "SMA 50",
-            indicators["sma_50"],
-            formatter=format_price,
-            css_class="technical-value",
-        ),
-        indicator_card(
-            indicators["sma_long_label"],
-            indicators["sma_long"],
-            formatter=format_price,
-            css_class="technical-value",
-        ),
-        indicator_card(
-            "EMA 20",
-            indicators["ema_20"],
-            formatter=format_price,
-            css_class="technical-value",
-        ),
-        indicator_card(
-            "CCI",
-            indicators["cci"],
-            note_for_cci(indicators["cci"]),
-            css_class=class_for_cci(indicators["cci"]),
-        ),
-        indicator_card("ATR %", indicators["atr_pct"], suffix="%", css_class="technical-value"),
-        indicator_card(
-            "Volume",
-            indicators["volume"],
-            formatter=format_compact_number,
-            css_class="technical-value",
-        ),
-        status_indicator_card("Golden Cross", detected_status(indicators["golden_cross"])),
-        status_indicator_card("Double Bottom", indicators["double_bottom_status"]),
-        status_indicator_card("Head & Shoulders", detected_status(indicators["head_shoulders"])),
+        {
+            "title": "Technical",
+            "cards": [
+                indicator_card(
+                    "RSI 14",
+                    indicators["rsi"],
+                    css_class=class_for_rsi(indicators["rsi"]),
+                ),
+                indicator_card("MACD", indicators["macd"], css_class="technical-value"),
+                indicator_card(
+                    "CCI",
+                    indicators["cci"],
+                    css_class=class_for_cci(indicators["cci"]),
+                ),
+                indicator_card("ATR %", indicators["atr_pct"], suffix="%", css_class="technical-value"),
+                indicator_card(
+                    "Volume",
+                    indicators["volume"],
+                    formatter=format_compact_number,
+                    css_class="technical-value",
+                ),
+            ],
+        },
+        {
+            "title": "Moving averages",
+            "cards": [
+                indicator_card(
+                    "SMA 20",
+                    indicators["sma_20"],
+                    formatter=format_price,
+                    css_class="technical-value",
+                ),
+                indicator_card(
+                    "SMA 50",
+                    indicators["sma_50"],
+                    formatter=format_price,
+                    css_class="technical-value",
+                ),
+                indicator_card(
+                    indicators["sma_long_label"],
+                    indicators["sma_long"],
+                    formatter=format_price,
+                    css_class="technical-value",
+                ),
+                indicator_card(
+                    "EMA 20",
+                    indicators["ema_20"],
+                    formatter=format_price,
+                    css_class="technical-value",
+                ),
+            ],
+        },
+        {
+            "title": "Strategies",
+            "cards": [
+                status_indicator_card("Golden Cross", detected_status(indicators["golden_cross"])),
+                status_indicator_card("Double Bottom", indicators["double_bottom_status"]),
+                status_indicator_card("Head & Shoulders", detected_status(indicators["head_shoulders"])),
+                fibonacci_signal,
+            ],
+        },
     ]
 
 
-def indicator_card(label, value, note=None, suffix="", formatter=None, css_class=None):
+def indicator_card(label, value, suffix="", formatter=None, css_class=None):
     formatter = formatter or format_number
     return {
         "label": label,
         "value": formatter(value) if not suffix else f"{format_number(value)}{suffix}" if value is not None else "לא זמין",
-        "note": note or ("מחושב מנתוני מחיר" if value is not None else "לא זמין"),
         "class": css_class or indicator_class(value),
     }
 
@@ -606,37 +617,8 @@ def status_indicator_card(label, status):
     return {
         "label": label,
         "value": status,
-        "note": "local CSV strategy feature",
         "class": "strategy-status",
     }
-
-
-def build_feature_summary(local_features):
-    if not local_features:
-        return []
-
-    feature_keys = [
-        ("gap", "Gap"),
-        ("performance_5", "Performance 5"),
-        ("performance_25", "Performance 25"),
-        ("sma_50_over_sma_150", "SMA50 מעל SMA150"),
-        ("golden_cross", "Golden Cross"),
-        ("double_bottom", "Double Bottom"),
-        ("reversal_head_and_shoulders", "Head & Shoulders"),
-    ]
-
-    summary = []
-    for key, label in feature_keys:
-        value = local_features.get(key)
-        if value is not None:
-            summary.append(
-                {
-                    "label": label,
-                    "value": format_feature_value(key, value),
-                    "class": feature_value_class(key),
-                }
-            )
-    return summary
 
 
 def build_fibonacci_signal(local_features):
@@ -646,63 +628,15 @@ def build_fibonacci_signal(local_features):
     return {"label": "Fibonacci", "value": "not detected", "class": "strategy-status"}
 
 
-def feature_value_class(key):
-    if key in ("golden_cross", "double_bottom", "reversal_head_and_shoulders"):
-        return "strategy-status"
-    return "technical-value"
-
-
-def build_technical_summary(indicators, price_summary):
-    messages = []
-    tone = "neutral"
-    rsi = indicators.get("rsi")
-    last_price = price_summary.get("last")
-    sma_50 = indicators.get("sma_50")
-    sma_long = indicators.get("sma_long")
-
-    if rsi is not None:
-        if rsi > 70:
-            messages.append("RSI גבוה מ-70: זהירות מאפשרות למצב קניית יתר.")
-            tone = "warning"
-        elif rsi < 30:
-            messages.append("RSI נמוך מ-30: קיימת אפשרות להתאוששות טכנית.")
-            tone = "positive"
-
-    if last_price is not None and sma_50 is not None:
-        if last_price > sma_50 and (sma_long is None or sma_50 > sma_long):
-            messages.append("המחיר מעל SMA50 והמגמה נראית חיובית בטווח הנבדק.")
-            tone = "positive" if tone != "warning" else tone
-        elif last_price < sma_50:
-            messages.append("המחיר מתחת ל-SMA50: המגמה הטכנית חלשה יותר.")
-            tone = "warning"
-
-    if indicators.get("golden_cross"):
-        messages.append("Golden Cross מופיע במאפיינים המקומיים כסימן חיובי.")
-        tone = "positive" if tone != "warning" else tone
-
-    if indicators.get("head_shoulders"):
-        messages.append("תבנית Head & Shoulders מופיעה במאפיינים המקומיים ודורשת זהירות.")
-        tone = "warning"
-
-    if not messages:
-        messages.append("אין מספיק נתונים ליצירת אינדיקציה טכנית ברורה.")
-
-    return {
-        "title": "סיכום טכני ראשוני",
-        "tone": tone,
-        "messages": messages,
-        "disclaimer": "אינדיקציה טכנית בלבד, לא המלצת השקעה.",
-    }
-
-
 def build_candlestick_chart(symbol, candles):
-    if not candles or go is None or make_subplots is None or plot is None:
+    if not candles or go is None or make_subplots is None or to_html is None:
         return ""
 
     frame = candles_to_frame(candles)
     if frame.empty:
         return ""
-    frame["chart_date"] = frame["date"].dt.strftime("%Y-%m-%d %H:%M")
+    frame["chart_date"] = frame["date"].dt.strftime("%Y-%m-%dT%H:%M:%S")
+    frame["hover_date"] = frame["date"].dt.strftime("%b %d, %Y %H:%M")
 
     fig = make_subplots(
         rows=2,
@@ -719,7 +653,16 @@ def build_candlestick_chart(symbol, candles):
             high=frame["high"],
             low=frame["low"],
             close=frame["close"],
-            name=symbol,
+            name="",
+            customdata=frame["hover_date"],
+            hovertemplate=(
+                "<b>%{customdata}</b><br>"
+                "High: %{high:,.2f}<br>"
+                "Close: %{close:,.2f}<br>"
+                "Open: %{open:,.2f}<br>"
+                "Low: %{low:,.2f}"
+                "<extra></extra>"
+            ),
             increasing_line_color="#21dc8b",
             decreasing_line_color="#ff556f",
         ),
@@ -730,8 +673,10 @@ def build_candlestick_chart(symbol, candles):
         go.Bar(
             x=frame["chart_date"],
             y=frame["volume"],
-            name="Volume",
+            name="",
             marker_color="rgba(75, 141, 255, 0.48)",
+            customdata=frame["hover_date"],
+            hovertemplate="<b>%{customdata}</b><br>Volume: %{y:,.0f}<extra></extra>",
         ),
         row=2,
         col=1,
@@ -743,18 +688,213 @@ def build_candlestick_chart(symbol, candles):
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(5,12,22,0.34)",
         font={"color": "#d9e1f2", "family": "Segoe UI, Arial, sans-serif"},
+        dragmode="zoom",
+        hovermode="closest",
+        hoverlabel={
+            "bgcolor": "rgba(7, 15, 28, 0.96)",
+            "bordercolor": "rgba(129, 159, 213, 0.38)",
+            "font": {"color": "#ffffff", "size": 13},
+            "align": "left",
+        },
         showlegend=False,
         xaxis_rangeslider_visible=False,
     )
     fig.update_xaxes(gridcolor="rgba(129,159,213,0.10)", type="category")
-    fig.update_yaxes(gridcolor="rgba(129,159,213,0.10)")
+    fig.update_yaxes(gridcolor="rgba(129,159,213,0.10)", fixedrange=True)
 
-    return plot(
+    return to_html(
         fig,
-        output_type="div",
+        full_html=False,
         include_plotlyjs=True,
         config={"displayModeBar": False, "responsive": True},
+        post_script=build_chart_post_script(frame),
     )
+
+
+def build_chart_post_script(frame):
+    labels = frame["chart_date"].tolist()
+    highs = [safe_float(value) for value in frame["high"].tolist()]
+    lows = [safe_float(value) for value in frame["low"].tolist()]
+    volumes = [safe_float(value) or 0 for value in frame["volume"].tolist()]
+    dates = frame["date"].dt.strftime("%Y-%m-%dT%H:%M:%S").tolist()
+
+    return f"""
+    (function() {{
+      const gd = document.getElementById('{{plot_id}}');
+      const labels = {json.dumps(labels)};
+      const highs = {json.dumps(highs)};
+      const lows = {json.dumps(lows)};
+      const volumes = {json.dumps(volumes)};
+      const dates = {json.dumps(dates)}.map((value) => new Date(value));
+      const monthFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short' }});
+      const dayFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short', day: 'numeric' }});
+      const timeFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }});
+
+      function clamp(index) {{
+        return Math.max(0, Math.min(labels.length - 1, index));
+      }}
+
+      function valueToIndex(value, fallback) {{
+        if (value === undefined || value === null) {{
+          return fallback;
+        }}
+        if (typeof value === 'number' && Number.isFinite(value)) {{
+          return clamp(Math.round(value));
+        }}
+        const exactIndex = labels.indexOf(String(value));
+        if (exactIndex >= 0) {{
+          return exactIndex;
+        }}
+        const numericValue = Number(value);
+        if (Number.isFinite(numericValue)) {{
+          return clamp(Math.round(numericValue));
+        }}
+        const parsedDate = new Date(value);
+        if (!Number.isNaN(parsedDate.getTime())) {{
+          let bestIndex = fallback;
+          let bestDistance = Infinity;
+          dates.forEach((date, index) => {{
+            const distance = Math.abs(date.getTime() - parsedDate.getTime());
+            if (distance < bestDistance) {{
+              bestDistance = distance;
+              bestIndex = index;
+            }}
+          }});
+          return clamp(bestIndex);
+        }}
+        return fallback;
+      }}
+
+      function visibleRange(rangeStart, rangeEnd) {{
+        let start = valueToIndex(rangeStart, 0);
+        let end = valueToIndex(rangeEnd, labels.length - 1);
+        if (start > end) {{
+          const temp = start;
+          start = end;
+          end = temp;
+        }}
+        return {{ start: clamp(start), end: clamp(end) }};
+      }}
+
+      function spanDays(start, end) {{
+        const firstDate = dates[start];
+        const lastDate = dates[end];
+        if (!firstDate || !lastDate) {{
+          return 0;
+        }}
+        return Math.abs(lastDate.getTime() - firstDate.getTime()) / 86400000;
+      }}
+
+      function formatTick(index, daysVisible) {{
+        const date = dates[index];
+        if (!date || Number.isNaN(date.getTime())) {{
+          return labels[index];
+        }}
+        if (daysVisible > 90) {{
+          const previous = dates[index - 1];
+          if (!previous || previous.getFullYear() !== date.getFullYear()) {{
+            return String(date.getFullYear());
+          }}
+          return monthFormatter.format(date);
+        }}
+        if (daysVisible > 5) {{
+          return dayFormatter.format(date);
+        }}
+        return timeFormatter.format(date);
+      }}
+
+      function buildTicks(start, end) {{
+        const total = Math.max(1, end - start + 1);
+        const chartWidth = Math.max(360, gd.clientWidth || 900);
+        const maxTicks = Math.max(4, Math.floor(chartWidth / 95));
+        const daysVisible = spanDays(start, end);
+        const tickIndexes = [];
+
+        if (daysVisible > 90) {{
+          for (let index = start; index <= end; index += 1) {{
+            const current = dates[index];
+            const previous = dates[index - 1];
+            if (!previous || current.getMonth() !== previous.getMonth() || current.getFullYear() !== previous.getFullYear()) {{
+              tickIndexes.push(index);
+            }}
+          }}
+        }} else {{
+          const step = Math.max(1, Math.ceil(total / maxTicks));
+          for (let index = start; index <= end; index += step) {{
+            tickIndexes.push(index);
+          }}
+        }}
+
+        const stride = Math.max(1, Math.ceil(tickIndexes.length / maxTicks));
+        const reducedIndexes = tickIndexes.filter((_, index) => index % stride === 0);
+        if (!reducedIndexes.includes(end) && reducedIndexes.length < maxTicks) {{
+          reducedIndexes.push(end);
+        }}
+
+        return {{
+          vals: reducedIndexes.map((index) => labels[index]),
+          text: reducedIndexes.map((index) => formatTick(index, daysVisible)),
+        }};
+      }}
+
+      function updateVisibleAxes(rangeStart, rangeEnd) {{
+        if (!labels.length) {{
+          return;
+        }}
+        const bounds = visibleRange(rangeStart, rangeEnd);
+        const visibleHighs = highs.slice(bounds.start, bounds.end + 1).filter(Number.isFinite);
+        const visibleLows = lows.slice(bounds.start, bounds.end + 1).filter(Number.isFinite);
+        const visibleVolumes = volumes.slice(bounds.start, bounds.end + 1).filter(Number.isFinite);
+        if (!visibleHighs.length || !visibleLows.length) {{
+          return;
+        }}
+
+        const maxHigh = Math.max(...visibleHighs);
+        const minLow = Math.min(...visibleLows);
+        const pricePadding = Math.max((maxHigh - minLow) * 0.08, Math.abs(maxHigh || minLow || 1) * 0.01, 0.5);
+        const maxVolume = Math.max(...visibleVolumes, 1);
+        const ticks = buildTicks(bounds.start, bounds.end);
+
+        Plotly.relayout(gd, {{
+          'yaxis.range': [minLow - pricePadding, maxHigh + pricePadding],
+          'yaxis.autorange': false,
+          'yaxis2.range': [0, maxVolume * 1.15],
+          'yaxis2.autorange': false,
+          'xaxis.tickmode': 'array',
+          'xaxis.tickvals': ticks.vals,
+          'xaxis.ticktext': ticks.text,
+        }});
+      }}
+
+      gd.on('plotly_relayout', function(eventData) {{
+        const hasXRange = Object.prototype.hasOwnProperty.call(eventData, 'xaxis.range[0]') ||
+          Object.prototype.hasOwnProperty.call(eventData, 'xaxis.range') ||
+          eventData['xaxis.autorange'];
+        if (!hasXRange) {{
+          return;
+        }}
+
+        if (eventData['xaxis.autorange']) {{
+          updateVisibleAxes(labels[0], labels[labels.length - 1]);
+          return;
+        }}
+
+        const range = eventData['xaxis.range'] || [];
+        const rangeStart = eventData['xaxis.range[0]'] ?? range[0] ?? labels[0];
+        const rangeEnd = eventData['xaxis.range[1]'] ?? range[1] ?? labels[labels.length - 1];
+        updateVisibleAxes(rangeStart, rangeEnd);
+      }});
+
+      window.addEventListener('resize', function() {{
+        const axisRange = gd.layout && gd.layout.xaxis && gd.layout.xaxis.range;
+        updateVisibleAxes(axisRange && axisRange[0] ? axisRange[0] : labels[0], axisRange && axisRange[1] ? axisRange[1] : labels[labels.length - 1]);
+      }});
+
+      setTimeout(function() {{
+        updateVisibleAxes(labels[0], labels[labels.length - 1]);
+      }}, 0);
+    }})();
+    """
 
 
 def history_payload(symbol, period, interval):
@@ -948,18 +1088,6 @@ def format_datetime(value):
     return parsed.strftime("%Y-%m-%d %H:%M")
 
 
-def format_feature_value(key, value):
-    if key == "double_bottom":
-        return decode_double_bottom_status(value)
-    if key in ("golden_cross", "reversal_head_and_shoulders", "sma_50_over_sma_150"):
-        return detected_status(value)
-
-    numeric = safe_float(value)
-    if numeric is not None:
-        return format_number(numeric)
-    return str(value)
-
-
 def indicator_class(value):
     numeric = safe_float(value)
     if numeric is None:
@@ -981,25 +1109,3 @@ def class_for_cci(value):
     if value is None:
         return "muted"
     return "positive" if value >= 0 else "negative"
-
-
-def note_for_rsi(value):
-    value = safe_float(value)
-    if value is None:
-        return None
-    if value > 70:
-        return "קניית יתר"
-    if value < 30:
-        return "מכירת יתר"
-    return "ניטרלי"
-
-
-def note_for_cci(value):
-    value = safe_float(value)
-    if value is None:
-        return None
-    if value > 100:
-        return "חוזק חיובי"
-    if value < -100:
-        return "חולשה"
-    return "ניטרלי"
