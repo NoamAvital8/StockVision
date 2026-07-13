@@ -733,7 +733,7 @@ def build_chart_post_script(frame):
       const volumes = {json.dumps(volumes)};
       const dates = {json.dumps(dates)}.map((value) => new Date(value));
       const monthFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short' }});
-      const dayFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short', day: 'numeric' }});
+      const dayFormatter = new Intl.DateTimeFormat('en-US', {{ day: 'numeric' }});
       const timeFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }});
 
       function clamp(index) {{
@@ -791,19 +791,38 @@ def build_chart_post_script(frame):
         return Math.abs(lastDate.getTime() - firstDate.getTime()) / 86400000;
       }}
 
-      function formatTick(index, daysVisible) {{
+      function maxTickCount(chartWidth, daysVisible) {{
+        if (daysVisible > 90) {{
+          return Math.max(3, Math.floor(chartWidth / 165));
+        }}
+        if (daysVisible > 5) {{
+          return Math.max(8, Math.floor(chartWidth / 46));
+        }}
+        return Math.max(5, Math.floor(chartWidth / 72));
+      }}
+
+      function isNewMonth(index, previousIndex) {{
+        const date = dates[index];
+        const previous = dates[previousIndex];
+        return !previous || previous.getMonth() !== date.getMonth() || previous.getFullYear() !== date.getFullYear();
+      }}
+
+      function formatTick(index, daysVisible, previousIndex) {{
         const date = dates[index];
         if (!date || Number.isNaN(date.getTime())) {{
           return labels[index];
         }}
         if (daysVisible > 90) {{
-          const previous = dates[index - 1];
+          const previous = dates[previousIndex];
           if (!previous || previous.getFullYear() !== date.getFullYear()) {{
             return String(date.getFullYear());
           }}
           return monthFormatter.format(date);
         }}
         if (daysVisible > 5) {{
+          if (isNewMonth(index, previousIndex)) {{
+            return monthFormatter.format(date);
+          }}
           return dayFormatter.format(date);
         }}
         return timeFormatter.format(date);
@@ -812,8 +831,8 @@ def build_chart_post_script(frame):
       function buildTicks(start, end) {{
         const total = Math.max(1, end - start + 1);
         const chartWidth = Math.max(360, gd.clientWidth || 900);
-        const maxTicks = Math.max(3, Math.floor(chartWidth / 165));
         const daysVisible = spanDays(start, end);
+        const maxTicks = maxTickCount(chartWidth, daysVisible);
         const tickIndexes = [];
 
         if (daysVisible > 90) {{
@@ -839,7 +858,7 @@ def build_chart_post_script(frame):
 
         return {{
           vals: reducedIndexes.map((index) => labels[index]),
-          text: reducedIndexes.map((index) => formatTick(index, daysVisible)),
+          text: reducedIndexes.map((index, offset) => formatTick(index, daysVisible, reducedIndexes[offset - 1])),
         }};
       }}
 
