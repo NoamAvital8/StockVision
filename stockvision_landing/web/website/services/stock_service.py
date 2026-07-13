@@ -53,11 +53,17 @@ FIBONACCI_FEATURES = [
     ("Soft Breakout Zone", "Soft Breakout Zone", "fibonacci-soft-breakout-zone"),
 ]
 
-MODEL_RESULT_MOCKS = [
-    {"tp_pct": 2, "sl_pct": 1, "probability": 0.64},
-    {"tp_pct": 4, "sl_pct": 2, "probability": 0.58},
-    {"tp_pct": 5, "sl_pct": 3, "probability": 0.54},
-]
+MODEL_RESULT_PAIRS = ((2, 1), (4, 2), (5, 3))
+
+MODEL_RESULT_PROBABILITIES = {
+    "AAPL": (0.64, 0.58, 0.54),
+    "GOOG": (0.46, 0.41, 0.37),
+    "MSFT": (0.52, 0.44, 0.36),
+    "NVDA": (0.71, 0.63, 0.57),
+    "TSLA": (0.38, 0.32, 0.29),
+}
+
+DEFAULT_MODEL_PROBABILITIES = (0.51, 0.45, 0.34)
 
 COMPANY_NAMES = {
     "AAPL": "Apple Inc.",
@@ -411,7 +417,7 @@ def build_stock_context(symbol, period=DEFAULT_RANGE):
     indicators = calculate_indicators(indicator_candles or candles, local_features)
     price_summary = summarize_latest_price(latest_history["candles"] or candles)
     fibonacci_signal = build_fibonacci_signal(local_features)
-    model_results = build_model_results(price_summary)
+    model_results = build_model_results(symbol, price_summary)
 
     has_data = bool(candles) or not local_frame.empty
     error_message = None
@@ -443,14 +449,13 @@ def build_stock_context(symbol, period=DEFAULT_RANGE):
     }
 
 
-def build_model_results(price_summary):
+def build_model_results(symbol, price_summary):
     current_price = safe_float(price_summary.get("last")) if price_summary else None
     results = []
+    probabilities = MODEL_RESULT_PROBABILITIES.get(symbol, DEFAULT_MODEL_PROBABILITIES)
 
-    for mock in MODEL_RESULT_MOCKS:
-        tp_pct = mock["tp_pct"]
-        sl_pct = mock["sl_pct"]
-        probability = mock["probability"]
+    for index, (tp_pct, sl_pct) in enumerate(MODEL_RESULT_PAIRS):
+        probability = probabilities[index]
         expected_profit = (probability * tp_pct) - ((1 - probability) * sl_pct)
         tp_price = current_price * (1 + tp_pct / 100) if current_price is not None else None
         sl_price = current_price * (1 - sl_pct / 100) if current_price is not None else None
