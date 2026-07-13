@@ -119,21 +119,15 @@
         <div class="panel-heading">
           <div>
             <p class="section-kicker">Fibonacci</p>
-            <h2>רמות פיבונאצ'י</h2>
+            <h2>איתות פיבונאצ'י</h2>
           </div>
         </div>
-        {% if stock.fibonacci_levels %}
         <div class="fib-table">
-          {% for level in stock.fibonacci_levels %}
           <div>
-            <span>{{ level.level }}</span>
-            <strong>{{ level.display }}</strong>
+            <span>{{ stock.fibonacci_signal.label }}</span>
+            <strong class="{{ stock.fibonacci_signal.class }}">{{ stock.fibonacci_signal.value }}</strong>
           </div>
-          {% endfor %}
         </div>
-        {% else %}
-        <p class="muted-copy">לא זמינות רמות פיבונאצ'י לטווח הזה.</p>
-        {% endif %}
       </article>
 
       <article class="content-panel">
@@ -148,7 +142,7 @@
           {% for feature in stock.feature_summary %}
           <div>
             <span>{{ feature.label }}</span>
-            <strong>{{ feature.value }}</strong>
+            <strong class="{{ feature.class }}">{{ feature.value }}</strong>
           </div>
           {% endfor %}
         </div>

@@ -1267,6 +1267,14 @@ svg {
   color: var(--muted) !important;
 }
 
+.technical-value {
+  color: #ffffff !important;
+}
+
+.strategy-status {
+  color: var(--red) !important;
+}
+
 .inline-notice {
   margin: 18px 0 0;
   padding: 12px 16px;

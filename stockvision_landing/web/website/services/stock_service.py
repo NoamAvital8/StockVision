@@ -42,6 +42,17 @@ RANGE_OPTIONS = [
     {"value": "max", "label": "MAX"},
 ]
 
+DOUBLE_BOTTOM_STATES = ["Detected", "Waiting for breakout", "Not detected"]
+
+FIBONACCI_FEATURES = [
+    ("In Golden Zone", "in golden zone"),
+    ("Golden Zone Breakout", "golden zone breakout"),
+    ("Golden Breakout Zone", "golden breakout zone"),
+    ("Soft Zone", "soft zone"),
+    ("Soft Zone Breakout", "soft zone breakout"),
+    ("Soft Breakout Zone", "soft breakout zone"),
+]
+
 COMPANY_NAMES = {
     "AAPL": "Apple Inc.",
     "GOOG": "Alphabet Inc.",
@@ -393,7 +404,7 @@ def build_stock_context(symbol, period=DEFAULT_RANGE):
 
     indicators = calculate_indicators(indicator_candles or candles, local_features)
     price_summary = summarize_latest_price(latest_history["candles"] or candles)
-    fibonacci_levels = calculate_fibonacci_levels(candles)
+    fibonacci_signal = build_fibonacci_signal(local_features)
 
     has_data = bool(candles) or not local_frame.empty
     error_message = None
@@ -413,11 +424,11 @@ def build_stock_context(symbol, period=DEFAULT_RANGE):
         "interval": interval,
         "range_options": RANGE_OPTIONS,
         "candles": candles,
-        "chart_html": build_candlestick_chart(symbol, candles, fibonacci_levels),
+        "chart_html": build_candlestick_chart(symbol, candles),
         "price": price_summary,
         "indicators": indicators,
         "indicator_cards": build_indicator_cards(indicators),
-        "fibonacci_levels": fibonacci_levels,
+        "fibonacci_signal": fibonacci_signal,
         "feature_summary": build_feature_summary(local_features),
         "technical_summary": build_technical_summary(indicators, price_summary),
         "data_source": describe_source(chart_history),
@@ -505,7 +516,8 @@ def calculate_indicators(candles, local_features):
     latest_volume = latest_series_value(volume)
 
     golden_cross = feature_truthy(local_features.get("golden_cross"))
-    double_bottom = feature_truthy(local_features.get("double_bottom"))
+    double_bottom_status = decode_double_bottom_status(local_features.get("double_bottom"))
+    double_bottom = double_bottom_status == "Detected"
     head_shoulders = feature_truthy(local_features.get("reversal_head_and_shoulders"))
     sma_50_over_long = feature_truthy(local_features.get("sma_50_over_sma_150"))
 
@@ -522,6 +534,7 @@ def calculate_indicators(candles, local_features):
         "volume": latest_volume,
         "golden_cross": golden_cross,
         "double_bottom": double_bottom,
+        "double_bottom_status": double_bottom_status,
         "head_shoulders": head_shoulders,
         "sma_50_over_long": sma_50_over_long,
     }
@@ -529,35 +542,73 @@ def calculate_indicators(candles, local_features):
 
 def build_indicator_cards(indicators):
     return [
-        indicator_card("RSI 14", indicators["rsi"], note_for_rsi(indicators["rsi"])),
-        indicator_card("MACD", indicators["macd"]),
-        indicator_card("SMA 20", indicators["sma_20"], formatter=format_price),
-        indicator_card("SMA 50", indicators["sma_50"], formatter=format_price),
-        indicator_card(indicators["sma_long_label"], indicators["sma_long"], formatter=format_price),
-        indicator_card("EMA 20", indicators["ema_20"], formatter=format_price),
-        indicator_card("CCI", indicators["cci"], note_for_cci(indicators["cci"])),
-        indicator_card("ATR %", indicators["atr_pct"], suffix="%"),
-        indicator_card("Volume", indicators["volume"], formatter=format_compact_number),
-        bool_indicator_card("Golden Cross", indicators["golden_cross"]),
-        bool_indicator_card("Double Bottom", indicators["double_bottom"]),
-        bool_indicator_card("Head & Shoulders", indicators["head_shoulders"], positive_when=False),
+        indicator_card(
+            "RSI 14",
+            indicators["rsi"],
+            note_for_rsi(indicators["rsi"]),
+            css_class=class_for_rsi(indicators["rsi"]),
+        ),
+        indicator_card("MACD", indicators["macd"], css_class="technical-value"),
+        indicator_card(
+            "SMA 20",
+            indicators["sma_20"],
+            formatter=format_price,
+            css_class="technical-value",
+        ),
+        indicator_card(
+            "SMA 50",
+            indicators["sma_50"],
+            formatter=format_price,
+            css_class="technical-value",
+        ),
+        indicator_card(
+            indicators["sma_long_label"],
+            indicators["sma_long"],
+            formatter=format_price,
+            css_class="technical-value",
+        ),
+        indicator_card(
+            "EMA 20",
+            indicators["ema_20"],
+            formatter=format_price,
+            css_class="technical-value",
+        ),
+        indicator_card(
+            "CCI",
+            indicators["cci"],
+            note_for_cci(indicators["cci"]),
+            css_class=class_for_cci(indicators["cci"]),
+        ),
+        indicator_card("ATR %", indicators["atr_pct"], suffix="%", css_class="technical-value"),
+        indicator_card(
+            "Volume",
+            indicators["volume"],
+            formatter=format_compact_number,
+            css_class="technical-value",
+        ),
+        status_indicator_card("Golden Cross", detected_status(indicators["golden_cross"])),
+        status_indicator_card("Double Bottom", indicators["double_bottom_status"]),
+        status_indicator_card("Head & Shoulders", detected_status(indicators["head_shoulders"])),
     ]
 
 
-def indicator_card(label, value, note=None, suffix="", formatter=None):
+def indicator_card(label, value, note=None, suffix="", formatter=None, css_class=None):
     formatter = formatter or format_number
     return {
         "label": label,
         "value": formatter(value) if not suffix else f"{format_number(value)}{suffix}" if value is not None else "לא זמין",
         "note": note or ("מחושב מנתוני מחיר" if value is not None else "לא זמין"),
-        "class": indicator_class(value),
+        "class": css_class or indicator_class(value),
     }
 
 
-def bool_indicator_card(label, value, positive_when=True):
-    active_text = "זוהה" if value else "לא זוהה"
-    css_class = "positive" if value == positive_when else "muted"
-    return {"label": label, "value": active_text, "note": "מאפיין מקובץ מקומי", "class": css_class}
+def status_indicator_card(label, status):
+    return {
+        "label": label,
+        "value": status,
+        "note": "local CSV strategy feature",
+        "class": "strategy-status",
+    }
 
 
 def build_feature_summary(local_features):
@@ -578,8 +629,27 @@ def build_feature_summary(local_features):
     for key, label in feature_keys:
         value = local_features.get(key)
         if value is not None:
-            summary.append({"label": label, "value": format_feature_value(value)})
+            summary.append(
+                {
+                    "label": label,
+                    "value": format_feature_value(key, value),
+                    "class": feature_value_class(key),
+                }
+            )
     return summary
+
+
+def build_fibonacci_signal(local_features):
+    for key, label in FIBONACCI_FEATURES:
+        if feature_truthy(local_features.get(key)):
+            return {"label": "Fibonacci", "value": label, "class": "strategy-status"}
+    return {"label": "Fibonacci", "value": "not detected", "class": "strategy-status"}
+
+
+def feature_value_class(key):
+    if key in ("golden_cross", "double_bottom", "reversal_head_and_shoulders"):
+        return "strategy-status"
+    return "technical-value"
 
 
 def build_technical_summary(indicators, price_summary):
@@ -625,36 +695,14 @@ def build_technical_summary(indicators, price_summary):
     }
 
 
-def calculate_fibonacci_levels(candles):
-    frame = candles_to_frame(candles)
-    if frame.empty:
-        return []
-
-    high = safe_float(frame["high"].max())
-    low = safe_float(frame["low"].min())
-    if high is None or low is None or math.isclose(high, low):
-        return []
-
-    diff = high - low
-    levels = [
-        ("0%", high),
-        ("23.6%", high - diff * 0.236),
-        ("38.2%", high - diff * 0.382),
-        ("50%", high - diff * 0.5),
-        ("61.8%", high - diff * 0.618),
-        ("78.6%", high - diff * 0.786),
-        ("100%", low),
-    ]
-    return [{"level": label, "price": price, "display": format_price(price)} for label, price in levels]
-
-
-def build_candlestick_chart(symbol, candles, fibonacci_levels):
+def build_candlestick_chart(symbol, candles):
     if not candles or go is None or make_subplots is None or plot is None:
         return ""
 
     frame = candles_to_frame(candles)
     if frame.empty:
         return ""
+    frame["chart_date"] = frame["date"].dt.strftime("%Y-%m-%d %H:%M")
 
     fig = make_subplots(
         rows=2,
@@ -666,7 +714,7 @@ def build_candlestick_chart(symbol, candles, fibonacci_levels):
 
     fig.add_trace(
         go.Candlestick(
-            x=frame["date"],
+            x=frame["chart_date"],
             open=frame["open"],
             high=frame["high"],
             low=frame["low"],
@@ -680,7 +728,7 @@ def build_candlestick_chart(symbol, candles, fibonacci_levels):
     )
     fig.add_trace(
         go.Bar(
-            x=frame["date"],
+            x=frame["chart_date"],
             y=frame["volume"],
             name="Volume",
             marker_color="rgba(75, 141, 255, 0.48)",
@@ -688,18 +736,6 @@ def build_candlestick_chart(symbol, candles, fibonacci_levels):
         row=2,
         col=1,
     )
-
-    for level in fibonacci_levels:
-        fig.add_hline(
-            y=level["price"],
-            line_dash="dot",
-            line_width=1,
-            line_color="rgba(245, 196, 81, 0.46)",
-            annotation_text=level["level"],
-            annotation_position="left",
-            row=1,
-            col=1,
-        )
 
     fig.update_layout(
         height=540,
@@ -710,7 +746,7 @@ def build_candlestick_chart(symbol, candles, fibonacci_levels):
         showlegend=False,
         xaxis_rangeslider_visible=False,
     )
-    fig.update_xaxes(gridcolor="rgba(129,159,213,0.10)")
+    fig.update_xaxes(gridcolor="rgba(129,159,213,0.10)", type="category")
     fig.update_yaxes(gridcolor="rgba(129,159,213,0.10)")
 
     return plot(
@@ -829,6 +865,33 @@ def feature_truthy(value):
     return bool(value)
 
 
+def decode_double_bottom_status(value):
+    parsed = parse_one_hot_value(value)
+    if parsed:
+        for index, is_active in enumerate(parsed[: len(DOUBLE_BOTTOM_STATES)]):
+            if feature_truthy(is_active):
+                return DOUBLE_BOTTOM_STATES[index]
+    return "Detected" if feature_truthy(value) else "Not detected"
+
+
+def detected_status(value):
+    return "Detected" if feature_truthy(value) else "Not detected"
+
+
+def parse_one_hot_value(value):
+    if isinstance(value, list):
+        return value
+    if isinstance(value, str):
+        stripped = value.strip()
+        if stripped.startswith("[") and stripped.endswith("]"):
+            try:
+                parsed = json.loads(stripped)
+            except json.JSONDecodeError:
+                return []
+            return parsed if isinstance(parsed, list) else []
+    return []
+
+
 def safe_float(value):
     if value is None:
         return None
@@ -885,7 +948,12 @@ def format_datetime(value):
     return parsed.strftime("%Y-%m-%d %H:%M")
 
 
-def format_feature_value(value):
+def format_feature_value(key, value):
+    if key == "double_bottom":
+        return decode_double_bottom_status(value)
+    if key in ("golden_cross", "reversal_head_and_shoulders", "sma_50_over_sma_150"):
+        return detected_status(value)
+
     numeric = safe_float(value)
     if numeric is not None:
         return format_number(numeric)
@@ -897,6 +965,22 @@ def indicator_class(value):
     if numeric is None:
         return "muted"
     return "negative" if numeric < 0 else "positive"
+
+
+def class_for_rsi(value):
+    value = safe_float(value)
+    if value is None:
+        return "muted"
+    if value > 70:
+        return "negative"
+    return "positive"
+
+
+def class_for_cci(value):
+    value = safe_float(value)
+    if value is None:
+        return "muted"
+    return "positive" if value >= 0 else "negative"
 
 
 def note_for_rsi(value):
