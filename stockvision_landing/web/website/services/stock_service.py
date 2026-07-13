@@ -684,7 +684,7 @@ def build_candlestick_chart(symbol, candles):
 
     fig.update_layout(
         height=540,
-        margin={"l": 24, "r": 24, "t": 26, "b": 24},
+        margin={"l": 56, "r": 24, "t": 26, "b": 64},
         paper_bgcolor="rgba(0,0,0,0)",
         plot_bgcolor="rgba(5,12,22,0.34)",
         font={"color": "#d9e1f2", "family": "Segoe UI, Arial, sans-serif"},
@@ -699,7 +699,13 @@ def build_candlestick_chart(symbol, candles):
         showlegend=False,
         xaxis_rangeslider_visible=False,
     )
-    fig.update_xaxes(gridcolor="rgba(129,159,213,0.10)", type="category")
+    fig.update_xaxes(
+        automargin=True,
+        gridcolor="rgba(129,159,213,0.10)",
+        tickangle=0,
+        tickfont={"size": 11},
+        type="category",
+    )
     fig.update_yaxes(gridcolor="rgba(129,159,213,0.10)", fixedrange=True)
 
     return to_html(
@@ -806,7 +812,7 @@ def build_chart_post_script(frame):
       function buildTicks(start, end) {{
         const total = Math.max(1, end - start + 1);
         const chartWidth = Math.max(360, gd.clientWidth || 900);
-        const maxTicks = Math.max(4, Math.floor(chartWidth / 95));
+        const maxTicks = Math.max(3, Math.floor(chartWidth / 165));
         const daysVisible = spanDays(start, end);
         const tickIndexes = [];
 
@@ -863,30 +869,40 @@ def build_chart_post_script(frame):
           'xaxis.tickmode': 'array',
           'xaxis.tickvals': ticks.vals,
           'xaxis.ticktext': ticks.text,
+          'xaxis.tickangle': 0,
+          'xaxis.automargin': true,
+          'xaxis2.tickmode': 'array',
+          'xaxis2.tickvals': ticks.vals,
+          'xaxis2.ticktext': ticks.text,
+          'xaxis2.tickangle': 0,
+          'xaxis2.automargin': true,
         }});
       }}
 
       gd.on('plotly_relayout', function(eventData) {{
         const hasXRange = Object.prototype.hasOwnProperty.call(eventData, 'xaxis.range[0]') ||
           Object.prototype.hasOwnProperty.call(eventData, 'xaxis.range') ||
+          Object.prototype.hasOwnProperty.call(eventData, 'xaxis2.range[0]') ||
+          Object.prototype.hasOwnProperty.call(eventData, 'xaxis2.range') ||
+          eventData['xaxis2.autorange'] ||
           eventData['xaxis.autorange'];
         if (!hasXRange) {{
           return;
         }}
 
-        if (eventData['xaxis.autorange']) {{
+        if (eventData['xaxis.autorange'] || eventData['xaxis2.autorange']) {{
           updateVisibleAxes(labels[0], labels[labels.length - 1]);
           return;
         }}
 
-        const range = eventData['xaxis.range'] || [];
-        const rangeStart = eventData['xaxis.range[0]'] ?? range[0] ?? labels[0];
-        const rangeEnd = eventData['xaxis.range[1]'] ?? range[1] ?? labels[labels.length - 1];
+        const range = eventData['xaxis.range'] || eventData['xaxis2.range'] || [];
+        const rangeStart = eventData['xaxis.range[0]'] ?? eventData['xaxis2.range[0]'] ?? range[0] ?? labels[0];
+        const rangeEnd = eventData['xaxis.range[1]'] ?? eventData['xaxis2.range[1]'] ?? range[1] ?? labels[labels.length - 1];
         updateVisibleAxes(rangeStart, rangeEnd);
       }});
 
       window.addEventListener('resize', function() {{
-        const axisRange = gd.layout && gd.layout.xaxis && gd.layout.xaxis.range;
+        const axisRange = gd.layout && ((gd.layout.xaxis2 && gd.layout.xaxis2.range) || (gd.layout.xaxis && gd.layout.xaxis.range));
         updateVisibleAxes(axisRange && axisRange[0] ? axisRange[0] : labels[0], axisRange && axisRange[1] ? axisRange[1] : labels[labels.length - 1]);
       }});
 
