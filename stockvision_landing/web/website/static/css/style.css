@@ -1275,6 +1275,34 @@ svg {
   color: var(--red) !important;
 }
 
+.strategy-status.fibonacci-golden-zone-breakout {
+  color: var(--green) !important;
+}
+
+.strategy-status.fibonacci-in-golden-zone {
+  color: #63e5a9 !important;
+}
+
+.strategy-status.fibonacci-golden-breakout-zone {
+  color: #91edbf !important;
+}
+
+.strategy-status.fibonacci-soft-zone {
+  color: #baf4d5 !important;
+}
+
+.strategy-status.fibonacci-soft-zone-breakout {
+  color: #d8f9e9 !important;
+}
+
+.strategy-status.fibonacci-soft-breakout-zone {
+  color: #ffffff !important;
+}
+
+.strategy-status.fibonacci-not-detected {
+  color: var(--red) !important;
+}
+
 .inline-notice {
   margin: 18px 0 0;
   padding: 12px 16px;

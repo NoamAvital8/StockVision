@@ -42,15 +42,15 @@ RANGE_OPTIONS = [
     {"value": "max", "label": "MAX"},
 ]
 
-DOUBLE_BOTTOM_STATES = ["Detected", "Waiting for breakout", "Not detected"]
+DOUBLE_BOTTOM_STATES = ["Detected", "Waiting for Breakout", "Not Detected"]
 
 FIBONACCI_FEATURES = [
-    ("In Golden Zone", "in golden zone"),
-    ("Golden Zone Breakout", "golden zone breakout"),
-    ("Golden Breakout Zone", "golden breakout zone"),
-    ("Soft Zone", "soft zone"),
-    ("Soft Zone Breakout", "soft zone breakout"),
-    ("Soft Breakout Zone", "soft breakout zone"),
+    ("Golden Zone Breakout", "Golden Zone Breakout", "fibonacci-golden-zone-breakout"),
+    ("In Golden Zone", "In Golden Zone", "fibonacci-in-golden-zone"),
+    ("Golden Breakout Zone", "Golden Breakout Zone", "fibonacci-golden-breakout-zone"),
+    ("Soft Zone", "Soft Zone", "fibonacci-soft-zone"),
+    ("Soft Zone Breakout", "Soft Zone Breakout", "fibonacci-soft-zone-breakout"),
+    ("Soft Breakout Zone", "Soft Breakout Zone", "fibonacci-soft-breakout-zone"),
 ]
 
 COMPANY_NAMES = {
@@ -622,10 +622,18 @@ def status_indicator_card(label, status):
 
 
 def build_fibonacci_signal(local_features):
-    for key, label in FIBONACCI_FEATURES:
+    for key, label, css_class in FIBONACCI_FEATURES:
         if feature_truthy(local_features.get(key)):
-            return {"label": "Fibonacci", "value": label, "class": "strategy-status"}
-    return {"label": "Fibonacci", "value": "not detected", "class": "strategy-status"}
+            return {
+                "label": "Fibonacci",
+                "value": label,
+                "class": f"strategy-status {css_class}",
+            }
+    return {
+        "label": "Fibonacci",
+        "value": "Not Detected",
+        "class": "strategy-status fibonacci-not-detected",
+    }
 
 
 def build_candlestick_chart(symbol, candles):
@@ -1046,11 +1054,11 @@ def decode_double_bottom_status(value):
         for index, is_active in enumerate(parsed[: len(DOUBLE_BOTTOM_STATES)]):
             if feature_truthy(is_active):
                 return DOUBLE_BOTTOM_STATES[index]
-    return "Detected" if feature_truthy(value) else "Not detected"
+    return "Detected" if feature_truthy(value) else "Not Detected"
 
 
 def detected_status(value):
-    return "Detected" if feature_truthy(value) else "Not detected"
+    return "Detected" if feature_truthy(value) else "Not Detected"
 
 
 def parse_one_hot_value(value):
@@ -1136,11 +1144,17 @@ def class_for_rsi(value):
         return "muted"
     if value > 70:
         return "negative"
-    return "positive"
+    if value < 30:
+        return "positive"
+    return "technical-value"
 
 
 def class_for_cci(value):
     value = safe_float(value)
     if value is None:
         return "muted"
-    return "positive" if value >= 0 else "negative"
+    if value < -100:
+        return "positive"
+    if value > 100:
+        return "negative"
+    return "technical-value"
