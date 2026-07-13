@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | מניות{% endblock %}
+
+{% block content %}
+<main class="app-main">
+  <section class="page-hero compact-hero">
+    <div>
+      <p class="section-kicker">StockVision</p>
+      <h1>מניות זמינות</h1>
+      <p>הרשימה נטענת ישירות מקבצי CSV בתיקיית stockdata.</p>
+    </div>
+    <form class="stock-search-form" action="{{ url_for('views.stocks') }}" method="get">
+      <label for="stock-query">חיפוש לפי סימול</label>
+      <div class="search-row">
+        <input id="stock-query" name="q" type="text" value="{{ query }}" placeholder="AAPL" autocomplete="off">
+        <button class="cta-button cta-primary" type="submit">חפש</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="content-panel">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">stockdata</p>
+        <h2>{{ symbols|length }} מתוך {{ all_symbols|length }} סימולים</h2>
+      </div>
+      {% if query %}
+      <a class="nav-button nav-button-ghost" href="{{ url_for('views.stocks') }}">נקה חיפוש</a>
+      {% endif %}
+    </div>
+
+    {% if symbols %}
+    <div class="stock-list-grid">
+      {% for symbol in symbols %}
+      <a class="symbol-card" href="{{ url_for('views.stock_detail', symbol=symbol) }}">
+        <span>{{ symbol[0] }}</span>
+        <strong>{{ symbol }}</strong>
+        <small>פתח דף מניה</small>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <h3>לא נמצאו סימולים תואמים.</h3>
+      <p>בדוק את החיפוש או פתח סימול ישירות דרך הדשבורד.</p>
+    </div>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

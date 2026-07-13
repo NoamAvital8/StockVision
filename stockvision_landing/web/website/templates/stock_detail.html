@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | {{ stock.symbol }}{% endblock %}
+
+{% block content %}
+<main class="app-main">
+  <section class="stock-detail-header">
+    <div class="stock-detail-topline">
+      <a class="back-link" href="{{ url_for('views.stocks') }}">חזרה למניות</a>
+      {% if current_user.is_authenticated %}
+        {% if is_favorite %}
+        <form action="{{ url_for('views.remove_from_watchlist', symbol=stock.symbol) }}" method="post">
+          <button class="cta-button cta-secondary" type="submit">הסר מהמועדפים</button>
+        </form>
+        {% else %}
+        <form action="{{ url_for('views.add_to_watchlist', symbol=stock.symbol) }}" method="post">
+          <button class="cta-button cta-primary" type="submit">הוסף למועדפים</button>
+        </form>
+        {% endif %}
+      {% else %}
+      <p class="login-hint">התחבר כדי לשמור מניות מועדפות</p>
+      {% endif %}
+    </div>
+
+    <div class="stock-title-grid">
+      <div class="stock-title-block">
+        <span class="stock-avatar">{{ stock.symbol[0] }}</span>
+        <div>
+          <p class="section-kicker">{{ stock.data_source }}</p>
+          <h1>{{ stock.symbol }}</h1>
+          <p>{{ stock.company_name }}</p>
+        </div>
+      </div>
+      <div class="quick-stat-card">
+        <span>מחיר אחרון</span>
+        <strong>{{ stock.price.display }}</strong>
+        <small>{{ stock.price.last_updated or "לא זמין" }}</small>
+      </div>
+      <div class="quick-stat-card">
+        <span>שינוי יומי</span>
+        <strong class="{{ stock.price.change_class }}">{{ stock.price.change_display }}</strong>
+        <small>Yahoo Finance best effort</small>
+      </div>
+      <div class="quick-stat-card">
+        <span>Volume</span>
+        <strong>{{ stock.price.volume_display }}</strong>
+        <small>נפח מסחר אחרון</small>
+      </div>
+    </div>
+  </section>
+
+  {% if stock.error_message %}
+  <section class="content-panel">
+    <div class="empty-state">
+      <h3>{{ stock.error_message }}</h3>
+      <p>אם הסימול קיים ב-Yahoo Finance, נסה שוב מאוחר יותר.</p>
+    </div>
+  </section>
+  {% else %}
+    {% if stock.data_notice %}
+    <div class="inline-notice">{{ stock.data_notice }}</div>
+    {% endif %}
+
+    <section class="content-panel chart-content-panel">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">Candlestick</p>
+          <h2>גרף נרות</h2>
+        </div>
+        <div class="range-tabs" aria-label="טווח זמן">
+          {% for option in stock.range_options %}
+          <a class="{% if stock.range == option.value %}active{% endif %}" href="{{ url_for('views.stock_detail', symbol=stock.symbol, range=option.value) }}">{{ option.label }}</a>
+          {% endfor %}
+        </div>
+      </div>
+      {% if stock.chart_html %}
+      <div class="plotly-chart">
+        {{ stock.chart_html|safe }}
+      </div>
+      {% else %}
+      <div class="empty-state compact-empty">
+        <h3>גרף הנרות לא זמין כרגע.</h3>
+        <p>נתוני Yahoo Finance לא נטענו, אך המאפיינים המקומיים עדיין מוצגים אם קיימים.</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="detail-grid">
+      <article class="content-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="section-kicker">Indicators</p>
+            <h2>אינדיקטורים טכניים</h2>
+          </div>
+        </div>
+        <div class="indicator-grid">
+          {% for indicator in stock.indicator_cards %}
+          <div class="indicator-card">
+            <span>{{ indicator.label }}</span>
+            <strong class="{{ indicator.class }}">{{ indicator.value }}</strong>
+            <small>{{ indicator.note }}</small>
+          </div>
+          {% endfor %}
+        </div>
+      </article>
+
+      <article class="content-panel technical-summary {{ stock.technical_summary.tone }}">
+        <p class="section-kicker">Technical</p>
+        <h2>{{ stock.technical_summary.title }}</h2>
+        {% for message in stock.technical_summary.messages %}
+        <p>{{ message }}</p>
+        {% endfor %}
+        <small>{{ stock.technical_summary.disclaimer }}</small>
+      </article>
+    </section>
+
+    <section class="detail-grid">
+      <article class="content-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="section-kicker">Fibonacci</p>
+            <h2>רמות פיבונאצ'י</h2>
+          </div>
+        </div>
+        {% if stock.fibonacci_levels %}
+        <div class="fib-table">
+          {% for level in stock.fibonacci_levels %}
+          <div>
+            <span>{{ level.level }}</span>
+            <strong>{{ level.display }}</strong>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted-copy">לא זמינות רמות פיבונאצ'י לטווח הזה.</p>
+        {% endif %}
+      </article>
+
+      <article class="content-panel">
+        <div class="panel-heading">
+          <div>
+            <p class="section-kicker">stockdata</p>
+            <h2>מאפיינים מקומיים</h2>
+          </div>
+        </div>
+        {% if stock.feature_summary %}
+        <div class="feature-summary-grid">
+          {% for feature in stock.feature_summary %}
+          <div>
+            <span>{{ feature.label }}</span>
+            <strong>{{ feature.value }}</strong>
+          </div>
+          {% endfor %}
+        </div>
+        {% else %}
+        <p class="muted-copy">לא נמצאו מאפיינים מקומיים עבור הסימול הזה.</p>
+        {% endif %}
+      </article>
+    </section>
+  {% endif %}
+</main>
+{% endblock %}

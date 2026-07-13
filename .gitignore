@@ -6,5 +6,6 @@ venv/
 *.db
 web/instance/*.db
 stockvision_landing/web/instance/*.db
+stockvision_landing/web/instance/cache/
 .pytest_cache/
 .DS_Store
