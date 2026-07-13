@@ -34,12 +34,11 @@
       <div class="quick-stat-card">
         <span>מחיר אחרון</span>
         <strong>{{ stock.price.display }}</strong>
-        <small>{{ stock.price.last_updated or "לא זמין" }}</small>
+        <small class="datetime-value">{{ stock.price.last_updated or "לא זמין" }}</small>
       </div>
       <div class="quick-stat-card">
         <span>שינוי יומי</span>
         <strong class="{{ stock.price.change_class }}">{{ stock.price.change_display }}</strong>
-        <small>Yahoo Finance best effort</small>
       </div>
       <div class="quick-stat-card">
         <span>Volume</span>
@@ -64,8 +63,7 @@
     <section class="content-panel chart-content-panel">
       <div class="panel-heading">
         <div>
-          <p class="section-kicker">Candlestick</p>
-          <h2>גרף נרות</h2>
+          <h2>גרף</h2>
         </div>
         <div class="range-tabs" aria-label="טווח זמן">
           {% for option in stock.range_options %}
@@ -79,7 +77,7 @@
       </div>
       {% else %}
       <div class="empty-state compact-empty">
-        <h3>גרף הנרות לא זמין כרגע.</h3>
+        <h3>הגרף לא זמין כרגע.</h3>
         <p>נתוני Yahoo Finance לא נטענו, אך המאפיינים המקומיים עדיין מוצגים אם קיימים.</p>
       </div>
       {% endif %}

@@ -1128,6 +1128,8 @@ def format_datetime(value):
     parsed = pd.to_datetime(value, errors="coerce")
     if pd.isna(parsed):
         return str(value)
+    if parsed.hour == 0 and parsed.minute == 0 and parsed.second == 0:
+        return parsed.strftime("%Y-%m-%d")
     return parsed.strftime("%Y-%m-%d %H:%M")
 
 

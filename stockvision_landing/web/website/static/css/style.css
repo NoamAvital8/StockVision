@@ -1112,6 +1112,11 @@ svg {
   color: var(--soft);
 }
 
+.datetime-value {
+  direction: ltr;
+  unicode-bidi: plaintext;
+}
+
 .watchlist-actions {
   display: flex;
   align-items: center;
