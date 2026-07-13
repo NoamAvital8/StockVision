@@ -53,6 +53,12 @@ FIBONACCI_FEATURES = [
     ("Soft Breakout Zone", "Soft Breakout Zone", "fibonacci-soft-breakout-zone"),
 ]
 
+MODEL_RESULT_MOCKS = [
+    {"tp_pct": 2, "sl_pct": 1, "probability": 0.64},
+    {"tp_pct": 4, "sl_pct": 2, "probability": 0.58},
+    {"tp_pct": 5, "sl_pct": 3, "probability": 0.54},
+]
+
 COMPANY_NAMES = {
     "AAPL": "Apple Inc.",
     "GOOG": "Alphabet Inc.",
@@ -405,6 +411,7 @@ def build_stock_context(symbol, period=DEFAULT_RANGE):
     indicators = calculate_indicators(indicator_candles or candles, local_features)
     price_summary = summarize_latest_price(latest_history["candles"] or candles)
     fibonacci_signal = build_fibonacci_signal(local_features)
+    model_results = build_model_results(price_summary)
 
     has_data = bool(candles) or not local_frame.empty
     error_message = None
@@ -426,6 +433,7 @@ def build_stock_context(symbol, period=DEFAULT_RANGE):
         "candles": candles,
         "chart_html": build_candlestick_chart(symbol, candles),
         "price": price_summary,
+        "model_results": model_results,
         "indicators": indicators,
         "indicator_sections": build_indicator_sections(indicators, fibonacci_signal),
         "fibonacci_signal": fibonacci_signal,
@@ -433,6 +441,41 @@ def build_stock_context(symbol, period=DEFAULT_RANGE):
         "data_notice": data_notice,
         "error_message": error_message,
     }
+
+
+def build_model_results(price_summary):
+    current_price = safe_float(price_summary.get("last")) if price_summary else None
+    results = []
+
+    for mock in MODEL_RESULT_MOCKS:
+        tp_pct = mock["tp_pct"]
+        sl_pct = mock["sl_pct"]
+        probability = mock["probability"]
+        expected_profit = (probability * tp_pct) - ((1 - probability) * sl_pct)
+        tp_price = current_price * (1 + tp_pct / 100) if current_price is not None else None
+        sl_price = current_price * (1 - sl_pct / 100) if current_price is not None else None
+        expected_display = format_signed_percent(expected_profit)
+
+        results.append(
+            {
+                "tp_pct": tp_pct,
+                "sl_pct": sl_pct,
+                "probability": probability,
+                "probability_pct": round(probability * 100),
+                "probability_display": f"{probability * 100:.0f}%",
+                "pair_display": f"TP +{tp_pct:g}% / SL -{sl_pct:g}%",
+                "dropdown_label": f"TP +{tp_pct:g}% / SL -{sl_pct:g}% | Expected {expected_display}",
+                "tp_price": tp_price,
+                "sl_price": sl_price,
+                "tp_price_display": format_price(tp_price),
+                "sl_price_display": format_price(sl_price),
+                "expected_profit": expected_profit,
+                "expected_profit_display": expected_display,
+                "expected_profit_class": "positive" if expected_profit >= 0 else "negative",
+            }
+        )
+
+    return results
 
 
 def build_compact_summary(symbol):
@@ -1106,6 +1149,14 @@ def format_change(change, change_pct):
         return "לא זמין"
     sign = "+" if change >= 0 else ""
     return f"{sign}{change:,.2f} ({sign}{change_pct:.2f}%)"
+
+
+def format_signed_percent(value):
+    value = safe_float(value)
+    if value is None:
+        return "לא זמין"
+    sign = "+" if value >= 0 else ""
+    return f"{sign}{value:.2f}%"
 
 
 def format_compact_number(value):

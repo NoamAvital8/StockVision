@@ -60,6 +60,75 @@
     <div class="inline-notice">{{ stock.data_notice }}</div>
     {% endif %}
 
+    {% if stock.model_results %}
+    <section class="content-panel model-results-panel">
+      <div class="panel-heading model-results-heading">
+        <div>
+          <p class="section-kicker">Models</p>
+          <h2>תוצאות מודלים</h2>
+        </div>
+        <label class="model-result-control">
+          <span>תרחיש</span>
+          <select data-model-result-select aria-label="בחירת זוג TP ו-SL">
+            {% for result in stock.model_results %}
+            <option value="{{ loop.index0 }}">{{ result.dropdown_label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+
+      <div class="model-result-stage">
+        {% for result in stock.model_results %}
+        <article class="model-result-card{% if loop.first %} active{% endif %}" data-model-result-card="{{ loop.index0 }}"{% if not loop.first %} hidden{% endif %}>
+          <div class="model-probability-ring" style="--strength: {{ result.probability_pct }}%;" aria-label="Probability {{ result.probability_display }}">
+            <b>{{ result.probability_display }}</b>
+            <span>Probability</span>
+          </div>
+          <div class="model-result-copy">
+            <p>{{ result.pair_display }}</p>
+            <h3>Reach +{{ result.tp_pct }}% before -{{ result.sl_pct }}%</h3>
+          </div>
+          <div class="model-result-stats">
+            <div>
+              <span>TP Price</span>
+              <strong class="positive">{{ result.tp_price_display }}</strong>
+            </div>
+            <div>
+              <span>SL Price</span>
+              <strong class="negative">{{ result.sl_price_display }}</strong>
+            </div>
+            <div>
+              <span>Expected Profit</span>
+              <strong class="{{ result.expected_profit_class }}">{{ result.expected_profit_display }}</strong>
+            </div>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+
+      <script>
+        (function() {
+          const select = document.querySelector("[data-model-result-select]");
+          if (!select) {
+            return;
+          }
+          const cards = Array.from(document.querySelectorAll("[data-model-result-card]"));
+
+          function updateModelResult() {
+            cards.forEach((card) => {
+              const isActive = card.dataset.modelResultCard === select.value;
+              card.hidden = !isActive;
+              card.classList.toggle("active", isActive);
+            });
+          }
+
+          select.addEventListener("change", updateModelResult);
+          updateModelResult();
+        })();
+      </script>
+    </section>
+    {% endif %}
+
     <section class="content-panel chart-content-panel">
       <div class="panel-heading">
         <div>
