@@ -31,6 +31,23 @@
         <div class="nav-actions">
           {% if current_user.is_authenticated %}
           <span class="nav-user">שלום, {{ current_user.username }}</span>
+          <details class="report-menu">
+            <summary class="nav-button nav-button-ghost">דווח על באג</summary>
+            <form class="report-box" action="{{ url_for('views.report_bug') }}" method="post">
+              <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+              <input type="hidden" name="page_url" value="{{ request.url }}">
+              <label for="bug-report-description">מה לא עבד?</label>
+              <textarea
+                id="bug-report-description"
+                name="description"
+                maxlength="4000"
+                minlength="10"
+                required
+                placeholder="תאר את הבאג, מה ניסית לעשות, ומה קרה בפועל."
+              ></textarea>
+              <button class="nav-button nav-button-primary" type="submit">שלח דיווח</button>
+            </form>
+          </details>
           <a class="nav-button nav-button-ghost" href="{{ url_for('auth.logout') }}">התנתק</a>
           {% else %}
           <a class="nav-button nav-button-ghost {% if active_page == 'login' %}active{% endif %}" href="{{ url_for('auth.login') }}">התחבר</a>

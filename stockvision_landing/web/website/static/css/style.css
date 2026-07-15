@@ -254,6 +254,68 @@ svg {
   white-space: nowrap;
 }
 
+.report-menu {
+  position: relative;
+}
+
+.report-menu summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.report-menu summary::-webkit-details-marker {
+  display: none;
+}
+
+.report-menu[open] summary {
+  border-color: rgba(75, 141, 255, 0.5);
+  background: rgba(75, 141, 255, 0.18);
+}
+
+.report-box {
+  position: absolute;
+  top: calc(100% + 12px);
+  right: 0;
+  z-index: 30;
+  display: grid;
+  width: min(360px, calc(100vw - 32px));
+  padding: 14px;
+  gap: 10px;
+  border: 1px solid rgba(129, 159, 213, 0.22);
+  border-radius: 8px;
+  background: rgba(7, 15, 28, 0.98);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.42);
+}
+
+.report-box label {
+  color: #d9e1f2;
+  font-size: 0.86rem;
+  font-weight: 800;
+}
+
+.report-box textarea {
+  width: 100%;
+  min-height: 118px;
+  padding: 11px 12px;
+  color: #ffffff;
+  border: 1px solid rgba(129, 159, 213, 0.24);
+  border-radius: 8px;
+  outline: 0;
+  background: rgba(5, 12, 24, 0.74);
+  font: inherit;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.report-box textarea:focus {
+  border-color: rgba(75, 141, 255, 0.74);
+  box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.16);
+}
+
+.report-box .nav-button {
+  width: 100%;
+}
+
 .nav-button:hover,
 .cta-button:hover {
   transform: translateY(-2px);
@@ -1680,6 +1742,17 @@ svg {
   .placeholder-actions,
   .nav-actions {
     width: 100%;
+  }
+
+  .report-menu,
+  .report-menu summary {
+    width: 100%;
+  }
+
+  .report-box {
+    position: static;
+    width: 100%;
+    margin-top: 10px;
   }
 
   .model-result-card {

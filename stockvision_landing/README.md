@@ -38,6 +38,18 @@ Open:
 http://127.0.0.1:5000
 ```
 
+## Bug Report Email
+
+Authenticated users can submit bug reports from the navigation bar. Reports are sent with SMTP when these environment variables are configured:
+
+```text
+BUG_REPORT_EMAIL_TO=stockspredictions8@gmail.com
+BUG_REPORT_SMTP_USERNAME=stockspredictions8@gmail.com
+BUG_REPORT_SMTP_PASSWORD=<local email password or app password>
+```
+
+Keep the password in a local `.env` file or your shell environment. `.env` is ignored by Git.
+
 ## Routes
 
 - `/` - landing page.

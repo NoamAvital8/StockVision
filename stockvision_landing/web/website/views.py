@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import db
 from .models import Watchlist
+from .services import report_service
 from .services import stock_service
 
 views = Blueprint("views", __name__)
@@ -143,6 +144,37 @@ def stock_history_api(symbol):
     return jsonify(stock_service.history_payload(symbol, period, interval))
 
 
+@views.route("/reports/bug", methods=["POST"])
+@login_required
+def report_bug():
+    description = request.form.get("description", "").strip()
+    page_url = request.form.get("page_url", "").strip()
+
+    if len(description) < 10:
+        flash("יש לתאר את הבאג בכמה מילים כדי שנוכל לטפל בו.", "error")
+        return redirect_after_report()
+
+    if len(description) > 4000:
+        flash("הדיווח ארוך מדי. נסה לקצר אותו מעט.", "error")
+        return redirect_after_report()
+
+    try:
+        report_service.send_bug_report(
+            current_user,
+            description,
+            page_url,
+            request.headers.get("User-Agent", ""),
+        )
+    except report_service.ReportConfigurationError:
+        flash("מערכת הדיווחים עדיין לא מוגדרת לשליחת אימייל.", "error")
+    except report_service.ReportDeliveryError:
+        flash("לא הצלחנו לשלוח את הדיווח כרגע. נסה שוב מאוחר יותר.", "error")
+    else:
+        flash("הדיווח נשלח. תודה שעזרת לשפר את StockVision.", "success")
+
+    return redirect_after_report()
+
+
 @views.route("/status")
 def status():
     payload = {"version": "1.0", "status": "OK"}
@@ -156,3 +188,10 @@ def redirect_after_watchlist_action(symbol):
     if request.form.get("next") == "dashboard":
         return redirect(url_for("views.dashboard"))
     return redirect(url_for("views.stock_detail", symbol=symbol))
+
+
+def redirect_after_report():
+    next_path = request.form.get("next", "")
+    if next_path.startswith("/") and not next_path.startswith("//"):
+        return redirect(next_path)
+    return redirect(url_for("views.home"))
