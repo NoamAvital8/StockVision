@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | {{ stock.symbol }}{% endblock %}
+
+{% block content %}
+<main class="app-main">
+  <section class="stock-detail-header">
+    <div class="stock-detail-topline">
+      <a class="back-link" href="{{ url_for('views.stocks') }}">חזרה למניות</a>
+      {% if current_user.is_authenticated %}
+        {% if is_favorite %}
+        <form action="{{ url_for('views.remove_from_watchlist', symbol=stock.symbol) }}" method="post">
+          <button class="cta-button cta-secondary" type="submit">הסר מהמועדפים</button>
+        </form>
+        {% else %}
+        <form action="{{ url_for('views.add_to_watchlist', symbol=stock.symbol) }}" method="post">
+          <button class="cta-button cta-primary" type="submit">הוסף למועדפים</button>
+        </form>
+        {% endif %}
+      {% else %}
+      <p class="login-hint">התחבר כדי לשמור מניות מועדפות</p>
+      {% endif %}
+    </div>
+
+    <div class="stock-title-grid">
+      <div class="stock-title-block">
+        <span class="stock-avatar">{{ stock.symbol[0] }}</span>
+        <div>
+          <p class="section-kicker">{{ stock.data_source }}</p>
+          <h1>{{ stock.symbol }}</h1>
+          <p>{{ stock.company_name }}</p>
+        </div>
+      </div>
+      <div class="quick-stat-card">
+        <span>מחיר אחרון</span>
+        <strong>{{ stock.price.display }}</strong>
+        <small class="datetime-value">{{ stock.price.last_updated or "לא זמין" }}</small>
+      </div>
+      <div class="quick-stat-card">
+        <span>שינוי יומי</span>
+        <strong class="{{ stock.price.change_class }}">{{ stock.price.change_display }}</strong>
+      </div>
+      <div class="quick-stat-card">
+        <span>Volume</span>
+        <strong>{{ stock.price.volume_display }}</strong>
+        <small>נפח מסחר אחרון</small>
+      </div>
+    </div>
+  </section>
+
+  {% if stock.error_message %}
+  <section class="content-panel">
+    <div class="empty-state">
+      <h3>{{ stock.error_message }}</h3>
+      <p>אם הסימול קיים ב-Yahoo Finance, נסה שוב מאוחר יותר.</p>
+    </div>
+  </section>
+  {% else %}
+    {% if stock.data_notice %}
+    <div class="inline-notice">{{ stock.data_notice }}</div>
+    {% endif %}
+
+    {% if stock.model_results %}
+    <section
+      class="content-panel model-results-panel"
+      data-live-predictions
+      data-symbol="{{ stock.symbol }}"
+      data-api-url="{{ url_for('views.live_symbol_prediction_api', symbol=stock.symbol) }}"
+    >
+      <div class="panel-heading model-results-heading">
+        <div>
+          <p class="section-kicker">Live Models</p>
+          <h2>תוצאות מודלים בזמן אמת</h2>
+          <p class="prediction-service-status" data-prediction-status>
+            {{ stock.prediction_status.message }}
+          </p>
+        </div>
+        <label class="model-result-control">
+          <span>תרחיש</span>
+          <select data-model-result-select aria-label="בחירת זוג TP ו-SL">
+            {% for result in stock.model_results %}
+            <option value="{{ loop.index0 }}" data-pair-option="{{ result.name }}"{% if result.is_default %} selected{% endif %}>{{ result.dropdown_label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+      </div>
+
+      <div class="model-result-stage">
+        {% for result in stock.model_results %}
+        <article
+          class="model-result-card{% if result.is_default %} active{% endif %}"
+          data-model-result-card="{{ loop.index0 }}"
+          data-live-pair="{{ result.name }}"
+          {% if not result.is_default %}hidden{% endif %}
+        >
+          <div class="model-probability-ring" data-score-ring style="--strength: {{ result.score_pct }}%;" aria-label="Meta score {{ result.score_display }}">
+            <b data-meta-score>{{ result.score_display }}</b>
+            <span>Meta Score</span>
+          </div>
+          <div class="model-result-copy">
+            <p>{{ result.pair_display }}</p>
+            <h3>Reach +{{ result.tp_pct }}% before -{{ result.sl_pct }}%</h3>
+            <small>
+              Candle:
+              <span class="datetime-value" data-candle-time>{{ result.candle_time or "Waiting for data" }}</span>
+            </small>
+          </div>
+          <div class="model-result-stats">
+            <div>
+              <span>Entry Close</span>
+              <strong data-entry-price>{{ result.entry_close_display }}</strong>
+            </div>
+            <div>
+              <span>BUY Cutoff</span>
+              <strong data-cutoff>{{ result.cutoff_display }}</strong>
+            </div>
+            <div>
+              <span>Signal</span>
+              <strong class="{{ result.signal_class }}" data-signal>{{ result.signal }}</strong>
+            </div>
+          </div>
+          <div class="model-price-grid">
+            <div>
+              <span>TP Price</span>
+              <strong class="positive" data-tp-price>{{ result.tp_price_display }}</strong>
+            </div>
+            <div>
+              <span>SL Price</span>
+              <strong class="negative" data-sl-price>{{ result.sl_price_display }}</strong>
+            </div>
+          </div>
+          <div class="base-score-grid">
+            {% for base in result.base_scores %}
+            <div>
+              <span>{{ base.label }}</span>
+              <strong data-base-score="{{ base.name }}">{{ base.display }}</strong>
+            </div>
+            {% endfor %}
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+
+      <script>
+        (function() {
+          const section = document.querySelector("[data-live-predictions]");
+          if (!section) {
+            return;
+          }
+          const select = section.querySelector("[data-model-result-select]");
+          const cards = Array.from(section.querySelectorAll("[data-model-result-card]"));
+          const status = section.querySelector("[data-prediction-status]");
+
+          function updateModelResult() {
+            cards.forEach((card) => {
+              const isActive = card.dataset.modelResultCard === select.value;
+              card.hidden = !isActive;
+              card.classList.toggle("active", isActive);
+            });
+          }
+
+          function formatPercent(value) {
+            return Number.isFinite(Number(value)) ? `${(Number(value) * 100).toFixed(2)}%` : "-";
+          }
+
+          function formatPrice(value) {
+            return Number.isFinite(Number(value)) ? `$${Number(value).toFixed(2)}` : "לא זמין";
+          }
+
+          function updatePredictionCard(card, prediction, snapshot) {
+            const score = Number(prediction.meta_score);
+            const ring = card.querySelector("[data-score-ring]");
+            ring.style.setProperty("--strength", `${Math.max(0, Math.min(100, score * 100))}%`);
+            card.querySelector("[data-meta-score]").textContent = formatPercent(score);
+            card.querySelector("[data-candle-time]").textContent = snapshot.candle_time || "-";
+            card.querySelector("[data-entry-price]").textContent = formatPrice(prediction.entry_close);
+            card.querySelector("[data-cutoff]").textContent = formatPercent(prediction.cutoff);
+            card.querySelector("[data-tp-price]").textContent = formatPrice(prediction.tp_price);
+            card.querySelector("[data-sl-price]").textContent = formatPrice(prediction.sl_price);
+
+            const signal = card.querySelector("[data-signal]");
+            signal.textContent = prediction.buy ? "BUY" : "WAIT";
+            signal.className = prediction.buy ? "positive" : "muted";
+
+            ["mlp", "cnn", "xgboost", "gru", "linear"].forEach((name) => {
+              const element = card.querySelector(`[data-base-score="${name}"]`);
+              if (element) {
+                element.textContent = formatPercent(prediction[`${name}_score`]);
+              }
+            });
+
+            const option = select.querySelector(`[data-pair-option="${prediction.name}"]`);
+            if (option) {
+              option.textContent = `${prediction.tp_pct}% / ${prediction.sl_pct}% | ${prediction.buy ? "BUY" : "WAIT"}`;
+            }
+          }
+
+          async function refreshPredictions() {
+            try {
+              const response = await fetch(section.dataset.apiUrl, {cache: "no-store"});
+              if (!response.ok) {
+                return;
+              }
+              const payload = await response.json();
+              status.textContent = payload.status.message || "Live prediction status unavailable.";
+              if (!payload.prediction || !payload.prediction.pairs) {
+                return;
+              }
+              cards.forEach((card) => {
+                const prediction = payload.prediction.pairs[card.dataset.livePair];
+                if (prediction) {
+                  updatePredictionCard(card, prediction, payload.prediction);
+                }
+              });
+            } catch (error) {
+              status.textContent = "Could not refresh live predictions.";
+            }
+          }
+
+          select.addEventListener("change", updateModelResult);
+          updateModelResult();
+          window.setInterval(refreshPredictions, 10000);
+        })();
+      </script>
+    </section>
+    {% endif %}
+
+    <section class="content-panel chart-content-panel">
+      <div class="panel-heading">
+        <div>
+          <h2>גרף</h2>
+        </div>
+        <div class="range-tabs" aria-label="טווח זמן">
+          {% for option in stock.range_options %}
+          <a class="{% if stock.range == option.value %}active{% endif %}" href="{{ url_for('views.stock_detail', symbol=stock.symbol, range=option.value) }}">{{ option.label }}</a>
+          {% endfor %}
+        </div>
+      </div>
+      {% if stock.chart_html %}
+      <div class="plotly-chart">
+        {{ stock.chart_html|safe }}
+      </div>
+      {% else %}
+      <div class="empty-state compact-empty">
+        <h3>הגרף לא זמין כרגע.</h3>
+        <p>נתוני Yahoo Finance לא נטענו, אך המאפיינים המקומיים עדיין מוצגים אם קיימים.</p>
+      </div>
+      {% endif %}
+    </section>
+
+    <section class="content-panel indicator-section-panel">
+      <div class="panel-heading">
+        <div>
+          <p class="section-kicker">Indicators</p>
+          <h2>אינדיקטורים</h2>
+        </div>
+      </div>
+      <div class="indicator-sections">
+        {% for section in stock.indicator_sections %}
+        <section class="indicator-group">
+          <h3>{{ section.title }}</h3>
+          <div class="indicator-grid">
+            {% for indicator in section.cards %}
+            <div class="indicator-card">
+              <span>{{ indicator.label }}</span>
+              <strong class="{{ indicator.class }}">{{ indicator.value }}</strong>
+            </div>
+            {% endfor %}
+          </div>
+        </section>
+        {% endfor %}
+      </div>
+    </section>
+  {% endif %}
+</main>
+{% endblock %}

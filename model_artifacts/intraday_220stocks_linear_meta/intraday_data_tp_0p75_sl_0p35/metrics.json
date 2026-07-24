@@ -1,0 +1,129 @@
+{
+  "architecture": "standardized_l2_logistic_stack",
+  "base_models": [
+    "mlp",
+    "cnn",
+    "xgboost",
+    "gru",
+    "linear"
+  ],
+  "regularization_c": 1.0,
+  "class_weight": "balanced",
+  "meta_fit_fraction_of_original_validation": 0.7,
+  "meta_fit_end": "2026-03-27T13:55:00",
+  "meta_fit_rows": 708608,
+  "meta_selection_rows": 303805,
+  "meta_fit_positive_pct": 4.803643199060693,
+  "meta_selection_positive_pct": 4.264577607346818,
+  "test_rows": 1012443,
+  "test_positive_pct": 5.0633961615616885,
+  "validation_selection_metrics": {
+    "loss": 0.3737261905655198,
+    "roc_auc": 0.8849958909354333,
+    "pr_auc": 0.2786400516337682,
+    "accuracy": 0.8107865242507529,
+    "balanced_accuracy": 0.8065258353032709,
+    "precision": 0.15908186077848896,
+    "recall": 0.8018678604507564,
+    "specificity": 0.8111838101557853,
+    "f1": 0.26549283177020777,
+    "mcc": 0.3015410995878507,
+    "brier_score": 0.1233765565314851,
+    "log_loss": 0.3737261905655198,
+    "true_positive": 10389,
+    "false_positive": 54917,
+    "false_negative": 2567,
+    "true_negative": 235932
+  },
+  "test_metrics": {
+    "loss": 0.4334385332897258,
+    "roc_auc": 0.8844510337846447,
+    "pr_auc": 0.26460979587722167,
+    "accuracy": 0.7750846220478586,
+    "balanced_accuracy": 0.8136616653631217,
+    "precision": 0.16616087848218136,
+    "recall": 0.856585518102372,
+    "specificity": 0.7707378126238713,
+    "f1": 0.27833097756847036,
+    "mcc": 0.3131646605939906,
+    "brier_score": 0.14655877633073958,
+    "log_loss": 0.4334385332897258,
+    "true_positive": 43912,
+    "false_positive": 220362,
+    "false_negative": 7352,
+    "true_negative": 740817
+  },
+  "validation_selected_threshold": 0.8,
+  "test_at_validation_selected_threshold": {
+    "threshold": 0.8,
+    "test_rows": 1012443.0,
+    "predicted_positive": 107946.0,
+    "predicted_positive_pct": 10.661933560704158,
+    "actual_positive": 51264.0,
+    "true_positive": 28490.0,
+    "false_positive": 79456.0,
+    "false_negative": 22774.0,
+    "true_negative": 881723.0,
+    "precision": 0.2639282604265096,
+    "recall": 0.5557506242197253,
+    "specificity": 0.91733485646274,
+    "f1": 0.3578920922052636,
+    "accuracy": 0.899026414326535,
+    "balanced_accuracy": 0.7365427403412327,
+    "lift_vs_base_rate": 5.2124750267438476,
+    "mean_score_when_selected": 0.8525111675262451
+  },
+  "standardized_intercept": -1.241539131517254,
+  "raw_score_intercept": -3.168327318563419,
+  "standardized_coefficients": {
+    "mlp": 0.1824469490215888,
+    "cnn": 0.19859191349617655,
+    "xgboost": 0.494091544881458,
+    "gru": 0.5766270882226991,
+    "linear": 0.2615960570933642
+  },
+  "raw_score_coefficients": {
+    "mlp": 0.5680175577264012,
+    "cnn": 0.6267443785667384,
+    "xgboost": 1.6527690301664255,
+    "gru": 1.7626816264403105,
+    "linear": 0.9503763404400039
+  },
+  "weighted_scores_are_calibrated_probabilities": false,
+  "dataset": "intraday_data_tp_0p75_sl_0p35",
+  "data_path": "intraday_data_200stocks_5m_h3/intraday_data_tp_0p75_sl_0p35.parquet",
+  "split_plan": {
+    "train_end": "2026-01-27T19:30:00",
+    "val_end": "2026-04-22T18:30:00",
+    "train_fraction": 0.7,
+    "val_fraction": 0.15,
+    "test_fraction": 0.15000000000000005
+  },
+  "base_prediction_alignment": {
+    "mlp": {
+      "max_absolute_difference": 1.7881393432617188e-07,
+      "mean_absolute_difference": 1.2745864808039187e-08,
+      "correlation": 0.9999999999999947
+    },
+    "cnn": {
+      "max_absolute_difference": 6.258487701416016e-07,
+      "mean_absolute_difference": 1.511751257510241e-08,
+      "correlation": 0.9999999999999962
+    },
+    "xgboost": {
+      "max_absolute_difference": 1.1920928955078125e-07,
+      "mean_absolute_difference": 7.387528956626088e-12,
+      "correlation": 1.0
+    },
+    "gru": {
+      "max_absolute_difference": 1.7881393432617188e-07,
+      "mean_absolute_difference": 1.2580592123612178e-09,
+      "correlation": 0.999999999999999
+    },
+    "linear": {
+      "max_absolute_difference": 0.0,
+      "mean_absolute_difference": 0.0,
+      "correlation": 0.9999999999999998
+    }
+  }
+}

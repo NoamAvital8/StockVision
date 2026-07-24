@@ -1,10 +1,13 @@
 from datetime import timedelta
 import os
+from typing import List
 import yfinance as yf
 import pandas as pd
 import numpy as np
 import requests
 import pandas_market_calendars as mcal
+
+# todo: we need to add more fields like short %, P/E ratio
 
 CONFIRMED = [1, 0, 0]
 ALMOST = [0, 1, 0]
@@ -50,6 +53,8 @@ def calculate_atr_pct(data: pd.DataFrame, period: int = 14) -> float:
 
     if len(data) < period:
         return np.nan
+
+    data = data.tail(750)
 
     high = data["High"]
     low = data["Low"]
@@ -127,10 +132,6 @@ def calculate_rsi(data: pd.DataFrame, window: int = 14, return_all_data: bool = 
     return rsi
 
 
-import numpy as np
-import pandas as pd
-
-
 def calculate_cci(data: pd.DataFrame, window: int = 20, return_all_data: bool = True):
     """
     Calculates CCI using High, Low, Close.
@@ -143,6 +144,9 @@ def calculate_cci(data: pd.DataFrame, window: int = 20, return_all_data: bool = 
     required_cols = {"High", "Low", "Close"}
     if not required_cols.issubset(data.columns):
         return None
+
+    if not return_all_data:
+        data = data.tail(window)
 
     high = data["High"]
     low = data["Low"]
@@ -194,6 +198,234 @@ def load_crypto_fear_greed(limit: int = 0) -> pd.DataFrame:
     return df
 
 
+def normalize_earnings_report_dates(dates) -> pd.DatetimeIndex:
+    """
+    Converts earnings report dates to sorted unique UTC-normalized dates.
+    """
+
+    if dates is None:
+        return pd.DatetimeIndex([], tz="UTC")
+
+    if isinstance(dates, pd.DataFrame):
+        dates = dates.index
+
+    if len(dates) == 0:
+        return pd.DatetimeIndex([], tz="UTC")
+
+    report_dates = pd.to_datetime(dates, utc=True, errors="coerce")
+    report_dates = pd.DatetimeIndex(report_dates).dropna().normalize()
+
+    return pd.DatetimeIndex(sorted(report_dates.unique()))
+
+
+def load_earnings_report_dates(
+        ticker: str,
+        limit: int = 80,
+        raise_on_error: bool = False,
+) -> pd.DatetimeIndex:
+    """
+    Loads earnings report dates for a ticker from yfinance.
+
+    Args:
+        ticker: Stock symbol, e.g. "AAPL".
+        limit: Number of earnings dates to request from yfinance.
+        raise_on_error: If True, re-raises yfinance errors so callers can
+                        skip/retry the symbol instead of treating the dates
+                        as unknown.
+
+    Returns:
+        Sorted unique UTC-normalized earnings report dates.
+    """
+
+    try:
+        earnings = yf.Ticker(ticker).get_earnings_dates(limit=limit)
+
+        if earnings is None or earnings.empty:
+            return pd.DatetimeIndex([], tz="UTC")
+
+        return normalize_earnings_report_dates(earnings.index)
+
+    except Exception as e:
+        if raise_on_error:
+            raise RuntimeError(f"Error loading earnings dates for {ticker}: {e}") from e
+        print(f"Error loading earnings dates for {ticker}: {e}")
+        return pd.DatetimeIndex([], tz="UTC")
+
+
+def get_earnings_report_days(
+        ticker: str,
+        data: pd.DataFrame | None = None,
+        as_of_date=None,
+        earnings_dates=None,
+        limit: int = 80,
+        max_days: int | None = 100,
+) -> dict:
+    """
+    Returns number of days until next earnings report and since last earnings report.
+
+    Args:
+        ticker: Stock symbol, e.g. "AAPL".
+        data: Optional stock OHLC data. If given, uses its last date as the reference date.
+        as_of_date: Optional custom reference date. If given, overrides data's last date.
+        earnings_dates: Optional preloaded earnings dates, used to avoid repeated yfinance calls.
+        limit: Number of earnings dates to request when earnings_dates is not supplied.
+        max_days: Optional cap for returned values. If supplied, unknown values are set
+                  to this value and known values are capped at this value.
+
+    Returns:
+        {
+            "days_until_next_report": number of days until next report,
+            "days_since_last_report": number of days since last report
+        }
+    """
+
+    unknown_value = np.nan if max_days is None else max_days
+    result = {
+        "days_until_next_report": unknown_value,
+        "days_since_last_report": unknown_value,
+    }
+
+    try:
+        if earnings_dates is None:
+            report_dates = load_earnings_report_dates(ticker, limit=limit)
+        else:
+            report_dates = normalize_earnings_report_dates(earnings_dates)
+
+        if len(report_dates) == 0:
+            return result
+
+        if as_of_date is not None:
+            current_date = pd.Timestamp(as_of_date)
+        elif data is not None and not data.empty:
+            current_date = pd.Timestamp(data.index[-1])
+        else:
+            current_date = pd.Timestamp.utcnow()
+
+        if current_date.tzinfo is None:
+            current_date = current_date.tz_localize("UTC")
+        else:
+            current_date = current_date.tz_convert("UTC")
+
+        current_date = current_date.normalize()
+
+        previous_reports = report_dates[report_dates <= current_date]
+        next_reports = report_dates[report_dates > current_date]
+
+        def normalize_days(days: int) -> int:
+            if max_days is None:
+                return int(days)
+            return int(min(days, max_days))
+
+        if len(previous_reports) > 0:
+            result["days_since_last_report"] = normalize_days(
+                (current_date - previous_reports[-1]).days
+            )
+
+        if len(next_reports) > 0:
+            result["days_until_next_report"] = normalize_days(
+                (next_reports[0] - current_date).days
+            )
+
+        return result
+
+    except Exception as e:
+        print(f"Error calculating earnings report days for {ticker}: {e}")
+        return result
+
+
+def get_earnings_report_market_days(
+        ticker: str,
+        market_dates,
+        data: pd.DataFrame | None = None,
+        as_of_date=None,
+        earnings_dates=None,
+        limit: int = 80,
+        max_days: int | None = 100,
+) -> dict:
+    """
+    Returns number of market/trading days until next earnings report and since last earnings report.
+
+    Args:
+        ticker: Stock symbol, e.g. "AAPL".
+        market_dates: Trading dates used for counting market days.
+        data: Optional stock OHLC data. If given, uses its last date as the reference date.
+        as_of_date: Optional custom reference date. If given, overrides data's last date.
+        earnings_dates: Optional preloaded earnings dates, used to avoid repeated yfinance calls.
+        limit: Number of earnings dates to request when earnings_dates is not supplied.
+        max_days: Optional cap for returned values. If supplied, unknown values are set
+                  to this value and known values are capped at this value.
+
+    Returns:
+        {
+            "market_days_until_next_report": number of trading days until next report,
+            "market_days_since_last_report": number of trading days since last report
+        }
+    """
+
+    unknown_value = np.nan if max_days is None else max_days
+    result = {
+        "market_days_until_next_report": unknown_value,
+        "market_days_since_last_report": unknown_value,
+    }
+
+    try:
+        if earnings_dates is None:
+            report_dates = load_earnings_report_dates(ticker, limit=limit)
+        else:
+            report_dates = normalize_earnings_report_dates(earnings_dates)
+
+        market_dates = pd.to_datetime(market_dates, utc=True, errors="coerce")
+        market_dates = pd.DatetimeIndex(market_dates).dropna().normalize()
+        market_dates = pd.DatetimeIndex(sorted(market_dates.unique()))
+
+        if len(report_dates) == 0 or len(market_dates) == 0:
+            return result
+
+        if as_of_date is not None:
+            current_date = pd.Timestamp(as_of_date)
+        elif data is not None and not data.empty:
+            current_date = pd.Timestamp(data.index[-1])
+        else:
+            current_date = pd.Timestamp.utcnow()
+
+        if current_date.tzinfo is None:
+            current_date = current_date.tz_localize("UTC")
+        else:
+            current_date = current_date.tz_convert("UTC")
+
+        current_date = current_date.normalize()
+
+        previous_reports = report_dates[report_dates <= current_date]
+        next_reports = report_dates[report_dates > current_date]
+
+        def normalize_days(days: int) -> int:
+            if max_days is None:
+                return int(days)
+            return int(min(days, max_days))
+
+        if len(previous_reports) > 0:
+            previous_report = previous_reports[-1]
+            days_since = (
+                (market_dates > previous_report) &
+                (market_dates <= current_date)
+            ).sum()
+            result["market_days_since_last_report"] = normalize_days(days_since)
+
+        if len(next_reports) > 0:
+            next_report = next_reports[0]
+            days_until = (
+                (market_dates > current_date) &
+                (market_dates <= next_report)
+            ).sum()
+            result["market_days_until_next_report"] = normalize_days(days_until)
+
+        return result
+
+    except Exception as e:
+        print(f"Error calculating earnings report market days for {ticker}: {e}")
+        return result
+
+
 def load_market_pct_changes(
         period: str = "max",
         interval: str = "1d",
@@ -236,7 +468,20 @@ def load_market_pct_changes(
         reverse_names = {v: k for k, v in MARKET_TICKERS.items()}
         close = close.rename(columns=reverse_names)
 
-        pct_changes = close.pct_change() * 100
+        pct_changes = pd.DataFrame({
+            col: close[col].dropna().pct_change(fill_method=None) * 100
+            for col in close.columns
+        }).reindex(close.index).ffill()
+
+        market_day_index = close["sp500"].dropna().index
+        for crypto_col in ["bitcoin", "ethereum"]:
+            if crypto_col in close.columns and len(market_day_index) > 0:
+                pct_changes[f"{crypto_col}_since_last_market_day"] = (
+                    close.loc[market_day_index, crypto_col]
+                    .dropna()
+                    .pct_change(fill_method=None)
+                    * 100
+                ).reindex(close.index).ffill()
 
         if pct_changes.index.tz is None:
             pct_changes.index = pct_changes.index.tz_localize("UTC")
@@ -267,7 +512,6 @@ def micho_method(data, ma_value, ma_series=None, atr=None) -> bool:
     dist = 100 * (last_close - last_ma) / last_ma
     if atr is None:
         atr = calculate_atr_pct(data)
-    print(f"atr = {atr} , ma = {ma_value} , dist = {dist} , last_close = {last_close} , last_ma = {last_ma}")
     return dist <= atr
 
 
@@ -306,7 +550,7 @@ def get_williams_fractals(data, start_date=None, period=2, bullish=True, bearish
     return fractals
 
 
-def double_bottom_with_fractals(data, period=10, atr_pct=None):
+def double_bottom(data, period=10, atr_pct=None):
     """
     Detects a double-bottom pattern using bullish Williams fractals.
 
@@ -403,7 +647,7 @@ def is_golden_cross(data, short_window=50, long_window=200, days=7) -> bool:
     return False
 
 
-def losing_momentum(data, period=5):
+def losing_momentum(data, period=5) -> int:
     """
     Checks if recent bullish fractal lows show weakening bearish momentum.
 
@@ -411,11 +655,12 @@ def losing_momentum(data, period=5):
         0  -> no signal
         >0 -> number of previous lower-low fractals before momentum lost
     """
-
+    data = data.tail(300)
     fractals = get_williams_fractals(data, period=period, bearish=False)
 
     if len(fractals) < 2:
-        return False
+        return 0
+
 
     def fractal_body_low(date):
         candle_open = data.loc[date, "Open"]
@@ -430,7 +675,7 @@ def losing_momentum(data, period=5):
 
     # If latest fractal is still lower, bearish momentum did not weaken
     if last_body_low < prev_body_low:
-        return False
+        return 0
 
     counter = 0
     current_body_low = prev_body_low
@@ -506,17 +751,16 @@ def reversal_head_and_shoulders(data, atr_percentage=None):
     """
 
     if data is None or data.empty:
-        print(1)
         return NO_PATTERN, None
 
     data = data.tail(300)
 
     if not is_last_candle_green(data):
-        print(2)
         return NO_PATTERN, None
 
     if atr_percentage is None:
         atr_percentage = calculate_atr_pct(data)
+
     atr_range = data["Close"].iloc[-1] * (atr_percentage / 100)
 
     for period in range(30, 10, -5):
@@ -532,7 +776,6 @@ def reversal_head_and_shoulders(data, atr_percentage=None):
 
         if status != NO_PATTERN:
             return status, period
-    print(3)
     return NO_PATTERN, None
 
 
@@ -1024,7 +1267,7 @@ def rising_three_methods(data) -> int:
     return 1
 
 
-def last_candle_state(data):
+def last_candle_state(data) -> dict:
     """
     Returns bullish last-candle / recent-candle pattern states.
     Values are booleans and can later be converted to 0/1 for the ML dataframe.
@@ -1038,8 +1281,11 @@ def last_candle_state(data):
             "tweezer_bottom": False,
             "three_white_soldiers": False,
             "rising_three": False,
+            "engulfing_candle": False,
+            "strong_engulfing_candle": False,
         }
 
+    engulfing_candle = is_engulfing_candle(data)
     return {
         "green": is_last_candle_green(data),
         "inverted_hammer": is_inverted_hammer(data),
@@ -1047,7 +1293,8 @@ def last_candle_state(data):
         "tweezer_bottom": tweezer_bottom(data),
         "three_white_soldiers": three_white_soldiers(data),
         "rising_three": rising_three_methods(data),
-        "engulfing_candle": is_engulfing_candle(data),
+        "engulfing_candle": engulfing_candle > 0,
+        "strong_engulfing_candle": engulfing_candle == 2,
     }
 
 
@@ -1298,3 +1545,271 @@ def strong_line(data, buffer=0.05, fixed_buffer=True, fractal_period=20):
         "strong_line_closed_above_line": strong_line_closed_above_line,
         "strong_line_pct": strong_line_pct,
     }
+
+
+def get_last_k_days_ohlc_pct(data: pd.DataFrame, k=20) -> dict | None:
+    """
+    Calculates Open, Close, High, Low percentage changes for the last 20
+    trading rows, relative to the previous trading row's Close.
+    """
+
+    if data is None or not isinstance(data, pd.DataFrame) or data.empty or len(data) < k + 1:
+        return None
+
+    required_cols = {"Open", "Close", "High", "Low"}
+    if not required_cols.issubset(data.columns):
+        return None
+
+    data = data.copy(deep=True)
+
+    for col in required_cols:
+        data[col] = pd.to_numeric(data[col], errors="coerce")
+
+    result = {
+        "Open": {},
+        "Close": {},
+        "High": {},
+        "Low": {},
+    }
+
+    for day in range(k):
+        current_index = len(data) - 1 - day
+        previous_index = current_index - 1
+        previous_close = data["Close"].iloc[previous_index]
+
+        for col in result:
+            current_value = data[col].iloc[current_index]
+
+            if pd.isna(previous_close) or previous_close == 0:
+                result[col][day] = np.nan
+            else:
+                result[col][day] = ((current_value - previous_close) / previous_close) * 100
+
+    return result
+
+
+def get_week_day_one_hot(data: pd.DataFrame) -> list[int]:
+    """
+    Returns one-hot encoding for the weekday of the latest row in data.
+    Order: Monday, Tuesday, Wednesday, Thursday, Friday.
+    """
+
+    week_day = [0, 0, 0, 0, 0]
+
+    if data is None or not isinstance(data, pd.DataFrame) or data.empty:
+        return week_day
+
+    if pd.api.types.is_numeric_dtype(data.index.dtype):
+        return week_day
+
+    try:
+        latest_date = pd.to_datetime(data.index[-1])
+    except Exception:
+        return week_day
+
+    if pd.isna(latest_date):
+        return week_day
+
+    day = latest_date.weekday()
+
+    if day < 5:
+        week_day[day] = 1
+
+    return week_day
+
+
+def check_general_errors(data_df: pd.DataFrame, num_of_days: int = 1,
+                         must_fields: List[str] = ["Open", "Close"]) -> None:
+    """
+    Validates standard structure and constraints for financial technical analysis functions.
+    Raises TypeError or ValueError if validation fails.
+    :param data_df: The data frame we work on.
+    :param num_of_days: The number of days that we need for the calculation.
+    :param must_fields: The fields we must have to calculate the values that function is suppose to.
+    :return: Nothing
+    """
+    if (data_df is None):
+        raise TypeError("df can't be None!")
+
+    if not isinstance(data_df, pd.DataFrame):
+        raise TypeError(f"Expected a pandas.DataFrame, but got {type(data_df).__name__}!")
+
+    if data_df.empty:
+        raise ValueError("DataFrame cannot be empty!")
+
+    if (num_of_days <= 0):
+        raise ValueError("num_of_days must be greater than 0!")
+
+    if (len(data_df) <= num_of_days):
+        raise ValueError("can't calculate n_days_return when there are less then n+1 rows!")
+
+    fields_of_df = data_df.columns.tolist()
+
+    for field in must_fields:
+        if field not in fields_of_df:
+            raise ValueError(f"{field} must be in the DF!")
+
+
+def calculate_gap_n_days(data_df: pd.DataFrame) -> float:
+    """
+    Calculates the latest full gap percentage.
+
+    A gap means today's candle did not overlap yesterday's close:
+    the whole candle is either above yesterday's close or below it.
+
+    Returns:
+        Positive number -> gap up
+        Negative number -> gap down
+        0               -> no full gap
+    """
+    last_high = data_df["High"].iloc[-1]
+    last_low = data_df["Low"].iloc[-1]
+    before_last_close = data_df["Close"].iloc[-2]
+    if last_high < before_last_close:
+        return 100 * ((last_high - before_last_close) / before_last_close)
+    if last_low > before_last_close:
+        return 100 * ((last_low - before_last_close) / before_last_close)
+    return 0
+
+
+def calculate_performance_last_n_business_days(data_df: pd.DataFrame, num_of_days: int) -> float:
+    """
+    Calculates the stock's percent return over the last N business/trading days.
+
+    Example:
+        num_of_days=5 compares the latest close to the close 5 trading days ago.
+    """
+
+    if data_df is None or len(data_df) <= num_of_days:
+        return 0
+
+    close_n_days_ago = data_df["Close"].iloc[-num_of_days - 1]
+    last_close = data_df["Close"].iloc[-1]
+
+    if close_n_days_ago == 0:
+        return 0
+
+    return 100 * (last_close - close_n_days_ago) / close_n_days_ago
+
+
+def calculate_sma_change(data_df: pd.DataFrame, period: int) -> float:
+    """
+    Calculates the percent change of SMA over the last `period` trading days.
+
+    Formula:
+        ((SMA_today - SMA_period_days_ago) / SMA_period_days_ago) * 100
+
+    Args:
+        data_df: Stock OHLC data with a 'Close' column.
+        period: SMA window size and comparison distance.
+
+    Returns:
+        SMA change percentage.
+    """
+
+    if data_df is None or "Close" not in data_df:
+        raise ValueError("data_df must contain a 'Close' column")
+
+    if period <= 0:
+        raise ValueError("period must be greater than 0")
+
+    if len(data_df) < 2 * period:
+        raise ValueError(
+            f"Not enough data to calculate SMA change for period={period} "
+            f"(got {len(data_df)} rows)"
+        )
+
+    sma = calculate_sma(data_df, period, return_all_data=True)
+
+    sma_today = sma.iloc[-1]
+    sma_past = sma.iloc[-period - 1]
+
+    if pd.isna(sma_today) or pd.isna(sma_past) or sma_past == 0:
+        return 0
+
+    return 100 * (sma_today - sma_past) / sma_past
+
+
+def calculate_ema_change(data_df: pd.DataFrame, period: int) -> float:
+    """
+    Calculates the percent change of EMA over the last `period` trading days.
+
+    Formula:
+        ((EMA_today - EMA_period_days_ago) / EMA_period_days_ago) * 100
+
+    Args:
+        data_df: Stock OHLC data with a 'Close' column.
+        period: EMA window size and comparison distance.
+
+    Returns:
+        EMA change percentage.
+    """
+
+    if data_df is None or "Close" not in data_df:
+        raise ValueError("data_df must contain a 'Close' column")
+
+    if period <= 0:
+        raise ValueError("period must be greater than 0")
+
+    if len(data_df) < 2 * period:
+        raise ValueError(
+            f"Not enough data to calculate EMA change for period={period} "
+            f"(got {len(data_df)} rows)"
+        )
+
+    ema = calculate_ema(data_df, period, return_all_data=True)
+
+    ema_today = ema.iloc[-1]
+    ema_past = ema.iloc[-period - 1]
+
+    if pd.isna(ema_today) or pd.isna(ema_past) or ema_past == 0:
+        return 0
+
+    return 100 * (ema_today - ema_past) / ema_past
+
+
+def calculate_ema(data_df: pd.DataFrame, period: int, return_all_data: bool = False):
+    """
+    Calculates the Exponential Moving Average (EMA) of Close prices.
+
+    Args:
+        data_df: Stock data with a 'Close' column.
+        period: EMA window size, e.g. 20 for EMA20.
+        return_all_data: If True returns all EMA values, else only the latest one.
+    """
+
+    if data_df is None or "Close" not in data_df:
+        return None
+
+    ema = data_df["Close"].ewm(
+        span=period,
+        adjust=False,
+        min_periods=period
+    ).mean()
+
+    if not return_all_data:
+        return ema.iloc[-1]
+
+    return ema
+
+
+def calculate_volume_change_from_average(data_df: pd.DataFrame, period: int = 20) -> float:
+    """
+    Calculates today's volume change compared to the previous average volume.
+
+    Example:
+        50  -> today's volume is 50% above average
+        -20 -> today's volume is 20% below average
+        0   -> today's volume equals average
+    """
+
+    if data_df is None or "Volume" not in data_df or len(data_df) < period + 1:
+        return 0
+
+    today_volume = data_df["Volume"].iloc[-1]
+    avg_volume = data_df["Volume"].iloc[-period - 1:-1].mean()
+
+    if avg_volume == 0:
+        return 0
+
+    return 100 * (today_volume - avg_volume) / avg_volume

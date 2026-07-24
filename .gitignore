@@ -1,0 +1,40 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+.env
+*.db
+web/instance/*.db
+stockvision_landing/web/instance/*.db
+stockvision_landing/web/instance/cache/
+stockvision_landing/web/instance/live_predictions.json
+stockvision_landing/web/instance/*.log
+.pytest_cache/
+.DS_Store
+.idea/
+
+# Generated market datasets and labeled training data.
+/all_data/
+/all_data_debug/
+/data/
+/data_test_v2/
+/data_with_sectors/
+/hourly_data_*/
+/intraday_data_*/
+/labeled_data/
+
+# Reproducible benchmark/debug output.
+/live_benchmark_results*/
+/model_artifacts_debug/
+/symbol_sectors_debug.csv
+
+# Keep only compact runtime checkpoints/configuration under model_artifacts.
+model_artifacts/**/*.csv
+model_artifacts/**/*.log
+model_artifacts/**/*.md
+model_artifacts/**/*.parquet
+model_artifacts/current_best_model/
+model_artifacts/intraday_5m*/
+model_artifacts/intraday_lstm*/
+model_artifacts/intraday_mlp*/
+model_artifacts/mlp_general/

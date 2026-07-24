@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | התחברות{% endblock %}
+
+{% block content %}
+<main class="placeholder-main">
+  <section class="placeholder-card">
+    <p class="section-kicker">StockVision</p>
+    <h1>התחברות</h1>
+    <p>התחברו לחשבון המקומי שלכם כדי להמשיך.</p>
+
+    <form class="auth-form" method="POST" action="{{ url_for('auth.login') }}">
+      <label for="email">אימייל</label>
+      <input
+        id="email"
+        name="email"
+        type="email"
+        autocomplete="email"
+        value="{{ request.form.get('email', '') }}"
+        required
+      >
+
+      <label for="password">סיסמה</label>
+      <input
+        id="password"
+        name="password"
+        type="password"
+        autocomplete="current-password"
+        required
+      >
+
+      <button class="cta-button cta-primary auth-submit" type="submit">התחבר</button>
+    </form>
+
+    <p class="auth-switch">אין לך חשבון? <a href="{{ url_for('auth.register') }}">להרשמה</a></p>
+  </section>
+</main>
+{% endblock %}

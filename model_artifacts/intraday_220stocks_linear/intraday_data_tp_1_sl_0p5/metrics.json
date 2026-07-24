@@ -1,0 +1,137 @@
+{
+  "status": "trained",
+  "dataset": "intraday_data_tp_1_sl_0p5",
+  "data_path": "intraday_data_200stocks_5m_h3/intraday_data_tp_1_sl_0p5.parquet",
+  "rows": 6749843,
+  "symbols": 220,
+  "features": 169,
+  "split_plan": {
+    "train_end": "2026-01-27T19:30:00",
+    "val_end": "2026-04-22T18:30:00",
+    "train_fraction": 0.7,
+    "val_fraction": 0.15,
+    "test_fraction": 0.15000000000000005
+  },
+  "split_rows": {
+    "train": 4724987,
+    "val": 1012413,
+    "test": 1012443
+  },
+  "split_positives": {
+    "train": 95546,
+    "val": 28287,
+    "test": 31682
+  },
+  "positive_pct": {
+    "train": 2.0221431297059653,
+    "val": 2.794017856349138,
+    "test": 3.129262585646797
+  },
+  "model_config": {
+    "architecture": "linear_logistic",
+    "input_size": 169
+  },
+  "selection_metric": "val_pr_auc",
+  "best_epoch": 14,
+  "epochs_completed": 19,
+  "early_stopped": true,
+  "pos_weight_mode": "balanced",
+  "positive_weight_multiplier": 1.0,
+  "pos_weight_used": 48.45248362045507,
+  "best_validation": {
+    "loss": 0.9447730805788991,
+    "roc_auc": 0.8980283751100621,
+    "pr_auc": 0.20642002810716953,
+    "accuracy": 0.8119295188821163,
+    "balanced_accuracy": 0.8252509451051013,
+    "precision": 0.11327551000935096,
+    "recall": 0.8393608371336656,
+    "specificity": 0.8111410530765369,
+    "f1": 0.1996124275403441,
+    "mcc": 0.2645827106783296,
+    "brier_score": 0.1335479720880052,
+    "log_loss": 0.4472518153189796,
+    "true_positive": 23743,
+    "false_positive": 185861,
+    "false_negative": 4544,
+    "true_negative": 798265
+  },
+  "test": {
+    "loss": 0.9472694851710171,
+    "roc_auc": 0.9081374421693456,
+    "pr_auc": 0.23472460274622203,
+    "accuracy": 0.8096979286735154,
+    "balanced_accuracy": 0.8360750079194814,
+    "precision": 0.12690731779668873,
+    "recall": 0.864213117858721,
+    "specificity": 0.8079368979802418,
+    "f1": 0.22131511942771692,
+    "mcc": 0.2857818655260592,
+    "brier_score": 0.13637751101148268,
+    "log_loss": 0.46833665875855246,
+    "true_positive": 27380,
+    "false_positive": 188368,
+    "false_negative": 4302,
+    "true_negative": 792393
+  },
+  "validation_selected_threshold": 0.85,
+  "test_at_validation_selected_threshold": {
+    "threshold": 0.85,
+    "test_rows": 1012443.0,
+    "predicted_positive": 71798.0,
+    "predicted_positive_pct": 7.091559722374494,
+    "actual_positive": 31682.0,
+    "true_positive": 16856.0,
+    "false_positive": 54942.0,
+    "false_negative": 14826.0,
+    "true_negative": 925819.0,
+    "precision": 0.2347697707457032,
+    "recall": 0.5320371188687583,
+    "specificity": 0.943980235755704,
+    "f1": 0.3257827599536142,
+    "accuracy": 0.9310894539248136,
+    "balanced_accuracy": 0.7380086773122312,
+    "lift_vs_base_rate": 7.502399185755065,
+    "mean_score_when_selected": 0.9425211548805237
+  },
+  "per_symbol_report_threshold": 0.9,
+  "probability_summary": {
+    "all": {
+      "p00": 0.00026483231340534985,
+      "p01": 0.01704372897744179,
+      "p05": 0.028106309287250043,
+      "p25": 0.06056995689868927,
+      "p50": 0.12970374524593353,
+      "p75": 0.42948511242866516,
+      "p95": 0.9132076382637023,
+      "p99": 0.9935269343852996,
+      "p100": 1.0
+    },
+    "label_0": {
+      "p00": 0.00026483231340534985,
+      "p01": 0.016886624693870544,
+      "p05": 0.027796486392617226,
+      "p25": 0.059258509427309036,
+      "p50": 0.1226600781083107,
+      "p75": 0.39125481247901917,
+      "p95": 0.8706349730491638,
+      "p99": 0.988895058631897,
+      "p100": 1.0
+    },
+    "label_1": {
+      "p00": 0.010777555406093597,
+      "p01": 0.0965022710710764,
+      "p05": 0.26628012061119083,
+      "p25": 0.6652199476957321,
+      "p50": 0.8705165684223175,
+      "p75": 0.9734687954187393,
+      "p95": 0.9979936122894287,
+      "p99": 0.9998167383670807,
+      "p100": 0.9999996423721313
+    }
+  },
+  "training_seconds": 494.2703024559996,
+  "mean_epoch_seconds": 25.518797163000176,
+  "predictions_path": "model_artifacts/intraday_220stocks_linear/intraday_data_tp_1_sl_0p5/test_predictions.parquet",
+  "weighted_scores_are_calibrated_probabilities": false
+}

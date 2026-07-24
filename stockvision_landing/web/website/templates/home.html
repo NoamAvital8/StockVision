@@ -1,0 +1,239 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | דף הבית{% endblock %}
+
+{% block content %}
+<main>
+  <section class="hero-section">
+    <div class="train-overlay" aria-hidden="true">
+      <img
+        class="train-overlay__image"
+        src="{{ url_for('static', filename='images/train-no-background-animated.gif') }}"
+        alt=""
+      >
+    </div>
+
+    <div class="hero-grid">
+      <div class="hero-copy">
+        <p class="section-kicker">פלטפורמת מחקר מניות חכמה</p>
+        <h1>
+          <span>ניבוי מגמות.</span>
+          <span>המלצות חכמות.</span>
+          <span class="gradient-text">החלטות טובות יותר.</span>
+        </h1>
+        <p class="hero-subtitle">
+          StockVision משלב נתונים טכניים, מידע עולמי ולמידת מכונה כדי לעזור למשקיעים לקבל החלטות מדויקות יותר במקום אחד, במהירות ובקלות.
+        </p>
+        <div class="hero-actions">
+          <a class="cta-button cta-primary" href="{{ url_for('auth.register') }}">התחילו עכשיו - זה בחינם</a>
+          <a class="cta-button cta-secondary" href="#how-it-works">למד עוד</a>
+        </div>
+      </div>
+
+      <article class="dashboard-card" aria-label="תצוגת המניות שלי סטטית">
+        <div class="dashboard-header">
+          <div class="stock-mark" aria-hidden="true">A</div>
+          <div class="stock-identity">
+            <strong>AAPL</strong>
+            <span>Apple Inc.</span>
+            <div class="stock-tags">
+              <span>טכנולוגיה</span>
+              <span>NASDAQ</span>
+            </div>
+          </div>
+          <div class="stock-price">
+            <strong>175.43 <span>USD</span></strong>
+            <span class="positive">+2.45 (1.42%) ↗</span>
+            <small>NASDAQ · סגירה 16:00</small>
+          </div>
+          <div class="recommendation" dir="rtl">
+            <span>המלצה כללית</span>
+            <strong>קנייה</strong>
+            <small>רמת ביטחון גבוהה</small>
+            <div class="confidence-ring" aria-label="ציון ביטחון 78">
+              <b>78</b>
+              <span>מתוך 100</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="chart-panel">
+          <div class="chart-topline" dir="rtl">
+            <strong>גרף מחיר</strong>
+            <div class="chart-tabs">
+              <span>1D</span>
+              <span>1W</span>
+              <span>1M</span>
+              <span>3M</span>
+              <span>6M</span>
+              <span class="active">1Y</span>
+              <span>YTD</span>
+              <span>ALL</span>
+            </div>
+          </div>
+          <svg class="main-chart" viewBox="0 0 760 260" role="img" aria-label="גרף מניה סטטי">
+            <g class="chart-grid">
+              <line x1="40" y1="40" x2="720" y2="40"></line>
+              <line x1="40" y1="90" x2="720" y2="90"></line>
+              <line x1="40" y1="140" x2="720" y2="140"></line>
+              <line x1="40" y1="190" x2="720" y2="190"></line>
+              <line x1="120" y1="25" x2="120" y2="215"></line>
+              <line x1="280" y1="25" x2="280" y2="215"></line>
+              <line x1="440" y1="25" x2="440" y2="215"></line>
+              <line x1="600" y1="25" x2="600" y2="215"></line>
+            </g>
+            <polyline class="price-shadow" points="45,166 85,148 124,156 170,132 214,114 260,102 304,147 350,140 397,126 440,142 486,118 530,104 574,86 618,76 662,58 706,70 724,52"></polyline>
+            <polyline class="price-line" points="45,166 85,148 124,156 170,132 214,114 260,102 304,147 350,140 397,126 440,142 486,118 530,104 574,86 618,76 662,58 706,70 724,52"></polyline>
+            <g class="chart-dots">
+              <circle cx="260" cy="102" r="4"></circle>
+              <circle cx="440" cy="142" r="4"></circle>
+              <circle cx="662" cy="58" r="4"></circle>
+            </g>
+            <g class="volume-bars">
+              <rect x="48" y="205" width="8" height="22"></rect>
+              <rect x="70" y="196" width="8" height="31"></rect>
+              <rect x="92" y="201" width="8" height="26"></rect>
+              <rect x="114" y="188" width="8" height="39"></rect>
+              <rect x="136" y="199" width="8" height="28"></rect>
+              <rect x="158" y="194" width="8" height="33"></rect>
+              <rect x="180" y="182" width="8" height="45"></rect>
+              <rect x="202" y="190" width="8" height="37"></rect>
+              <rect x="224" y="174" width="8" height="53"></rect>
+              <rect x="246" y="198" width="8" height="29"></rect>
+              <rect x="268" y="203" width="8" height="24"></rect>
+              <rect x="290" y="186" width="8" height="41"></rect>
+              <rect x="312" y="201" width="8" height="26"></rect>
+              <rect x="334" y="194" width="8" height="33"></rect>
+              <rect x="356" y="202" width="8" height="25"></rect>
+              <rect x="378" y="197" width="8" height="30"></rect>
+              <rect x="400" y="181" width="8" height="46"></rect>
+              <rect x="422" y="201" width="8" height="26"></rect>
+              <rect x="444" y="190" width="8" height="37"></rect>
+              <rect x="466" y="198" width="8" height="29"></rect>
+              <rect x="488" y="184" width="8" height="43"></rect>
+              <rect x="510" y="196" width="8" height="31"></rect>
+              <rect x="532" y="176" width="8" height="51"></rect>
+              <rect x="554" y="188" width="8" height="39"></rect>
+              <rect x="576" y="169" width="8" height="58"></rect>
+              <rect x="598" y="195" width="8" height="32"></rect>
+              <rect x="620" y="184" width="8" height="43"></rect>
+              <rect x="642" y="172" width="8" height="55"></rect>
+              <rect x="664" y="192" width="8" height="35"></rect>
+              <rect x="686" y="180" width="8" height="47"></rect>
+              <rect x="708" y="164" width="8" height="63"></rect>
+            </g>
+            <g class="chart-labels">
+              <text x="724" y="54">175.43</text>
+              <text x="724" y="94">200</text>
+              <text x="724" y="145">160</text>
+              <text x="724" y="194">120</text>
+            </g>
+          </svg>
+        </div>
+
+        <div class="metric-grid">
+          <div class="metric-card">
+            <span>RSI</span>
+            <strong>62.3</strong>
+            <small class="accent-purple">ניטרלי</small>
+            <svg viewBox="0 0 120 34" aria-hidden="true"><polyline class="spark-purple" points="2,25 18,18 34,21 50,16 66,19 82,14 98,16 118,7"></polyline></svg>
+          </div>
+          <div class="metric-card">
+            <span>MACD</span>
+            <strong>1.25</strong>
+            <small class="positive">חיובי</small>
+            <svg viewBox="0 0 120 34" aria-hidden="true"><polyline class="spark-green" points="2,26 20,26 38,25 56,18 74,22 92,16 118,5"></polyline></svg>
+          </div>
+          <div class="metric-card">
+            <span>Moving Avg</span>
+            <strong>172.45</strong>
+            <small class="positive">חיובי</small>
+            <svg viewBox="0 0 120 34" aria-hidden="true"><polyline class="spark-green" points="2,28 22,27 42,27 62,22 82,24 100,19 118,6"></polyline></svg>
+          </div>
+          <div class="metric-card">
+            <span>Volume</span>
+            <strong>1.32</strong>
+            <small class="accent-blue">גבוה</small>
+            <svg viewBox="0 0 120 34" aria-hidden="true"><polyline class="spark-blue" points="2,29 20,27 38,28 56,20 74,23 92,22 118,8"></polyline></svg>
+          </div>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="features-section" id="how-it-works">
+    <div class="section-heading">
+      <p class="section-kicker">מה מייחד אותנו</p>
+      <h2>כל מה שאתה צריך כדי לקבל החלטות חכמות</h2>
+      <p>פלטפורמה מתקדמת שמביאה לך את התמונה המלאה - טכנית, כלכלית ועולמית.</p>
+    </div>
+
+    <div class="feature-grid">
+      <article class="feature-card">
+        <span class="feature-icon icon-data" aria-hidden="true">◎</span>
+        <h3>נתונים מקיפים</h3>
+        <p>איסוף נתוני מניות, מחירים, נפחים, אינדיקטורים ונתוני שוק במקום אחד.</p>
+      </article>
+      <article class="feature-card">
+        <span class="feature-icon icon-model" aria-hidden="true">✧</span>
+        <h3>מודלים מתקדמים</h3>
+        <p>שילוב מודלים ייעודיים ומודלים כלליים כדי לזהות מגמות והזדמנויות.</p>
+      </article>
+      <article class="feature-card">
+        <span class="feature-icon icon-rec" aria-hidden="true">☆</span>
+        <h3>המלצות ברורות</h3>
+        <p>הצגת האם כדאי לקנות או לא, יחד עם סיכויי הצלחה ברורים.</p>
+      </article>
+      <article class="feature-card">
+        <span class="feature-icon icon-alert" aria-hidden="true">◌</span>
+        <h3>התראות חכמות</h3>
+        <p>קבלת התראות כאשר מנייה מקבלת שינוי משמעותי בהמלצה או בסיכויי ההצלחה.</p>
+      </article>
+      <article class="feature-card">
+        <span class="feature-icon icon-watch" aria-hidden="true">♡</span>
+        <h3>מעקב אישי</h3>
+        <p>שמירת מניות מועדפות ומעקב אישי אחר מניות שמעניינות את המשתמש.</p>
+      </article>
+    </div>
+  </section>
+
+  <section class="market-strip" aria-label="מדדי שוק סטטיים">
+    <div class="market-card">
+      <span>NASDAQ</span>
+      <strong>17,689.66</strong>
+      <small class="positive">+0.81%</small>
+      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-green" points="2,21 18,18 34,20 50,17 66,16 82,12 98,14 118,5"></polyline></svg>
+    </div>
+    <div class="market-card">
+      <span>S&amp;P 500</span>
+      <strong>5,475.09</strong>
+      <small class="positive">+0.72%</small>
+      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-green" points="2,22 18,20 34,21 50,19 66,15 82,17 98,9 118,6"></polyline></svg>
+    </div>
+    <div class="market-card">
+      <span>DOW JONES</span>
+      <strong>38,868.04</strong>
+      <small class="positive">+0.35%</small>
+      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-green" points="2,23 20,22 38,18 56,19 74,14 92,12 118,8"></polyline></svg>
+    </div>
+    <div class="market-card fear-card">
+      <span>Fear &amp; Greed</span>
+      <strong>72</strong>
+      <small class="positive">Greed</small>
+      <span class="fear-gauge" aria-hidden="true"></span>
+    </div>
+    <div class="market-card">
+      <span>Bitcoin</span>
+      <strong>67,842</strong>
+      <small class="positive">+1.35%</small>
+      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-amber" points="2,20 20,17 38,19 56,13 74,16 92,10 118,7"></polyline></svg>
+    </div>
+    <div class="market-card">
+      <span>VIX</span>
+      <strong>12.8</strong>
+      <small class="positive">-1.2%</small>
+      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-blue" points="2,9 20,12 38,13 56,17 74,18 92,21 118,22"></polyline></svg>
+    </div>
+  </section>
+</main>
+{% endblock %}

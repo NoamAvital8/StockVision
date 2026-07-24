@@ -1,0 +1,165 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | מניות{% endblock %}
+
+{% block content %}
+<main
+  class="app-main"
+  data-stocks-live-page
+  data-summary-url="{{ url_for('views.live_prediction_summary_api') }}"
+  data-last-completed="{{ prediction_summary.status.last_completed_at or '' }}"
+>
+  <section class="page-hero compact-hero stocks-page-hero">
+    <div class="stocks-live-status" data-stocks-live-status aria-live="polite">
+      <div class="stocks-predicting"{% if not prediction_summary.status.running %} hidden{% endif %} data-stocks-predicting>
+        <span class="prediction-spinner" aria-hidden="true"></span>
+        <strong>Predicting...</strong>
+      </div>
+      <div class="stocks-last-update"{% if prediction_summary.status.running %} hidden{% endif %} data-stocks-last-update>
+        <span>Last update:</span>
+        <time data-last-update-time>Not available</time>
+      </div>
+    </div>
+    <div>
+      <p class="section-kicker">StockVision</p>
+      <h1>מניות זמינות</h1>
+    </div>
+    <form class="stock-search-form" action="{{ url_for('views.stocks') }}" method="get">
+      <label for="stock-query">חיפוש לפי סימול</label>
+      <div class="search-row">
+        <input id="stock-query" name="q" type="text" value="{{ query }}" placeholder="AAPL" autocomplete="off">
+        <button class="cta-button cta-primary" type="submit">חפש</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="content-panel">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">stockdata</p>
+        <h2>{{ symbols|length }} מתוך {{ all_symbols|length }} סימולים</h2>
+      </div>
+      {% if query %}
+      <a class="nav-button nav-button-ghost" href="{{ url_for('views.stocks') }}">נקה חיפוש</a>
+      {% endif %}
+    </div>
+
+    {% if symbols %}
+    <div class="stock-list-grid" data-stock-list-grid>
+      {% for symbol in symbols %}
+      <a
+        class="symbol-card{% if symbol in buy_symbols %} symbol-card-buy{% endif %}"
+        href="{{ url_for('views.stock_detail', symbol=symbol) }}"
+        data-stock-symbol="{{ symbol }}"
+        data-meta-score="{{ meta_scores.get(symbol, '') }}"
+      >
+        <span>{{ symbol[0] }}</span>
+        <strong>{{ symbol }}</strong>
+        <small class="symbol-meta-score" data-stock-meta-score>
+          score:
+          {% if symbol in meta_scores %}
+          {{ "%.2f"|format(meta_scores[symbol] * 100) }}%
+          {% else %}
+          -
+          {% endif %}
+        </small>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <h3>לא נמצאו סימולים תואמים.</h3>
+      <p>בדוק את החיפוש או פתח סימול ישירות דרך המניות שלי.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <script>
+    (function() {
+      const page = document.querySelector("[data-stocks-live-page]");
+      if (!page) {
+        return;
+      }
+
+      const grid = page.querySelector("[data-stock-list-grid]");
+      const predicting = page.querySelector("[data-stocks-predicting]");
+      const lastUpdate = page.querySelector("[data-stocks-last-update]");
+      const lastUpdateTime = page.querySelector("[data-last-update-time]");
+
+      function formatLocalTime(value) {
+        if (!value) {
+          return "Not available";
+        }
+        const date = new Date(value);
+        if (Number.isNaN(date.getTime())) {
+          return "Not available";
+        }
+        return date.toLocaleTimeString([], {
+          hour: "2-digit",
+          minute: "2-digit",
+          second: "2-digit",
+          hour12: false
+        });
+      }
+
+      function applySummary(summary) {
+        const status = summary.status || {};
+        const isRunning = status.phase === "running";
+        predicting.hidden = !isRunning;
+        lastUpdate.hidden = isRunning;
+        lastUpdateTime.textContent = formatLocalTime(status.last_completed_at);
+
+        if (!grid) {
+          return;
+        }
+        const buySymbols = new Set(summary.buy_symbols || []);
+        const metaScores = summary.meta_scores || {};
+        const cards = Array.from(grid.querySelectorAll("[data-stock-symbol]"));
+        cards.forEach((card) => {
+          const score = Number(metaScores[card.dataset.stockSymbol]);
+          card.dataset.metaScore = Number.isFinite(score) ? String(score) : "";
+          card.classList.toggle(
+            "symbol-card-buy",
+            buySymbols.has(card.dataset.stockSymbol)
+          );
+          const scoreElement = card.querySelector("[data-stock-meta-score]");
+          if (scoreElement) {
+            scoreElement.textContent = Number.isFinite(score)
+              ? `score: ${(score * 100).toFixed(2)}%`
+              : "score: -";
+          }
+        });
+        cards.sort((left, right) => {
+          const leftScore = Number(left.dataset.metaScore);
+          const rightScore = Number(right.dataset.metaScore);
+          const leftHasScore = Number.isFinite(leftScore) && left.dataset.metaScore !== "";
+          const rightHasScore = Number.isFinite(rightScore) && right.dataset.metaScore !== "";
+          if (leftHasScore !== rightHasScore) {
+            return leftHasScore ? -1 : 1;
+          }
+          if (leftHasScore && leftScore !== rightScore) {
+            return rightScore - leftScore;
+          }
+          return left.dataset.stockSymbol.localeCompare(right.dataset.stockSymbol);
+        });
+        cards.forEach((card) => grid.appendChild(card));
+      }
+
+      async function refreshSummary() {
+        try {
+          const response = await fetch(page.dataset.summaryUrl, {cache: "no-store"});
+          if (!response.ok) {
+            return;
+          }
+          applySummary(await response.json());
+        } catch (error) {
+          // Keep the last good visual state when the local API is unavailable.
+        }
+      }
+
+      lastUpdateTime.textContent = formatLocalTime(page.dataset.lastCompleted);
+      window.setInterval(refreshSummary, 2000);
+    })();
+  </script>
+</main>
+{% endblock %}

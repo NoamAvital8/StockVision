@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | המניות שלי{% endblock %}
+
+{% block content %}
+<main class="app-main">
+  <section class="page-hero compact-hero">
+    <div>
+      <p class="section-kicker">StockVision</p>
+      <h1>ברוך הבא, {{ username }}</h1>
+      <p>רשימת המעקב האישית שלך מחוברת עכשיו למניות ששמרת בפועל.</p>
+    </div>
+    <form class="stock-search-form" action="{{ url_for('views.stock_search') }}" method="post">
+      <label for="dashboard-symbol">חיפוש מניה</label>
+      <div class="search-row">
+        <input id="dashboard-symbol" name="symbol" type="text" placeholder="AAPL" autocomplete="off">
+        <button class="cta-button cta-primary" type="submit">פתח מניה</button>
+      </div>
+    </form>
+  </section>
+
+  <section class="content-panel">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">מועדפים</p>
+        <h2>המניות ששמרת</h2>
+      </div>
+      <a class="nav-button nav-button-ghost" href="{{ url_for('views.stocks') }}">כל המניות</a>
+    </div>
+
+    {% if favorite_stocks %}
+    <div class="watchlist-grid">
+      {% for stock in favorite_stocks %}
+      <article class="watchlist-card">
+        <div>
+          <strong>{{ stock.symbol }}</strong>
+          <span>{{ stock.company_name }}</span>
+        </div>
+        <div class="watchlist-price">
+          <strong>{{ stock.price.display }}</strong>
+          <small class="{{ stock.price.change_class }}">{{ stock.price.change_display }}</small>
+        </div>
+        <div class="watchlist-actions">
+          <a class="nav-button nav-button-primary" href="{{ url_for('views.stock_detail', symbol=stock.symbol) }}">פתח</a>
+          <form action="{{ url_for('views.remove_from_watchlist', symbol=stock.symbol) }}" method="post">
+            <input type="hidden" name="next" value="dashboard">
+            <button class="icon-text-button danger-button" type="submit">הסר</button>
+          </form>
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state">
+      <h3>אין עדיין מניות מועדפות.</h3>
+      <p>חפש מנייה ושמור אותה כדי להתחיל לעקוב.</p>
+      <a class="cta-button cta-primary" href="{{ url_for('views.stocks') }}">חיפוש מניות</a>
+    </div>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

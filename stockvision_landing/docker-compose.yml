@@ -1,0 +1,22 @@
+services:
+  web:
+    build:
+      context: ./web
+    container_name: stockvision-web
+    ports:
+      - "127.0.0.1:5000:5000"
+    environment:
+      STOCKDATA_DIR: /data/stockdata
+      STOCKVISION_PROJECT_ROOT: /workspace
+      LIVE_PREDICTIONS_ENABLED: ${LIVE_PREDICTIONS_ENABLED:-1}
+      LIVE_PREDICTION_INTERVAL_MINUTES: ${LIVE_PREDICTION_INTERVAL_MINUTES:-5}
+      LIVE_PREDICTION_SECOND: ${LIVE_PREDICTION_SECOND:-0}
+      BUG_REPORT_EMAIL_TO: ${BUG_REPORT_EMAIL_TO:-stockspredictions8@gmail.com}
+      BUG_REPORT_SMTP_USERNAME: ${BUG_REPORT_SMTP_USERNAME:-stockspredictions8@gmail.com}
+      BUG_REPORT_SMTP_PASSWORD: ${BUG_REPORT_SMTP_PASSWORD:-}
+      BUG_REPORT_SMTP_HOST: ${BUG_REPORT_SMTP_HOST:-smtp.gmail.com}
+      BUG_REPORT_SMTP_PORT: ${BUG_REPORT_SMTP_PORT:-587}
+    volumes:
+      - ./web:/app
+      - ../stockdata:/data/stockdata:ro
+      - ..:/workspace:ro

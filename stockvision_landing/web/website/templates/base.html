@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{% block title %}StockVision{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  </head>
+  <body class="{{ body_class|default('') }}">
+    <header class="site-header">
+      <nav class="nav-shell" aria-label="ניווט ראשי">
+        <a class="brand" href="{{ url_for('views.home') }}" aria-label="StockVision">
+          <span class="brand-mark" aria-hidden="true">
+            <span class="brand-bar brand-bar-red"></span>
+            <span class="brand-bar brand-bar-amber"></span>
+            <span class="brand-bar brand-bar-green"></span>
+            <span class="brand-arrow"></span>
+          </span>
+          <span class="brand-name">Stock<span>Vision</span></span>
+        </a>
+
+        <div class="nav-links">
+          <a class="{% if active_page == 'home' %}active{% endif %}" href="{{ url_for('views.home') }}">דף הבית</a>
+          <a href="{{ url_for('views.home') }}#how-it-works">איך זה עובד</a>
+          <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
+          {% if current_user.is_authenticated %}
+          <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
+          {% endif %}
+        </div>
+
+        <div class="nav-actions">
+          {% if current_user.is_authenticated %}
+          <span class="nav-user">שלום, {{ current_user.username }}</span>
+          <details class="report-menu">
+            <summary class="nav-button nav-button-ghost">דווח על באג</summary>
+            <form class="report-box" action="{{ url_for('views.report_bug') }}" method="post">
+              <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+              <input type="hidden" name="page_url" value="{{ request.url }}">
+              <label for="bug-report-description">מה לא עבד?</label>
+              <textarea
+                id="bug-report-description"
+                name="description"
+                maxlength="4000"
+                minlength="10"
+                required
+                placeholder="תאר את הבאג, מה ניסית לעשות, ומה קרה בפועל."
+              ></textarea>
+              <button class="nav-button nav-button-primary" type="submit">שלח דיווח</button>
+            </form>
+          </details>
+          <a class="nav-button nav-button-ghost" href="{{ url_for('auth.logout') }}">התנתק</a>
+          {% else %}
+          <a class="nav-button nav-button-ghost {% if active_page == 'login' %}active{% endif %}" href="{{ url_for('auth.login') }}">התחבר</a>
+          <a class="nav-button nav-button-primary {% if active_page == 'register' %}active{% endif %}" href="{{ url_for('auth.register') }}">הרשמה</a>
+          {% endif %}
+        </div>
+      </nav>
+    </header>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-stack" role="status" aria-live="polite">
+          {% for category, message in messages %}
+            <div class="flash-message flash-{{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% block content %}{% endblock %}
+
+    <footer class="site-footer">
+      <p>המידע באתר זה נועד לצורכי מחקר ולמידה בלבד ואינו מהווה ייעוץ השקעות.</p>
+    </footer>
+  </body>
+</html>

@@ -1,0 +1,14 @@
+flask
+flask_sqlalchemy
+flask_login
+exchange_calendars
+pandas
+numpy
+yfinance
+plotly
+joblib
+pyarrow
+scikit-learn
+torch
+tqdm
+xgboost
