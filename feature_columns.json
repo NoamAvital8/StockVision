@@ -1,8 +1,5 @@
 // function will only calculate the results, not populate the final DF
 //function either get yfinance df, or nothing
-// The matric we will start with to estimate the model performance is 
-Precision=Tp/(Tp+Fp)  over the next thing: "model predictes if the stock price will reach an increase of x% before a decrease of y% from the given date". 
-
 
 [
   "symbol",
@@ -24,7 +21,7 @@ Precision=Tp/(Tp+Fp)  over the next thing: "model predictes if the stock price w
   "sma_20_change",  //Gal -> Done
   "sma_50_change",  //Gal -> Done
   "sma_150_change",  //Gal -> Done
-  "sma_50_more_than_sma_150",  //Gal -> No need for a function
+  "sma_50_more_than_sma_150",  //Gal -> Done
   "open/close/high/low for last 20 days... (in % relative to last close)",  //Ilay  - result["Open"][8] = % from close of 9 days ago to open of 8 days ago
   "current RSI",  //Noam✅
   "current CCI",  //Noam✅
@@ -41,15 +38,11 @@ Precision=Tp/(Tp+Fp)  over the next thing: "model predictes if the stock price w
   "oil_value_pct",  //Noam✅
   "golden cross",  //Noam✅
   "losing_momentum",  //Noam✅
-  "micho",  //Noam✅
   "micho_20",  //Noam✅
   "micho_50",  //Noam✅
   "micho_100",  //Noam✅
   "micho_150",  //Noam✅
   "reversal head and shoulders",  //Noam✅
-  "rsi_above_x", //Gal -> No need for a function
-  "rsi_under_y", //Gal -> No need for a function
-  "volume_difference_from_avg",  //Gal -> Done
   "lc_red",  //Noam✅
   "lc_green",  //Noam✅
   "lc_full",  //Noam✅

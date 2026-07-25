@@ -254,6 +254,20 @@ svg {
   white-space: nowrap;
 }
 
+.nav-admin-badge {
+  display: inline-flex;
+  min-height: 30px;
+  padding: 0 10px;
+  align-items: center;
+  color: #d7ffed;
+  border: 1px solid rgba(33, 220, 139, 0.38);
+  border-radius: 999px;
+  background: rgba(10, 64, 44, 0.72);
+  font-size: 0.76rem;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
 .report-menu {
   position: relative;
 }
@@ -1136,6 +1150,39 @@ svg {
   box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.16);
 }
 
+.symbol-request-panel {
+  background:
+    linear-gradient(135deg, rgba(75, 141, 255, 0.12), transparent 42%),
+    linear-gradient(180deg, rgba(13, 23, 40, 0.86), rgba(7, 15, 28, 0.82));
+}
+
+.symbol-request-panel .panel-heading {
+  margin-bottom: 0;
+}
+
+.symbol-request-form {
+  max-width: 640px;
+  margin-top: 18px;
+}
+
+.requested-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 14px;
+  color: var(--muted);
+  gap: 8px;
+}
+
+.requested-symbols strong {
+  padding: 5px 10px;
+  color: #dce8ff;
+  border: 1px solid rgba(75, 141, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(75, 141, 255, 0.12);
+  direction: ltr;
+}
+
 .content-panel {
   padding: clamp(18px, 3vw, 26px);
   margin-top: 22px;
@@ -1331,6 +1378,207 @@ svg {
 
 .symbol-card.symbol-card-buy .symbol-meta-score {
   color: #71f2b8;
+}
+
+/* admin */
+.admin-hero {
+  grid-template-columns: minmax(0, 1fr) minmax(420px, 0.9fr);
+}
+
+.admin-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.admin-summary-grid div {
+  display: grid;
+  min-height: 104px;
+  padding: 14px;
+  align-content: center;
+  border: 1px solid rgba(129, 159, 213, 0.16);
+  border-radius: 8px;
+  background: rgba(5, 12, 24, 0.58);
+  text-align: center;
+  gap: 4px;
+}
+
+.admin-summary-grid strong {
+  color: #ffffff;
+  font-size: 1.8rem;
+}
+
+.admin-summary-grid span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.request-group-list,
+.admin-user-list {
+  display: grid;
+  gap: 10px;
+}
+
+.request-group-card,
+.admin-user-row,
+.admin-symbol-row {
+  border: 1px solid rgba(129, 159, 213, 0.14);
+  border-radius: 8px;
+  background: rgba(5, 12, 24, 0.58);
+}
+
+.request-group-card summary {
+  display: grid;
+  grid-template-columns: minmax(100px, auto) minmax(110px, 1fr) auto;
+  align-items: center;
+  padding: 16px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--muted);
+  gap: 14px;
+}
+
+.request-group-card summary::-webkit-details-marker {
+  display: none;
+}
+
+.request-symbol {
+  color: #ffffff;
+  font-size: 1.3rem;
+  font-weight: 900;
+  direction: ltr;
+}
+
+.request-expand-label {
+  color: #8ab4ff;
+  font-weight: 800;
+}
+
+.requester-list {
+  display: grid;
+  padding: 0 16px;
+  border-top: 1px solid rgba(129, 159, 213, 0.12);
+}
+
+.requester-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(129, 159, 213, 0.1);
+  gap: 16px;
+}
+
+.requester-row span,
+.admin-user-row span {
+  color: var(--muted);
+}
+
+.request-approve-form {
+  padding: 14px 16px 16px;
+}
+
+.admin-panel-heading {
+  align-items: end;
+}
+
+.admin-inline-form,
+.admin-email-form {
+  width: min(100%, 520px);
+}
+
+.admin-email-form {
+  display: grid;
+  gap: 9px;
+}
+
+.admin-email-form label {
+  color: #d9e1f2;
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.admin-email-form input {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 14px;
+  color: #ffffff;
+  border: 1px solid rgba(129, 159, 213, 0.24);
+  border-radius: 8px;
+  outline: 0;
+  background: rgba(5, 12, 24, 0.72);
+  font: inherit;
+  direction: ltr;
+}
+
+.admin-email-form input:focus {
+  border-color: rgba(75, 141, 255, 0.74);
+  box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.16);
+}
+
+.admin-symbol-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.admin-symbol-row {
+  display: flex;
+  min-width: 0;
+  padding: 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.admin-symbol-row strong {
+  color: #ffffff;
+  font-size: 1.08rem;
+  direction: ltr;
+}
+
+.admin-symbol-row .icon-text-button {
+  min-height: 34px;
+  padding: 0 11px;
+  font-size: 0.78rem;
+}
+
+.admin-user-row {
+  display: flex;
+  padding: 14px 16px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.admin-user-row > div:first-child {
+  display: grid;
+  gap: 4px;
+}
+
+.admin-user-row strong {
+  color: #ffffff;
+  font-size: 1rem;
+}
+
+.admin-user-actions form {
+  margin: 0;
+}
+
+.protected-admin-label {
+  display: inline-flex;
+  padding: 6px 10px;
+  color: #d7ffed !important;
+  border: 1px solid rgba(33, 220, 139, 0.3);
+  border-radius: 999px;
+  background: rgba(10, 64, 44, 0.52);
+  font-size: 0.78rem;
+  font-weight: 800;
+}
+
+.ltr-value {
+  direction: ltr;
+  unicode-bidi: plaintext;
 }
 
 .stock-detail-header {
@@ -1537,6 +1785,7 @@ svg {
 }
 
 .model-probability-ring {
+  --score-color: #6685b8;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1546,7 +1795,15 @@ svg {
   border-radius: 50%;
   background:
     radial-gradient(circle at center, #091424 55%, transparent 57%),
-    conic-gradient(var(--green) 0 var(--strength), rgba(129, 159, 213, 0.2) var(--strength) 100%);
+    conic-gradient(var(--score-color) 0 var(--strength), rgba(129, 159, 213, 0.2) var(--strength) 100%);
+}
+
+.model-probability-ring.is-buy {
+  --score-color: var(--green);
+}
+
+.model-probability-ring.is-buy b {
+  color: #71f2b8;
 }
 
 .model-probability-ring b {
@@ -1839,12 +2096,14 @@ svg {
   }
 
   .page-hero,
-  .stock-title-grid {
+  .stock-title-grid,
+  .admin-hero {
     grid-template-columns: 1fr;
   }
 
   .stock-detail-topline,
-  .panel-heading {
+  .panel-heading,
+  .admin-panel-heading {
     align-items: flex-start;
     flex-direction: column;
   }
@@ -1962,9 +2221,24 @@ svg {
 
   .search-row,
   .watchlist-actions,
-  .stock-detail-topline {
+  .stock-detail-topline,
+  .admin-user-row,
+  .requester-row {
     align-items: stretch;
     flex-direction: column;
+  }
+
+  .admin-summary-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .request-group-card summary {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-inline-form,
+  .admin-email-form {
+    width: 100%;
   }
 
   .range-tabs a {

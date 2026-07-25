@@ -36,8 +36,10 @@ def create_app(test_config=None):
     db.init_app(app)
     login_manager.init_app(app)
 
+    from .admin import admin
     from .auth import auth
     from .models import User
+    from .services import symbol_service
     from .views import views
 
     @login_manager.user_loader
@@ -46,15 +48,24 @@ def create_app(test_config=None):
 
     app.register_blueprint(views)
     app.register_blueprint(auth)
+    app.register_blueprint(admin)
 
     with app.app_context():
         db.create_all()
+        symbol_service.seed_admin_and_symbols()
+        active_symbols = symbol_service.get_active_symbols()
 
-    from .services.live_prediction_service import get_live_prediction_service
+    from .services.live_prediction_service import (
+        get_live_prediction_service,
+        reset_live_prediction_service,
+    )
 
+    if app.config["TESTING"]:
+        reset_live_prediction_service()
     prediction_service = get_live_prediction_service(
         state_path=instance_path / "live_predictions.json",
         logger=app.logger,
+        symbols=active_symbols,
     )
     app.extensions["live_prediction_service"] = prediction_service
     if app.config["LIVE_PREDICTIONS_ENABLED"]:

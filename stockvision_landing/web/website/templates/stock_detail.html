@@ -93,9 +93,9 @@
           data-live-pair="{{ result.name }}"
           {% if not result.is_default %}hidden{% endif %}
         >
-          <div class="model-probability-ring" data-score-ring style="--strength: {{ result.score_pct }}%;" aria-label="Meta score {{ result.score_display }}">
-            <b data-meta-score>{{ result.score_display }}</b>
-            <span>Meta Score</span>
+          <div class="model-probability-ring{% if result.signal == 'BUY' %} is-buy{% endif %}" data-score-ring style="--strength: {{ result.score_pct }}%;" aria-label="Signal score {{ result.score_display }}">
+            <b data-display-score>{{ result.score_display }}</b>
+            <span>Signal Score</span>
           </div>
           <div class="model-result-copy">
             <p>{{ result.pair_display }}</p>
@@ -168,10 +168,12 @@
           }
 
           function updatePredictionCard(card, prediction, snapshot) {
-            const score = Number(prediction.meta_score);
+            const score = Number(prediction.display_score);
             const ring = card.querySelector("[data-score-ring]");
             ring.style.setProperty("--strength", `${Math.max(0, Math.min(100, score * 100))}%`);
-            card.querySelector("[data-meta-score]").textContent = formatPercent(score);
+            ring.classList.toggle("is-buy", Boolean(prediction.buy));
+            ring.setAttribute("aria-label", `Signal score ${formatPercent(score)}`);
+            card.querySelector("[data-display-score]").textContent = formatPercent(score);
             card.querySelector("[data-candle-time]").textContent = snapshot.candle_time || "-";
             card.querySelector("[data-entry-price]").textContent = formatPrice(prediction.entry_close);
             card.querySelector("[data-cutoff]").textContent = formatPercent(prediction.cutoff);

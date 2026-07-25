@@ -10,8 +10,13 @@ import numpy as np
 import pandas as pd
 from flask import current_app, has_app_context
 
-from .live_prediction_service import BASE_MODEL_NAMES, LIVE_PAIR_SPECS
+from .live_prediction_service import (
+    BASE_MODEL_NAMES,
+    LIVE_PAIR_SPECS,
+    calibrated_display_score,
+)
 from .live_prediction_service import get_live_prediction_service
+from .symbol_service import get_active_symbols
 
 try:
     import yfinance as yf
@@ -92,13 +97,9 @@ def get_stockdata_dir():
 
 
 def get_available_symbols():
-    stockdata_dir = get_stockdata_dir()
-    symbols = set(get_live_prediction_service().symbols)
-    if not stockdata_dir.exists():
-        return sorted(symbols)
-
-    symbols.update(path.stem.upper() for path in stockdata_dir.glob("*.csv"))
-    return sorted(symbols)
+    if has_app_context():
+        return get_active_symbols()
+    return sorted(get_live_prediction_service().symbols)
 
 
 def local_csv_path(symbol):
@@ -458,8 +459,19 @@ def build_model_results(symbol, price_summary):
 
     for spec in LIVE_PAIR_SPECS:
         prediction = snapshot_pairs.get(spec.name)
-        score = safe_float(prediction.get("meta_score")) if prediction else None
+        meta_score = safe_float(prediction.get("meta_score")) if prediction else None
         cutoff = safe_float(prediction.get("cutoff")) if prediction else None
+        score = (
+            safe_float(prediction.get("display_score"))
+            if prediction
+            else None
+        )
+        if score is None:
+            score = calibrated_display_score(
+                meta_score,
+                cutoff,
+                spec.precision_at_cutoff,
+            )
         entry_close = safe_float(prediction.get("entry_close")) if prediction else None
         tp_price = safe_float(prediction.get("tp_price")) if prediction else None
         sl_price = safe_float(prediction.get("sl_price")) if prediction else None
@@ -489,8 +501,11 @@ def build_model_results(symbol, price_summary):
                 "score": score,
                 "score_pct": round(score * 100, 2) if score is not None else 0,
                 "score_display": f"{score * 100:.2f}%" if score is not None else "-",
+                "meta_score": meta_score,
                 "cutoff": cutoff,
                 "cutoff_display": f"{cutoff * 100:.2f}%" if cutoff is not None else "-",
+                "precision_at_cutoff": spec.precision_at_cutoff,
+                "precision_at_cutoff_display": f"{spec.precision_at_cutoff * 100:.2f}%",
                 "signal": signal,
                 "signal_class": "positive" if is_buy else "muted",
                 "pair_display": f"TP +{spec.tp_pct:g}% / SL -{spec.sl_pct:g}%",

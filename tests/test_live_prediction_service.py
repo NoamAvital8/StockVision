@@ -16,6 +16,7 @@ sys.path.insert(0, str(WEB_ROOT))
 
 from website import create_app
 from website.services.live_prediction_service import LivePredictionService
+from website.services.live_prediction_service import calibrated_display_score
 from website.services.live_prediction_service import next_scheduled_run
 
 
@@ -73,14 +74,30 @@ def test_prediction_summary_marks_symbol_buy_when_either_pair_is_buy(tmp_path):
     service._predictions = {
         "AAPL": {
             "pairs": {
-                "tp_0p75_sl_0p35": {"buy": False, "meta_score": 0.41},
-                "tp_1_sl_0p5": {"buy": True, "meta_score": 0.83},
+                "tp_0p75_sl_0p35": {
+                    "buy": False,
+                    "meta_score": 0.41,
+                    "cutoff": 0.8919040043152322,
+                },
+                "tp_1_sl_0p5": {
+                    "buy": True,
+                    "meta_score": 0.83,
+                    "cutoff": 0.9291926274656919,
+                },
             }
         },
         "MSFT": {
             "pairs": {
-                "tp_0p75_sl_0p35": {"buy": False, "meta_score": 0.65},
-                "tp_1_sl_0p5": {"buy": False, "meta_score": 0.55},
+                "tp_0p75_sl_0p35": {
+                    "buy": False,
+                    "meta_score": 0.65,
+                    "cutoff": 0.8919040043152322,
+                },
+                "tp_1_sl_0p5": {
+                    "buy": False,
+                    "meta_score": 0.55,
+                    "cutoff": 0.9291926274656919,
+                },
             }
         },
     }
@@ -89,6 +106,38 @@ def test_prediction_summary_marks_symbol_buy_when_either_pair_is_buy(tmp_path):
 
     assert summary["buy_symbols"] == ["AAPL"]
     assert summary["meta_scores"] == {"AAPL": 0.83, "MSFT": 0.65}
+    assert summary["display_scores"]["AAPL"] == pytest.approx(
+        0.83 * 0.5 / 0.9291926274656919
+    )
+    assert summary["display_scores"]["MSFT"] == pytest.approx(
+        0.65 * 0.4365079365079365 / 0.8919040043152322
+    )
+
+
+def test_display_score_maps_each_cutoff_to_its_measured_precision():
+    assert calibrated_display_score(
+        0.8919040043152322,
+        0.8919040043152322,
+        0.4365079365079365,
+    ) == pytest.approx(0.4365079365079365)
+    assert calibrated_display_score(
+        0.9291926274656919,
+        0.9291926274656919,
+        0.5,
+    ) == pytest.approx(0.5)
+
+
+def test_live_schedule_defaults_are_fixed_in_code(monkeypatch, tmp_path):
+    monkeypatch.setenv("LIVE_PREDICTION_INTERVAL_MINUTES", "30")
+    monkeypatch.setenv("LIVE_PREDICTION_SECOND", "45")
+
+    service = LivePredictionService(
+        project_root=PROJECT_ROOT,
+        state_path=tmp_path / "predictions.json",
+    )
+
+    assert service.interval_minutes == 5
+    assert service.schedule_second == 0
 
 
 def test_prediction_status_routes_and_meta_score_ordering_work_while_disabled(monkeypatch):
@@ -106,13 +155,25 @@ def test_prediction_status_routes_and_meta_score_ordering_work_while_disabled(mo
         {
             "AAPL": {
                 "pairs": {
-                    "tp_0p75_sl_0p35": {"buy": False, "meta_score": 0.10},
-                    "tp_1_sl_0p5": {"buy": False, "meta_score": 0.80},
+                    "tp_0p75_sl_0p35": {
+                        "buy": False,
+                        "meta_score": 0.10,
+                        "cutoff": 0.8919040043152322,
+                    },
+                    "tp_1_sl_0p5": {
+                        "buy": False,
+                        "meta_score": 0.80,
+                        "cutoff": 0.9291926274656919,
+                    },
                 }
             },
             "TSLA": {
                 "pairs": {
-                    "tp_0p75_sl_0p35": {"buy": True, "meta_score": 0.90}
+                    "tp_0p75_sl_0p35": {
+                        "buy": True,
+                        "meta_score": 0.90,
+                        "cutoff": 0.8919040043152322,
+                    }
                 }
             },
         },
@@ -132,6 +193,7 @@ def test_prediction_status_routes_and_meta_score_ordering_work_while_disabled(mo
     assert summary.status_code == 200
     assert "buy_symbols" in summary.get_json()
     assert summary.get_json()["meta_scores"] == {"AAPL": 0.80, "TSLA": 0.90}
+    assert set(summary.get_json()["display_scores"]) == {"AAPL", "TSLA"}
     assert stock_page.status_code == 200
     assert (
         b'<option value="1" data-pair-option="tp_1_sl_0p5" selected>'
@@ -143,6 +205,7 @@ def test_prediction_status_routes_and_meta_score_ordering_work_while_disabled(mo
     assert b"data-stocks-live-page" in stocks_page.data
     assert b"data-stocks-predicting" in stocks_page.data
     assert b"score:" in stocks_page.data
+    assert b"Signal Score" in stock_page.data
     assert b'class="symbol-card symbol-card-buy"' in stocks_page.data
     assert stocks_page.data.index(b'data-stock-symbol="TSLA"') < stocks_page.data.index(
         b'data-stock-symbol="AAPL"'

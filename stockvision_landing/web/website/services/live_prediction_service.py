@@ -20,6 +20,8 @@ import pandas as pd
 NEW_YORK = ZoneInfo("America/New_York")
 UTC = timezone.utc
 BASE_MODEL_NAMES = ("mlp", "cnn", "xgboost", "gru", "linear")
+LIVE_PREDICTION_INTERVAL_MINUTES = 5
+LIVE_PREDICTION_SECOND = 0
 
 
 @dataclass(frozen=True)
@@ -27,11 +29,23 @@ class LivePairSpec:
     name: str
     tp_pct: float
     sl_pct: float
+    precision_at_cutoff: float
 
 
 LIVE_PAIR_SPECS = (
-    LivePairSpec("tp_0p75_sl_0p35", 0.75, 0.35),
-    LivePairSpec("tp_1_sl_0p5", 1.0, 0.5),
+    # Measured on the saved test predictions at each deployed live cutoff.
+    LivePairSpec(
+        "tp_0p75_sl_0p35",
+        0.75,
+        0.35,
+        0.4365079365079365,
+    ),
+    LivePairSpec(
+        "tp_1_sl_0p5",
+        1.0,
+        0.5,
+        0.5,
+    ),
 )
 PAIR_SPEC_BY_NAME = {spec.name: spec for spec in LIVE_PAIR_SPECS}
 XNYS_CALENDAR = xcals.get_calendar(
@@ -46,6 +60,19 @@ def _environment_bool(name: str, default: bool) -> bool:
     if value is None:
         return default
     return value.strip().lower() not in {"0", "false", "no", "off"}
+
+
+def calibrated_display_score(
+    meta_score: float | None,
+    cutoff: float | None,
+    precision_at_cutoff: float | None,
+) -> float | None:
+    if meta_score is None or cutoff is None or precision_at_cutoff is None:
+        return None
+    if cutoff <= 0:
+        return None
+    scaled = float(meta_score) * float(precision_at_cutoff) / float(cutoff)
+    return max(0.0, min(1.0, scaled))
 
 
 def resolve_project_root() -> Path:
@@ -92,6 +119,7 @@ class LivePredictionService:
         project_root: str | Path | None = None,
         state_path: str | Path | None = None,
         logger: logging.Logger | None = None,
+        symbols: list[str] | tuple[str, ...] | None = None,
     ) -> None:
         self.project_root = Path(project_root or resolve_project_root()).resolve()
         default_state_path = (
@@ -102,12 +130,8 @@ class LivePredictionService:
         self.state_path = Path(state_path or default_state_path).resolve()
         self.logger = logger or logging.getLogger(__name__)
 
-        self.interval_minutes = int(
-            os.environ.get("LIVE_PREDICTION_INTERVAL_MINUTES", "5")
-        )
-        self.schedule_second = int(
-            os.environ.get("LIVE_PREDICTION_SECOND", "0")
-        )
+        self.interval_minutes = LIVE_PREDICTION_INTERVAL_MINUTES
+        self.schedule_second = LIVE_PREDICTION_SECOND
         self.run_on_start = _environment_bool(
             "LIVE_PREDICTION_RUN_ON_START",
             True,
@@ -130,7 +154,11 @@ class LivePredictionService:
         self._warm_fallback: dict[str, pd.Series] = {}
         self._requested_downloads: list[str] = []
         self._shared_symbols: list[str] = []
-        self._symbols = self._read_configured_symbols()
+        self._symbols = (
+            sorted({str(symbol).strip().upper() for symbol in symbols if symbol})
+            if symbols is not None
+            else self._read_configured_symbols()
+        )
         self._predictions: dict[str, dict[str, object]] = {}
         self._status: dict[str, object] = {
             "phase": "not_started",
@@ -204,18 +232,22 @@ class LivePredictionService:
         normalized = str(symbol or "").strip().upper()
         with self._lock:
             prediction = self._predictions.get(normalized)
-            return copy.deepcopy(prediction) if prediction is not None else None
+            return self._prediction_with_display_scores(prediction)
 
     def all_predictions_snapshot(self) -> dict[str, object]:
         with self._lock:
             return {
                 "status": copy.deepcopy(self._status),
-                "predictions": copy.deepcopy(self._predictions),
+                "predictions": {
+                    symbol: self._prediction_with_display_scores(prediction)
+                    for symbol, prediction in self._predictions.items()
+                },
             }
 
     def prediction_summary_snapshot(self) -> dict[str, object]:
         with self._lock:
             meta_scores: dict[str, float] = {}
+            display_scores: dict[str, float] = {}
             buy_symbols = sorted(
                 symbol
                 for symbol, prediction in self._predictions.items()
@@ -232,11 +264,59 @@ class LivePredictionService:
                 ]
                 if scores:
                     meta_scores[symbol] = max(scores)
+                calibrated_scores = []
+                for pair_name, pair in prediction.get("pairs", {}).items():
+                    spec = PAIR_SPEC_BY_NAME.get(pair_name)
+                    display_score = calibrated_display_score(
+                        pair.get("meta_score"),
+                        pair.get("cutoff"),
+                        (
+                            pair.get("precision_at_cutoff")
+                            if pair.get("precision_at_cutoff") is not None
+                            else (
+                                spec.precision_at_cutoff
+                                if spec is not None
+                                else None
+                            )
+                        ),
+                    )
+                    if display_score is not None:
+                        calibrated_scores.append(
+                            (display_score, bool(pair.get("buy")))
+                        )
+                if calibrated_scores:
+                    buy_scores = [
+                        score
+                        for score, is_buy in calibrated_scores
+                        if is_buy
+                    ]
+                    display_scores[symbol] = max(
+                        buy_scores
+                        or [score for score, _ in calibrated_scores]
+                    )
             return {
                 "status": copy.deepcopy(self._status),
                 "buy_symbols": buy_symbols,
                 "meta_scores": meta_scores,
+                "display_scores": display_scores,
             }
+
+    @staticmethod
+    def _prediction_with_display_scores(prediction):
+        if prediction is None:
+            return None
+        payload = copy.deepcopy(prediction)
+        for pair_name, pair in payload.get("pairs", {}).items():
+            spec = PAIR_SPEC_BY_NAME.get(pair_name)
+            if spec is None:
+                continue
+            pair["precision_at_cutoff"] = spec.precision_at_cutoff
+            pair["display_score"] = calibrated_display_score(
+                pair.get("meta_score"),
+                pair.get("cutoff"),
+                spec.precision_at_cutoff,
+            )
+        return payload
 
     def _set_status(self, **values: object) -> None:
         with self._lock:
@@ -549,6 +629,12 @@ class LivePredictionService:
                     "sl_pct": spec.sl_pct,
                     "meta_score": score,
                     "cutoff": float(record["cutoff"]),
+                    "precision_at_cutoff": spec.precision_at_cutoff,
+                    "display_score": calibrated_display_score(
+                        score,
+                        float(record["cutoff"]),
+                        spec.precision_at_cutoff,
+                    ),
                     "buy": bool(record["buy"]),
                     "entry_close": close_prices[symbol],
                     "tp_price": close_prices[symbol] * (1 + spec.tp_pct / 100),
@@ -629,6 +715,7 @@ def get_live_prediction_service(
     project_root: str | Path | None = None,
     state_path: str | Path | None = None,
     logger: logging.Logger | None = None,
+    symbols: list[str] | tuple[str, ...] | None = None,
 ) -> LivePredictionService:
     global _service
     with _service_lock:
@@ -637,6 +724,15 @@ def get_live_prediction_service(
                 project_root=project_root,
                 state_path=state_path,
                 logger=logger,
+                symbols=symbols,
             )
             atexit.register(_service.stop)
         return _service
+
+
+def reset_live_prediction_service() -> None:
+    global _service
+    with _service_lock:
+        if _service is not None:
+            _service.stop()
+        _service = None

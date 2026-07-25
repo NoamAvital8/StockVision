@@ -23,6 +23,8 @@ appear without reloading the chart.
 
 - Hebrew RTL landing page.
 - Local registration, login, logout, and protected dashboard placeholder.
+- Email-based administrator access and persistent symbol requests.
+- Administrator tools for symbols, request review, and promoting registered users.
 - Password hashing with Werkzeug.
 - User sessions with Flask-Login.
 - Local SQLite database with Flask-SQLAlchemy.
@@ -46,7 +48,7 @@ Tables are created automatically on startup for this local project. The Docker C
 
 ```powershell
 cd .\stockvision_landing\web
-python .\main.py --port 5000
+python .\main.py
 ```
 
 Open:
@@ -61,11 +63,12 @@ the initial inference cycle. Later scheduled cycles reuse the warm state.
 Useful optional environment settings:
 
 ```powershell
-$env:LIVE_PREDICTION_INTERVAL_MINUTES="5"
-$env:LIVE_PREDICTION_SECOND="0"
 $env:LIVE_PREDICTION_SYMBOLS="AAPL MSFT"  # Debug subset
 $env:LIVE_PREDICTIONS_ENABLED="0"         # Website without background inference
 ```
+
+The live schedule defaults are defined in code: predictions run every five
+minutes at second `0`. No schedule variables are needed when starting the site.
 
 Docker remains available from `stockvision_landing`:
 
@@ -92,6 +95,8 @@ Keep the password in a local `.env` file or your shell environment. `.env` is ig
 - `/register` - local user registration.
 - `/logout` - logout and redirect home.
 - `/dashboard` - protected placeholder page.
+- `/admin/` - administrator-only symbol, request, and user management.
+- `/symbols/request` - submit a symbol request as a signed-in regular user.
 - `/api/predictions` - latest predictions for all successfully inferred symbols.
 - `/api/predictions/<symbol>` - latest prediction and service status for one symbol.
 - `/status` - application and live-prediction health state.
@@ -99,6 +104,9 @@ Keep the password in a local `.env` file or your shell environment. `.env` is ig
 ## Authentication Notes
 
 Users register with username, email, password, and password confirmation. Passwords are stored as hashes only; plain text passwords are not stored.
+
+`noamavital23@gmail.com` is seeded as the primary administrator. Additional
+registered users can be promoted by email from the administrator page.
 
 The watchlist table exists for future use, but no watchlist UI is implemented yet.
 

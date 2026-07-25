@@ -25,12 +25,18 @@
           <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
           {% if current_user.is_authenticated %}
           <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
+            {% if current_user.is_admin %}
+            <a class="{% if active_page == 'admin' %}active{% endif %}" href="{{ url_for('admin.index') }}">ניהול</a>
+            {% endif %}
           {% endif %}
         </div>
 
         <div class="nav-actions">
           {% if current_user.is_authenticated %}
           <span class="nav-user">שלום, {{ current_user.username }}</span>
+            {% if current_user.is_admin %}
+            <a class="nav-admin-badge" href="{{ url_for('admin.index') }}">משתמש מנהל</a>
+            {% endif %}
           <details class="report-menu">
             <summary class="nav-button nav-button-ghost">דווח על באג</summary>
             <form class="report-box" action="{{ url_for('views.report_bug') }}" method="post">

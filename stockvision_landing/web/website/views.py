@@ -5,10 +5,11 @@ from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
 from . import db
-from .models import Watchlist
+from .models import ManagedSymbol, SymbolRequest, Watchlist
 from .services import live_prediction_service
 from .services import report_service
 from .services import stock_service
+from .services import symbol_service
 
 views = Blueprint("views", __name__)
 
@@ -45,14 +46,20 @@ def stocks():
     prediction_service = live_prediction_service.get_live_prediction_service()
     prediction_summary = prediction_service.prediction_summary_snapshot()
     buy_symbols = set(prediction_summary["buy_symbols"])
-    meta_scores = prediction_summary["meta_scores"]
+    display_scores = prediction_summary["display_scores"]
+    requested_symbols = set()
+    if current_user.is_authenticated:
+        requested_symbols = {
+            row.symbol
+            for row in SymbolRequest.query.filter_by(user_id=current_user.id).all()
+        }
     filtered_symbols = [
         symbol for symbol in available_symbols if not query or query in symbol
     ]
     filtered_symbols.sort(
         key=lambda symbol: (
-            symbol not in meta_scores,
-            -meta_scores.get(symbol, 0.0),
+            symbol not in display_scores,
+            -display_scores.get(symbol, 0.0),
             symbol,
         )
     )
@@ -63,8 +70,9 @@ def stocks():
         symbols=filtered_symbols,
         all_symbols=available_symbols,
         buy_symbols=buy_symbols,
-        meta_scores=meta_scores,
+        display_scores=display_scores,
         prediction_summary=prediction_summary,
+        requested_symbols=requested_symbols,
         query=query,
     )
 
@@ -77,6 +85,38 @@ def stock_search():
         return redirect(url_for("views.stocks"))
 
     return redirect(url_for("views.stock_detail", symbol=symbol))
+
+
+@views.route("/symbols/request", methods=["POST"])
+@login_required
+def request_symbol():
+    symbol = symbol_service.normalize_symbol(request.form.get("symbol", ""))
+    if not symbol_service.is_valid_symbol(symbol):
+        flash("יש להזין סימול תקין באורך של עד 16 תווים.", "error")
+        return redirect(url_for("views.stocks"))
+
+    managed = db.session.get(ManagedSymbol, symbol)
+    if managed is not None and managed.is_active:
+        flash(f"{symbol} כבר זמין באתר.", "success")
+        return redirect(url_for("views.stocks"))
+
+    existing = SymbolRequest.query.filter_by(
+        user_id=current_user.id,
+        symbol=symbol,
+    ).first()
+    if existing is not None:
+        flash(f"כבר שלחת בקשה להוספת {symbol}.", "success")
+        return redirect(url_for("views.stocks"))
+
+    db.session.add(SymbolRequest(user_id=current_user.id, symbol=symbol))
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        flash(f"כבר שלחת בקשה להוספת {symbol}.", "success")
+    else:
+        flash(f"הבקשה להוספת {symbol} נשלחה למנהלי האתר.", "success")
+    return redirect(url_for("views.stocks"))
 
 
 @views.route("/stocks/<symbol>")

@@ -1,0 +1,137 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | ניהול{% endblock %}
+
+{% block content %}
+<main class="app-main admin-page">
+  <section class="page-hero compact-hero admin-hero">
+    <div>
+      <p class="section-kicker">Admin Center</p>
+      <h1>ניהול StockVision</h1>
+      <p>ניהול סימולים, בקשות משתמשים והרשאות מנהל במקום אחד.</p>
+    </div>
+    <div class="admin-summary-grid">
+      <div>
+        <strong>{{ active_symbols|length }}</strong>
+        <span>סימולים פעילים</span>
+      </div>
+      <div>
+        <strong>{{ grouped_requests|length }}</strong>
+        <span>סימולים מבוקשים</span>
+      </div>
+      <div>
+        <strong>{{ total_request_count }}</strong>
+        <span>בקשות משתמשים</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="content-panel">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">Requests</p>
+        <h2>בקשות להוספת סימולים</h2>
+        <p class="muted-copy">לחץ על בקשה כדי לראות את שמות המשתמשים וכתובות האימייל.</p>
+      </div>
+    </div>
+
+    {% if grouped_requests %}
+    <div class="request-group-list">
+      {% for group in grouped_requests %}
+      <details class="request-group-card">
+        <summary>
+          <span class="request-symbol">{{ group.symbol }}</span>
+          <span>{{ group.requesters|length }} בקשות</span>
+          <span class="request-expand-label">הצג משתמשים</span>
+        </summary>
+        <div class="requester-list">
+          {% for user in group.requesters %}
+          <div class="requester-row">
+            <strong>{{ user.username }}</strong>
+            <span class="ltr-value">{{ user.email }}</span>
+          </div>
+          {% endfor %}
+        </div>
+        <form class="request-approve-form" action="{{ url_for('admin.add_symbol') }}" method="post">
+          <input type="hidden" name="symbol" value="{{ group.symbol }}">
+          <button class="cta-button cta-primary" type="submit">אשר והוסף את {{ group.symbol }}</button>
+        </form>
+      </details>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="empty-state compact-empty">
+      <h3>אין בקשות ממתינות.</h3>
+      <p>בקשות חדשות של משתמשים יופיעו כאן ויקובצו לפי סימול.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="content-panel">
+    <div class="panel-heading admin-panel-heading">
+      <div>
+        <p class="section-kicker">Symbols</p>
+        <h2>הוספה והסרה של סימולים</h2>
+        <p class="muted-copy">השינוי באתר מיידי; שירות התחזיות טוען את הרשימה החדשה בהפעלה הבאה.</p>
+      </div>
+      <form class="stock-search-form admin-inline-form" action="{{ url_for('admin.add_symbol') }}" method="post">
+        <label for="admin-symbol">הוסף סימול</label>
+        <div class="search-row">
+          <input id="admin-symbol" name="symbol" type="text" maxlength="16" placeholder="EXMPL" autocomplete="off" required>
+          <button class="cta-button cta-primary" type="submit">הוסף</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="admin-symbol-grid">
+      {% for item in active_symbols %}
+      <div class="admin-symbol-row">
+        <strong>{{ item.symbol }}</strong>
+        <form action="{{ url_for('admin.remove_symbol', symbol=item.symbol) }}" method="post">
+          <button class="icon-text-button danger-button" type="submit" aria-label="הסר את {{ item.symbol }}">הסר</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="content-panel">
+    <div class="panel-heading admin-panel-heading">
+      <div>
+        <p class="section-kicker">Administrators</p>
+        <h2>משתמשים מנהלים</h2>
+        <p class="muted-copy">ההרשאה מזוהה לפי כתובת האימייל של משתמש רשום.</p>
+      </div>
+      <form class="admin-email-form" action="{{ url_for('admin.add_admin') }}" method="post">
+        <label for="admin-email">הוסף מנהל לפי אימייל</label>
+        <div class="search-row">
+          <input id="admin-email" name="email" type="email" placeholder="user@example.com" autocomplete="email" required>
+          <button class="cta-button cta-primary" type="submit">הוסף מנהל</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="admin-user-list">
+      {% for item in admin_rows %}
+      <article class="admin-user-row">
+        <div>
+          <strong>{{ item.user.username if item.user else "טרם נרשם" }}</strong>
+          <span class="ltr-value">{{ item.record.email }}</span>
+        </div>
+        <div class="admin-user-actions">
+          {% if item.is_primary %}
+          <span class="protected-admin-label">מנהל ראשי</span>
+          {% elif item.is_current %}
+          <span class="protected-admin-label">החשבון הנוכחי</span>
+          {% else %}
+          <form action="{{ url_for('admin.remove_admin', admin_id=item.record.id) }}" method="post">
+            <button class="icon-text-button danger-button" type="submit">הסר הרשאת מנהל</button>
+          </form>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+</main>
+{% endblock %}

@@ -33,6 +33,43 @@
     </form>
   </section>
 
+  <section class="content-panel symbol-request-panel">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">Symbol Requests</p>
+        <h2>לא מצאת את הסימול שחיפשת?</h2>
+        {% if current_user.is_authenticated and not current_user.is_admin %}
+        <p class="muted-copy">שלח בקשה למנהלים. כל בקשה נספרת פעם אחת לכל משתמש.</p>
+        {% elif not current_user.is_authenticated %}
+        <p class="muted-copy">התחבר כדי לבקש מהמנהלים להוסיף סימול חדש.</p>
+        {% endif %}
+      </div>
+      {% if current_user.is_authenticated and current_user.is_admin %}
+      <a class="cta-button cta-primary" href="{{ url_for('admin.index') }}">הוסף או הסר סימולים</a>
+      {% elif not current_user.is_authenticated %}
+      <a class="cta-button cta-primary" href="{{ url_for('auth.login') }}">התחבר ושלח בקשה</a>
+      {% endif %}
+    </div>
+
+    {% if current_user.is_authenticated and not current_user.is_admin %}
+    <form class="stock-search-form symbol-request-form" action="{{ url_for('views.request_symbol') }}" method="post">
+      <label for="requested-symbol">סימול מבוקש</label>
+      <div class="search-row">
+        <input id="requested-symbol" name="symbol" type="text" maxlength="16" placeholder="EXMPL" autocomplete="off" required>
+        <button class="cta-button cta-primary" type="submit">שלח בקשה</button>
+      </div>
+    </form>
+      {% if requested_symbols %}
+      <div class="requested-symbols" aria-label="הבקשות שלי">
+        <span>הבקשות שלי:</span>
+        {% for symbol in requested_symbols|sort %}
+        <strong>{{ symbol }}</strong>
+        {% endfor %}
+      </div>
+      {% endif %}
+    {% endif %}
+  </section>
+
   <section class="content-panel">
     <div class="panel-heading">
       <div>
@@ -51,14 +88,14 @@
         class="symbol-card{% if symbol in buy_symbols %} symbol-card-buy{% endif %}"
         href="{{ url_for('views.stock_detail', symbol=symbol) }}"
         data-stock-symbol="{{ symbol }}"
-        data-meta-score="{{ meta_scores.get(symbol, '') }}"
+        data-display-score="{{ display_scores.get(symbol, '') }}"
       >
         <span>{{ symbol[0] }}</span>
         <strong>{{ symbol }}</strong>
         <small class="symbol-meta-score" data-stock-meta-score>
           score:
-          {% if symbol in meta_scores %}
-          {{ "%.2f"|format(meta_scores[symbol] * 100) }}%
+          {% if symbol in display_scores %}
+          {{ "%.2f"|format(display_scores[symbol] * 100) }}%
           {% else %}
           -
           {% endif %}
@@ -113,11 +150,11 @@
           return;
         }
         const buySymbols = new Set(summary.buy_symbols || []);
-        const metaScores = summary.meta_scores || {};
+        const displayScores = summary.display_scores || {};
         const cards = Array.from(grid.querySelectorAll("[data-stock-symbol]"));
         cards.forEach((card) => {
-          const score = Number(metaScores[card.dataset.stockSymbol]);
-          card.dataset.metaScore = Number.isFinite(score) ? String(score) : "";
+          const score = Number(displayScores[card.dataset.stockSymbol]);
+          card.dataset.displayScore = Number.isFinite(score) ? String(score) : "";
           card.classList.toggle(
             "symbol-card-buy",
             buySymbols.has(card.dataset.stockSymbol)
@@ -130,10 +167,10 @@
           }
         });
         cards.sort((left, right) => {
-          const leftScore = Number(left.dataset.metaScore);
-          const rightScore = Number(right.dataset.metaScore);
-          const leftHasScore = Number.isFinite(leftScore) && left.dataset.metaScore !== "";
-          const rightHasScore = Number.isFinite(rightScore) && right.dataset.metaScore !== "";
+          const leftScore = Number(left.dataset.displayScore);
+          const rightScore = Number(right.dataset.displayScore);
+          const leftHasScore = Number.isFinite(leftScore) && left.dataset.displayScore !== "";
+          const rightHasScore = Number.isFinite(rightScore) && right.dataset.displayScore !== "";
           if (leftHasScore !== rightHasScore) {
             return leftHasScore ? -1 : 1;
           }
