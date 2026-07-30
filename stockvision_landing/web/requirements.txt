@@ -12,3 +12,5 @@ scikit-learn
 torch
 tqdm
 xgboost
+pytest
+python-dotenv

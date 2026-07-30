@@ -1,54 +1,123 @@
-# StockVision Landing
+# StockVision
 
-Local Flask/Jinja StockVision application with authentication, stock pages, and
-the live intraday model ensemble.
+StockVision is a Hebrew RTL stock-research web application built with Flask,
+SQLAlchemy, and a live intraday machine-learning ensemble. It provides
+authentication, personal watchlists, historical charts, technical indicators,
+live model scores, symbol requests, and administrator tools.
 
-## Live Predictions
+The application is intended for research and learning only. Its output is not
+investment advice.
 
-Starting the website also starts a background prediction service. It:
+## Implemented Features
 
-- loads the ten base models and two meta-models once;
-- fetches 60 days of five-minute Yahoo history for the 220 stocks and shared assets;
-- precomputes the feature state before the newest completed candle;
-- runs one initial completed-candle prediction after startup;
-- scans every five minutes exactly on the completed-candle boundary;
-- follows the real NYSE calendar, including holidays and early closes;
-- ignores Yahoo's still-forming five-minute candle;
-- saves the last good snapshot in `web/instance/live_predictions.json`.
+- Registration, login, logout, and protected user pages.
+- Werkzeug password hashing and Flask-Login sessions.
+- Persistent personal watchlists and a watchlist dashboard.
+- Searchable stock list and detailed stock pages.
+- Historical candlestick charts with selectable time ranges.
+- Technical indicators, including RSI, CCI, ATR, moving averages, volume
+  indicators, Fibonacci signals, and chart-pattern features.
+- Ten base-model predictions and two linear meta-model predictions.
+- Live BUY/WAIT scores for two take-profit/stop-loss configurations.
+- Five-minute live prediction refreshes aligned with the NYSE calendar.
+- Persistent last-known prediction snapshot.
+- User requests for new symbols.
+- Administrator approval/removal of symbols and administrator promotion.
+- Authenticated bug reports delivered through SMTP when configured.
+- JSON health, stock-history, and prediction endpoints.
 
-The stock detail page polls its prediction API every 10 seconds, so new scores
-appear without reloading the chart.
+## Current Architecture
 
-## Current Scope
+The current local architecture uses one Docker image:
 
-- Hebrew RTL landing page.
-- Local registration, login, logout, and protected dashboard placeholder.
-- Email-based administrator access and persistent symbol requests.
-- Administrator tools for symbols, request review, and promoting registered users.
-- Password hashing with Werkzeug.
-- User sessions with Flask-Login.
-- Local SQLite database with Flask-SQLAlchemy.
-- Static market strip and landing-page dashboard mockup.
-- `/status` JSON health route.
-- Local-only Docker Compose setup.
+- A Flask/Jinja web application.
+- A background prediction thread inside the web process.
+- A local SQLite database in `web/instance/stockvision.db`.
+- Model checkpoints mounted from the repository's `model_artifacts` directory.
+- Historical CSV files mounted from the repository's `stockdata` directory.
+- Yahoo Finance for recent market data.
 
-Google login is not implemented yet. Stock APIs, backend stock models, alerts, real watchlist UI, and advanced dashboard pages are also not implemented yet.
+Docker Compose binds the website only to `127.0.0.1:5000`. The SQLite database
+and prediction snapshot persist in the mounted `web/instance` directory.
 
-## Local Database
+This is the current development architecture, not the planned final production
+architecture. Before final submission, the web server, model service, and
+database should be separated into internal services so that only the web
+container is exposed.
 
-The app uses SQLite and stores the database in the Flask instance folder:
+## Prerequisites
 
-```text
-web/instance/stockvision.db
-```
+Recommended:
 
-Tables are created automatically on startup for this local project. The Docker Compose volume mounts `./web:/app`, so the database file persists locally between rebuilds.
+- Docker Desktop with the Linux container engine running.
 
-## Run Locally
+For direct Python development:
+
+- Python 3.11.
+- A virtual environment.
+- Internet access for live Yahoo Finance data.
+
+The full live prediction startup loads the model artifacts and downloads
+five-minute data for the configured stocks. Initial startup can therefore take
+about one minute or longer depending on the computer and network.
+
+## Environment Setup
+
+The committed `.env.example` documents every supported local setting. Create a
+private `.env` beside `docker-compose.yml`:
 
 ```powershell
-cd .\stockvision_landing\web
-python .\main.py
+cd .\stockvision_landing
+Copy-Item .env.example .env
+```
+
+Replace `SECRET_KEY` with a long random value. One way to generate a value is:
+
+```powershell
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Paste the generated value into `.env`. Never commit the real `.env`; Git is
+configured to ignore `.env` and `.env.*` while retaining `.env.example`.
+
+StockVision loads `stockvision_landing/.env` for both Docker Compose and direct
+`python main.py` execution. Existing shell variables take precedence over
+values in the file.
+
+### Main settings
+
+| Variable | Purpose |
+|---|---|
+| `SECRET_KEY` | Signs Flask sessions. Required for stable sessions across restarts. |
+| `PRIMARY_ADMIN_EMAIL` | Registered email that receives the initial administrator role. |
+| `LIVE_PREDICTIONS_ENABLED` | Set to `0` to run the website without the background model service. |
+| `LIVE_PREDICTION_SYMBOLS` | Optional space- or comma-separated debugging subset, such as `AAPL MSFT`. |
+| `LIVE_PREDICTION_RUN_ON_START` | Set to `0` to wait for the next market schedule instead of immediately predicting. |
+| `LIVE_PREDICTION_TORCH_THREADS` | PyTorch inference thread count. |
+| `LIVE_PREDICTION_YAHOO_THREADS` | Yahoo download worker count. |
+| `LIVE_PREDICTION_YAHOO_CHUNK_SIZE` | Symbols downloaded in each Yahoo request group. |
+| `MASSIVE_API_KEY` | Optional credential for Massive data-building and backtesting scripts. |
+
+### Bug-report email
+
+Bug-report delivery is disabled when the SMTP username, password, or recipient
+is empty. Configure these values only in the private `.env`:
+
+| Variable | Purpose |
+|---|---|
+| `BUG_REPORT_EMAIL_TO` | Destination for submitted reports. |
+| `BUG_REPORT_SMTP_USERNAME` | SMTP login username. |
+| `BUG_REPORT_SMTP_PASSWORD` | SMTP password or app password. |
+| `BUG_REPORT_FROM_EMAIL` | Optional From address; defaults to the SMTP username. |
+| `BUG_REPORT_SMTP_HOST` | SMTP server, normally `smtp.gmail.com`. |
+| `BUG_REPORT_SMTP_PORT` | SMTP STARTTLS port, normally `587`. |
+
+## Run with Docker
+
+From the `stockvision_landing` directory:
+
+```powershell
+docker compose up --build
 ```
 
 Open:
@@ -57,65 +126,146 @@ Open:
 http://127.0.0.1:5000
 ```
 
-The first startup needs roughly one minute for model loading, Yahoo warmup, and
-the initial inference cycle. Later scheduled cycles reuse the warm state.
-
-Useful optional environment settings:
+Stop the application with `Ctrl+C`, followed by:
 
 ```powershell
-$env:LIVE_PREDICTION_SYMBOLS="AAPL MSFT"  # Debug subset
-$env:LIVE_PREDICTIONS_ENABLED="0"         # Website without background inference
+docker compose down
 ```
 
-The live schedule defaults are defined in code: predictions run every five
-minutes at second `0`. No schedule variables are needed when starting the site.
+For a quick website-only startup, set this in `.env` before starting:
 
-Docker remains available from `stockvision_landing`:
+```dotenv
+LIVE_PREDICTIONS_ENABLED=0
+```
+
+## Run Directly with Python
+
+From the repository root:
 
 ```powershell
-docker compose up --build
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install --upgrade pip
+python -m pip install -r .\stockvision_landing\web\requirements.txt
+python .\stockvision_landing\web\main.py
 ```
 
-## Bug Report Email
+Open `http://127.0.0.1:5000`.
 
-Authenticated users can submit bug reports from the navigation bar. Reports are sent with SMTP when these environment variables are configured:
+## Run the Tests
+
+Install the Python requirements, then run this command from the repository
+root:
+
+```powershell
+python -m pytest -q
+```
+
+The normal test fixtures set `TESTING=True`, use an in-memory SQLite database,
+and disable the live background service. The regular suite should not download
+Yahoo data.
+
+At the time this README was updated, the local baseline was:
 
 ```text
-BUG_REPORT_EMAIL_TO=stockspredictions8@gmail.com
-BUG_REPORT_SMTP_USERNAME=stockspredictions8@gmail.com
-BUG_REPORT_SMTP_PASSWORD=<local email password or app password>
+147 passed, 1 skipped
 ```
 
-Keep the password in a local `.env` file or your shell environment. `.env` is ignored by Git.
+The skipped test is the opt-in real live-prediction cycle. It requires network
+access and the runtime model artifacts. Run it intentionally with:
 
-## Routes
+```powershell
+$env:RUN_LIVE_PREDICTION_TEST="1"
+python -m pytest -q tests\test_live_prediction_service.py
+```
 
-- `/` - landing page.
-- `/login` - email/password login.
-- `/register` - local user registration.
-- `/logout` - logout and redirect home.
-- `/dashboard` - protected placeholder page.
-- `/admin/` - administrator-only symbol, request, and user management.
-- `/symbols/request` - submit a symbol request as a signed-in regular user.
-- `/api/predictions` - latest predictions for all successfully inferred symbols.
-- `/api/predictions/<symbol>` - latest prediction and service status for one symbol.
-- `/status` - application and live-prediction health state.
+The test count will change as integration, security, stress, and end-to-end
+coverage is added.
 
-## Authentication Notes
+## Main Routes
 
-Users register with username, email, password, and password confirmation. Passwords are stored as hashes only; plain text passwords are not stored.
+| Route | Access | Purpose |
+|---|---|---|
+| `/` | Public | Landing page. |
+| `/login` | Public | Email/password login. |
+| `/register` | Public | Local account creation. |
+| `/logout` | Signed in | End the current session. |
+| `/dashboard` | Signed in | Personal watchlist dashboard. |
+| `/stocks` | Public | Browse, search, and rank available stocks. |
+| `/stocks/<symbol>` | Public | Stock chart, indicators, and model predictions. |
+| `/stocks/search` | Public | Redirect a submitted symbol search. |
+| `/watchlist/<symbol>/add` | Signed in | Add a stock to the personal watchlist. |
+| `/watchlist/<symbol>/remove` | Signed in | Remove a stock from the watchlist. |
+| `/symbols/request` | Signed in | Request support for a new symbol. |
+| `/reports/bug` | Signed in | Submit an SMTP bug report. |
+| `/admin/` | Administrator | Manage symbols, requests, and administrators. |
+| `/api/stocks/<symbol>/history` | Public | Return chart candles as JSON. |
+| `/api/predictions` | Public | Return all current live predictions. |
+| `/api/predictions/summary` | Public | Return ranked live prediction summaries. |
+| `/api/predictions/<symbol>` | Public | Return one symbol's prediction state. |
+| `/status` | Public | Application and prediction-service health. |
 
-`noamavital23@gmail.com` is seeded as the primary administrator. Additional
-registered users can be promoted by email from the administrator page.
+## Authentication and Local Data
 
-The watchlist table exists for future use, but no watchlist UI is implemented yet.
+Passwords are stored as Werkzeug hashes, never as plain text. Protected
+watchlist, report, dashboard, and administrator operations use Flask-Login.
+Administrator routes additionally verify that the current user's email exists
+in the administrator table.
 
-## Local-Only Note
+On first startup, `PRIMARY_ADMIN_EMAIL` is added to the administrator table.
+Register or log in with that configured email to access `/admin/`. Additional
+registered users can be promoted from the administrator page.
 
-Docker Compose exposes the app only on:
+The development database is:
 
 ```text
-127.0.0.1:5000:5000
+stockvision_landing/web/instance/stockvision.db
 ```
 
-This keeps the project local/private for now.
+Deleting that file removes local accounts, watchlists, symbol requests, and
+administrator changes. Model checkpoints and source stock CSV files are stored
+elsewhere in the repository.
+
+## Troubleshooting
+
+### Docker cannot connect to its engine
+
+Start Docker Desktop and wait until the Linux container engine reports that it
+is running, then retry `docker compose up --build`.
+
+### Port 5000 is already in use
+
+Stop the process currently using port 5000 before starting StockVision.
+
+### Startup appears stuck
+
+The first live startup loads twelve model artifacts and downloads market data.
+For UI-only development, set `LIVE_PREDICTIONS_ENABLED=0`.
+
+### Predictions show PENDING
+
+Check `/status`. The market may be closed, Yahoo may be temporarily
+unavailable, or the warmup may still be running. The service retains its last
+successful snapshot when possible.
+
+### Bug reports are not sent
+
+Confirm all SMTP values are present in the private `.env`. Gmail accounts
+normally require an app password rather than the account's regular password.
+
+## Known Gaps Before Final Submission
+
+- Split the backend into at least two Docker images; the planned design should
+  use separate web, model API, and database services.
+- Replace SQLite with a production database such as PostgreSQL.
+- Add CSRF protection, HTTP rate limiting, secure production cookies, security
+  headers, and a production WSGI server.
+- Implement the required online forum, media posts/comments, reactions,
+  direct messaging, persistent chat history, and live notifications.
+- Add email/web alerts for significant watchlist recommendations.
+- Complete automatic onboarding and processing for newly requested stocks.
+- Add system/end-to-end, stress, and broader security tests.
+- Add GitHub Actions CI, public Azure deployment, and automatic deployment
+  after successful tests.
+- Publish model/benchmark comparisons and complete the final risk assessment,
+  feature-test report, demonstration video, and presentation.

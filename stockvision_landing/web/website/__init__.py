@@ -1,9 +1,15 @@
 import os
+import secrets
 from pathlib import Path
 
 from flask import Flask
 from flask_login import LoginManager
 from flask_sqlalchemy import SQLAlchemy
+from dotenv import load_dotenv
+
+
+ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
+load_dotenv(ENV_FILE, override=False)
 
 
 db = SQLAlchemy()
@@ -20,10 +26,8 @@ def create_app(test_config=None):
     instance_path.mkdir(parents=True, exist_ok=True)
 
     db_path = instance_path / "stockvision.db"
-    app.config["SECRET_KEY"] = os.environ.get(
-        "SECRET_KEY",
-        "stockvision-local-dev-secret",
-    )
+    configured_secret = os.environ.get("SECRET_KEY", "").strip()
+    app.config["SECRET_KEY"] = configured_secret or secrets.token_urlsafe(32)
     app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{db_path.as_posix()}"
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     app.config["LIVE_PREDICTIONS_ENABLED"] = os.environ.get(
@@ -32,6 +36,12 @@ def create_app(test_config=None):
     ).strip().lower() not in {"0", "false", "no", "off"}
     if test_config:
         app.config.update(test_config)
+
+    if not configured_secret and not app.config["TESTING"]:
+        app.logger.warning(
+            "SECRET_KEY is not configured; generated sessions will not survive "
+            "an application restart. Set SECRET_KEY in stockvision_landing/.env."
+        )
 
     db.init_app(app)
     login_manager.init_app(app)

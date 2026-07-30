@@ -1,3 +1,4 @@
+import os
 from datetime import datetime, timezone
 
 from flask_login import UserMixin
@@ -6,7 +7,10 @@ from werkzeug.security import check_password_hash, generate_password_hash
 from . import db
 
 
-PRIMARY_ADMIN_EMAIL = "noamavital23@gmail.com"
+PRIMARY_ADMIN_EMAIL = os.environ.get(
+    "PRIMARY_ADMIN_EMAIL",
+    "admin@example.com",
+).strip().lower()
 
 
 def utc_now():

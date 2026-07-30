@@ -6,9 +6,6 @@ from email.message import EmailMessage
 from flask import current_app
 
 
-DEFAULT_REPORT_EMAIL = "stockspredictions8@gmail.com"
-
-
 class ReportConfigurationError(Exception):
     pass
 
@@ -18,10 +15,10 @@ class ReportDeliveryError(Exception):
 
 
 def send_bug_report(user, description, page_url, user_agent):
-    recipient = os.environ.get("BUG_REPORT_EMAIL_TO", DEFAULT_REPORT_EMAIL)
-    username = os.environ.get("BUG_REPORT_SMTP_USERNAME", recipient)
+    recipient = os.environ.get("BUG_REPORT_EMAIL_TO", "").strip()
+    username = os.environ.get("BUG_REPORT_SMTP_USERNAME", "").strip()
     password = os.environ.get("BUG_REPORT_SMTP_PASSWORD")
-    sender = os.environ.get("BUG_REPORT_FROM_EMAIL", username)
+    sender = os.environ.get("BUG_REPORT_FROM_EMAIL", username).strip()
     host = os.environ.get("BUG_REPORT_SMTP_HOST", "smtp.gmail.com")
     port = int(os.environ.get("BUG_REPORT_SMTP_PORT", "587"))
 
