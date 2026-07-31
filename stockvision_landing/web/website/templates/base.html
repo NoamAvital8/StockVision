@@ -40,6 +40,7 @@
           <details class="report-menu">
             <summary class="nav-button nav-button-ghost">דווח על באג</summary>
             <form class="report-box" action="{{ url_for('views.report_bug') }}" method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="idempotency_key" value="{{ bug_report_idempotency_key }}">
               <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
               <input type="hidden" name="page_url" value="{{ request.url }}">
@@ -55,7 +56,10 @@
               <button class="nav-button nav-button-primary" type="submit">שלח דיווח</button>
             </form>
           </details>
-          <a class="nav-button nav-button-ghost" href="{{ url_for('auth.logout') }}">התנתק</a>
+          <form class="nav-logout-form" action="{{ url_for('auth.logout') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="nav-button nav-button-ghost" type="submit">התנתק</button>
+          </form>
           {% else %}
           <a class="nav-button nav-button-ghost {% if active_page == 'login' %}active{% endif %}" href="{{ url_for('auth.login') }}">התחבר</a>
           <a class="nav-button nav-button-primary {% if active_page == 'register' %}active{% endif %}" href="{{ url_for('auth.register') }}">הרשמה</a>

@@ -5,7 +5,7 @@ from flask_login import current_user, login_user, logout_user
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-from . import db
+from . import db, limiter
 from .models import User
 
 
@@ -15,6 +15,7 @@ USERNAME_PATTERN = re.compile(r"^[^\W_][\w.-]{2,29}$", re.UNICODE)
 
 
 @auth.route("/login", methods=["GET", "POST"])
+@limiter.limit("5 per minute", methods=["POST"])
 def login():
     status_code = 200
     if current_user.is_authenticated:
@@ -44,6 +45,7 @@ def login():
 
 
 @auth.route("/register", methods=["GET", "POST"])
+@limiter.limit("3 per hour", methods=["POST"])
 def register():
     status_code = 200
     if current_user.is_authenticated:
@@ -108,7 +110,8 @@ def register():
     return render_template("register.html", active_page="register"), status_code
 
 
-@auth.route("/logout")
+@auth.route("/logout", methods=["POST"])
+@limiter.limit("10 per minute")
 def logout():
     logout_user()
     flash("התנתקת בהצלחה.", "success")

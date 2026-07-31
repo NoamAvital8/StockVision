@@ -3,7 +3,7 @@ from functools import wraps
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
-from . import db
+from . import db, limiter
 from .models import AdminUser, ManagedSymbol, PRIMARY_ADMIN_EMAIL, SymbolRequest, User
 from .services import symbol_service
 
@@ -76,6 +76,7 @@ def index():
 
 @admin.route("/symbols/add", methods=["POST"])
 @admin_required
+@limiter.limit("5 per minute")
 def add_symbol():
     symbol = symbol_service.normalize_symbol(request.form.get("symbol", ""))
     if not symbol_service.is_valid_symbol(symbol):
@@ -106,6 +107,7 @@ def add_symbol():
 
 @admin.route("/symbols/<symbol>/remove", methods=["POST"])
 @admin_required
+@limiter.limit("20 per minute")
 def remove_symbol(symbol):
     symbol = symbol_service.normalize_symbol(symbol)
     if not symbol_service.is_valid_symbol(symbol):
@@ -123,6 +125,7 @@ def remove_symbol(symbol):
 
 @admin.route("/users/add", methods=["POST"])
 @admin_required
+@limiter.limit("10 per minute")
 def add_admin():
     email = request.form.get("email", "").strip().lower()
     if not email or "@" not in email:
@@ -147,6 +150,7 @@ def add_admin():
 
 @admin.route("/users/<int:admin_id>/remove", methods=["POST"])
 @admin_required
+@limiter.limit("10 per minute")
 def remove_admin(admin_id):
     admin_record = db.session.get(AdminUser, admin_id)
     if admin_record is None:

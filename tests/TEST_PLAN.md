@@ -22,12 +22,10 @@ python -m pytest -q
 | 6 | `test_system_e2e.py` | Full user journey over a real local HTTP server | Real HTTP `400` for malformed API input and protected redirect after logout |
 | 7 | `test_baseline_load.py` | Concurrent health and prediction reads | Concurrent malformed requests remain controlled `400` responses |
 | 8 | `test_existing_security_regressions.py` | Password secrecy, valid sessions, safe API errors | `401` injection-style login, `302` forged session, `405` wrong method, sanitized `503` |
+| 9 | `test_web_security_controls.py` | Valid CSRF sessions, per-user limits, secure cookies and headers | `400` missing/stolen CSRF token, `405` GET logout, `429` rate limits |
 
 ## Deferred until the controls exist
 
-- CSRF rejection tests.
-- HTTP rate-limit and brute-force tests.
 - Request/upload size limits outside the current bug-report field.
-- Secure production cookie, HTTPS, and security-header tests.
 - Multi-container model/database failure tests.
 - Large production stress tests against Gunicorn and PostgreSQL.

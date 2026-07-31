@@ -1,6 +1,8 @@
 flask
 flask_sqlalchemy
 flask_login
+Flask-Limiter
+Flask-WTF
 exchange_calendars
 pandas
 numpy

@@ -276,7 +276,7 @@ def test_logout_invalidates_authenticated_session(
         data={"email": email_for("Alice"), "password": DEFAULT_PASSWORD},
     )
 
-    logout_response = client.get("/logout")
+    logout_response = client.post("/logout")
     protected_response = client.get("/dashboard")
 
     assert logout_response.status_code == 302

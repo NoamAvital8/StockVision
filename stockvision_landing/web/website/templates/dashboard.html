@@ -11,6 +11,7 @@
       <p>רשימת המעקב האישית שלך מחוברת עכשיו למניות ששמרת בפועל.</p>
     </div>
     <form class="stock-search-form" action="{{ url_for('views.stock_search') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="dashboard-symbol">חיפוש מניה</label>
       <div class="search-row">
         <input id="dashboard-symbol" name="symbol" type="text" placeholder="AAPL" autocomplete="off">
@@ -43,6 +44,7 @@
         <div class="watchlist-actions">
           <a class="nav-button nav-button-primary" href="{{ url_for('views.stock_detail', symbol=stock.symbol) }}">פתח</a>
           <form action="{{ url_for('views.remove_from_watchlist', symbol=stock.symbol) }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="next" value="dashboard">
             <button class="icon-text-button danger-button" type="submit">הסר</button>
           </form>

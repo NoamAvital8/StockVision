@@ -220,6 +220,16 @@ svg {
   gap: 12px;
 }
 
+.nav-logout-form {
+  margin: 0;
+}
+
+.nav-logout-form button {
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
 .nav-button,
 .cta-button {
   display: inline-flex;

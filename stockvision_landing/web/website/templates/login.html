@@ -10,6 +10,7 @@
     <p>התחברו לחשבון המקומי שלכם כדי להמשיך.</p>
 
     <form class="auth-form" method="POST" action="{{ url_for('auth.login') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="email">אימייל</label>
       <input
         id="email"

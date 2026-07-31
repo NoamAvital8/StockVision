@@ -190,6 +190,7 @@ def test_tampered_session_cookie_cannot_authenticate(
         "/watchlist/AAPL/remove",
         "/symbols/request",
         "/reports/bug",
+        "/logout",
         "/admin/symbols/add",
         "/admin/symbols/AAPL/remove",
         "/admin/users/add",

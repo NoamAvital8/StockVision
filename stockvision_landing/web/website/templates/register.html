@@ -10,6 +10,7 @@
     <p>צרו חשבון מקומי כדי לשמור הגדרות ולהתחיל להשתמש באתר.</p>
 
     <form class="auth-form" method="POST" action="{{ url_for('auth.register') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="username">שם משתמש</label>
       <input
         id="username"

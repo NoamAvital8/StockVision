@@ -5,7 +5,7 @@ from flask import Blueprint, Response, abort, current_app, flash, jsonify, redir
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
-from . import db
+from . import db, limiter
 from .models import BugReport, ManagedSymbol, SymbolRequest, Watchlist, utc_now
 from .services import live_prediction_service
 from .services import report_service
@@ -80,6 +80,7 @@ def stocks():
 
 
 @views.route("/stocks/search", methods=["POST"])
+@limiter.limit("30 per minute")
 def stock_search():
     raw_symbol = request.form.get("symbol", "")
     if not symbol_service.is_valid_symbol(raw_symbol):
@@ -91,6 +92,7 @@ def stock_search():
 
 @views.route("/symbols/request", methods=["POST"])
 @login_required
+@limiter.limit("10 per hour")
 def request_symbol():
     symbol = symbol_service.normalize_symbol(request.form.get("symbol", ""))
     if not symbol_service.is_valid_symbol(symbol):
@@ -147,6 +149,7 @@ def stock_detail(symbol):
 
 @views.route("/watchlist/<symbol>/add", methods=["POST"])
 @login_required
+@limiter.limit("30 per minute")
 def add_to_watchlist(symbol):
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")
@@ -173,6 +176,7 @@ def add_to_watchlist(symbol):
 
 @views.route("/watchlist/<symbol>/remove", methods=["POST"])
 @login_required
+@limiter.limit("30 per minute")
 def remove_from_watchlist(symbol):
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")
@@ -192,6 +196,7 @@ def remove_from_watchlist(symbol):
 
 
 @views.route("/api/stocks/<symbol>/history")
+@limiter.limit("60 per minute")
 def stock_history_api(symbol):
     period = request.args.get("range", "1mo")
     interval = request.args.get("interval", "1d")
@@ -211,18 +216,21 @@ def stock_history_api(symbol):
 
 
 @views.route("/api/predictions")
+@limiter.limit("60 per minute")
 def live_predictions_api():
     service = live_prediction_service.get_live_prediction_service()
     return jsonify(service.all_predictions_snapshot())
 
 
 @views.route("/api/predictions/summary")
+@limiter.limit("60 per minute")
 def live_prediction_summary_api():
     service = live_prediction_service.get_live_prediction_service()
     return jsonify(service.prediction_summary_snapshot())
 
 
 @views.route("/api/predictions/<symbol>")
+@limiter.limit("60 per minute")
 def live_symbol_prediction_api(symbol):
     if not symbol_service.is_valid_symbol(symbol):
         return jsonify({"error": "invalid_symbol"}), 400
@@ -239,6 +247,7 @@ def live_symbol_prediction_api(symbol):
 
 @views.route("/reports/bug", methods=["POST"])
 @login_required
+@limiter.limit("3 per 10 minutes")
 def report_bug():
     description = request.form.get("description", "").strip()
     page_url = request.form.get("page_url", "").strip()
@@ -302,6 +311,7 @@ def report_bug():
 
 
 @views.route("/status")
+@limiter.limit("120 per minute")
 def status():
     prediction_status = (
         live_prediction_service.get_live_prediction_service().status_snapshot()

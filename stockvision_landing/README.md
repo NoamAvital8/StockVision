@@ -25,6 +25,10 @@ investment advice.
 - Administrator approval/removal of US catalog symbols, including recent Yahoo
   history verification, and administrator promotion.
 - Authenticated bug reports delivered through SMTP when configured.
+- Database-backed bug-report idempotency and delivery-state tracking.
+- CSRF protection on every state-changing form and POST-only logout.
+- Per-IP and per-user rate limits for authentication, mutations, reports, and APIs.
+- Secure session-cookie settings and browser security headers.
 - JSON health, stock-history, and prediction endpoints.
 
 ## Current Architecture
@@ -98,6 +102,9 @@ values in the file.
 | `LIVE_PREDICTION_YAHOO_THREADS` | Yahoo download worker count. |
 | `LIVE_PREDICTION_YAHOO_CHUNK_SIZE` | Symbols downloaded in each Yahoo request group. |
 | `MASSIVE_API_KEY` | Optional credential for Massive data-building and backtesting scripts. |
+| `RATELIMIT_STORAGE_URI` | Rate-limit storage; use shared Redis instead of `memory://` for multi-instance production. |
+| `RATELIMIT_KEY_PREFIX` | Namespace used for StockVision rate-limit counters. |
+| `HTTPS_SECURITY_ENABLED` | Set to `1` behind production HTTPS to enable Secure cookies and HSTS. |
 
 ### Bug-report email
 
@@ -169,7 +176,7 @@ Yahoo data.
 At the time this README was updated, the local baseline was:
 
 ```text
-242 passed, 1 skipped
+280 passed, 1 skipped
 ```
 
 The skipped test is the opt-in real live-prediction cycle. It requires network
@@ -190,7 +197,7 @@ coverage is added.
 | `/` | Public | Landing page. |
 | `/login` | Public | Email/password login. |
 | `/register` | Public | Local account creation. |
-| `/logout` | Signed in | End the current session. |
+| `/logout` | Signed in, POST | End the current session with CSRF protection. |
 | `/dashboard` | Signed in | Personal watchlist dashboard. |
 | `/stocks` | Public | Browse, search, and rank available stocks. |
 | `/stocks/<symbol>` | Public | Stock chart, indicators, and model predictions. |
@@ -259,15 +266,14 @@ normally require an app password rather than the account's regular password.
 - Split the backend into at least two Docker images; the planned design should
   use separate web, model API, and database services.
 - Replace SQLite with a production database such as PostgreSQL.
-- Add CSRF protection, HTTP rate limiting, secure production cookies, security
-  headers, and a production WSGI server.
+- Configure shared Redis rate-limit storage and HTTPS security in Azure, and
+  add a production WSGI server.
 - Implement the required online forum, media posts/comments, reactions,
   direct messaging, persistent chat history, and live notifications.
 - Add email/web alerts for significant watchlist recommendations.
 - Add the scheduled Nasdaq symbol-directory importer and complete feature/model
   onboarding for newly requested stocks.
-- Add system/end-to-end, stress, and broader security tests.
-- Add GitHub Actions CI, public Azure deployment, and automatic deployment
-  after successful tests.
+- Add large production stress and multi-service failure tests.
+- Add public Azure deployment and automatic deployment after successful CI.
 - Publish model/benchmark comparisons and complete the final risk assessment,
   feature-test report, demonstration video, and presentation.

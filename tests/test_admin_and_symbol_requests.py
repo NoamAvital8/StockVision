@@ -79,11 +79,11 @@ def test_regular_requests_are_grouped_with_requester_names_and_emails(app, clien
     assert client.get("/admin/").status_code == 403
     client.post("/symbols/request", data={"symbol": "EXMPL"})
     client.post("/symbols/request", data={"symbol": "EXMPL"})
-    client.get("/logout")
+    client.post("/logout")
 
     login(client, "amit@example.com")
     client.post("/symbols/request", data={"symbol": "exmpl"})
-    client.get("/logout")
+    client.post("/logout")
 
     with app.app_context():
         assert SymbolRequest.query.filter_by(symbol="EXMPL").count() == 2
@@ -108,7 +108,7 @@ def test_admin_can_approve_remove_symbols_and_promote_another_user(
 ):
     login(client, "dana@example.com")
     client.post("/symbols/request", data={"symbol": "EXMPL"})
-    client.get("/logout")
+    client.post("/logout")
 
     with app.app_context():
         db.session.add(
@@ -147,6 +147,6 @@ def test_admin_can_approve_remove_symbols_and_promote_another_user(
     with app.app_context():
         assert AdminUser.query.filter_by(email="dana@example.com").first() is not None
 
-    client.get("/logout")
+    client.post("/logout")
     login(client, "dana@example.com")
     assert client.get("/admin/").status_code == 200

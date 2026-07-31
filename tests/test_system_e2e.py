@@ -92,7 +92,7 @@ def test_complete_user_journey_over_real_http(
             "/watchlist/AAPL/remove",
             {"next": "dashboard"},
         )
-        logout_status, _, _ = open_path("/logout")
+        logout_status, _, _ = open_path("/logout", {})
         protected_status, protected_url, _ = open_path("/dashboard")
 
         assert register_status == 200
