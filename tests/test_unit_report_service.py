@@ -77,6 +77,7 @@ def test_send_bug_report_wraps_smtp_failures_in_delivery_error(app, monkeypatch,
     record = {}
     monkeypatch.setenv("BUG_REPORT_SMTP_USERNAME", "bot@example.com")
     monkeypatch.setenv("BUG_REPORT_SMTP_PASSWORD", "app-password")
+    monkeypatch.setenv("BUG_REPORT_EMAIL_TO", "team@example.com")
     monkeypatch.setattr(svc.smtplib, "SMTP", _make_fake_smtp(record, fail_on_send=True))
 
     with app.app_context():

@@ -16,6 +16,23 @@ if str(WEB_ROOT) not in sys.path:
 from website import create_app  # noqa: E402
 
 
+BUG_REPORT_ENVIRONMENT_VARIABLES = (
+    "BUG_REPORT_EMAIL_TO",
+    "BUG_REPORT_SMTP_USERNAME",
+    "BUG_REPORT_SMTP_PASSWORD",
+    "BUG_REPORT_FROM_EMAIL",
+    "BUG_REPORT_SMTP_HOST",
+    "BUG_REPORT_SMTP_PORT",
+)
+
+
+@pytest.fixture(autouse=True)
+def isolate_bug_report_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent tests from inheriting private SMTP values from the local .env."""
+    for variable_name in BUG_REPORT_ENVIRONMENT_VARIABLES:
+        monkeypatch.delenv(variable_name, raising=False)
+
+
 @pytest.fixture
 def app() -> Iterator[Flask]:
     """Create an isolated application with no live network service."""
