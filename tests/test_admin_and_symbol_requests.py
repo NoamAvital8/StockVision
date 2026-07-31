@@ -11,7 +11,15 @@ WEB_ROOT = PROJECT_ROOT / "stockvision_landing" / "web"
 sys.path.insert(0, str(WEB_ROOT))
 
 from website import create_app, db
-from website.models import AdminUser, ManagedSymbol, PRIMARY_ADMIN_EMAIL, SymbolRequest, User
+from website.models import (
+    AdminUser,
+    ManagedSymbol,
+    PRIMARY_ADMIN_EMAIL,
+    SymbolCatalog,
+    SymbolRequest,
+    User,
+)
+from website.services import symbol_service
 
 
 @pytest.fixture
@@ -46,6 +54,11 @@ def login(client, email):
         "/login",
         data={"email": email, "password": "secret123"},
     )
+
+
+def yahoo_history_exists(name: str) -> bool:
+    """Return a deterministic successful Yahoo verification."""
+    return bool(name.strip())
 
 
 def test_primary_admin_is_seeded_and_badged_in_the_top_navigation(app, client):
@@ -88,10 +101,31 @@ def test_regular_requests_are_grouped_with_requester_names_and_emails(app, clien
     assert "amit@example.com" in html
 
 
-def test_admin_can_approve_remove_symbols_and_promote_another_user(app, client):
+def test_admin_can_approve_remove_symbols_and_promote_another_user(
+    app,
+    client,
+    monkeypatch,
+):
     login(client, "dana@example.com")
     client.post("/symbols/request", data={"symbol": "EXMPL"})
     client.get("/logout")
+
+    with app.app_context():
+        db.session.add(
+            SymbolCatalog(
+                symbol="EXMPL",
+                security_name="EXMPL Test Corporation",
+                exchange="NASDAQ",
+                is_us_listed=True,
+                is_test_issue=False,
+            )
+        )
+        db.session.commit()
+    monkeypatch.setattr(
+        symbol_service,
+        "verify_symbol_has_history",
+        yahoo_history_exists,
+    )
 
     login(client, PRIMARY_ADMIN_EMAIL)
     client.post("/admin/symbols/add", data={"symbol": "EXMPL"})

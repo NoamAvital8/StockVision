@@ -19,7 +19,12 @@ def utc_now():
 
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    username = db.Column(db.String(80), nullable=False)
+    username = db.Column(
+        db.String(30),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
     email = db.Column(db.String(255), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
@@ -32,6 +37,12 @@ class User(UserMixin, db.Model):
     )
     symbol_requests = db.relationship(
         "SymbolRequest",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        lazy=True,
+    )
+    bug_reports = db.relationship(
+        "BugReport",
         back_populates="user",
         cascade="all, delete-orphan",
         lazy=True,
@@ -91,6 +102,22 @@ class ManagedSymbol(db.Model):
     added_by = db.relationship("User", foreign_keys=[added_by_user_id])
 
 
+class SymbolCatalog(db.Model):
+    symbol = db.Column(db.String(16), primary_key=True)
+    security_name = db.Column(db.String(255), nullable=False)
+    exchange = db.Column(db.String(32), nullable=True)
+    is_us_listed = db.Column(db.Boolean, default=True, nullable=False, index=True)
+    is_test_issue = db.Column(db.Boolean, default=False, nullable=False)
+    verification_source = db.Column(db.String(64), nullable=True)
+    last_verified_at = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(
+        db.DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+
 class SymbolRequest(db.Model):
     __table_args__ = (
         db.UniqueConstraint(
@@ -106,3 +133,24 @@ class SymbolRequest(db.Model):
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
     user = db.relationship("User", back_populates="symbol_requests")
+
+
+class BugReport(db.Model):
+    __table_args__ = (
+        db.UniqueConstraint(
+            "idempotency_key",
+            name="uq_bug_report_idempotency_key",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    idempotency_key = db.Column(db.String(64), nullable=False)
+    description = db.Column(db.Text, nullable=False)
+    page_url = db.Column(db.String(2048), nullable=False, default="")
+    user_agent = db.Column(db.String(512), nullable=False, default="")
+    delivery_status = db.Column(db.String(32), nullable=False, default="pending")
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    delivered_at = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship("User", back_populates="bug_reports")

@@ -14,7 +14,14 @@ def test_database_tables_are_created(app):
     with app.app_context():
         tables = inspect(db.engine).get_table_names()
 
-    for table in ("user", "watchlist", "admin_user", "managed_symbol", "symbol_request"):
+    for table in (
+        "user",
+        "watchlist",
+        "admin_user",
+        "managed_symbol",
+        "symbol_catalog",
+        "symbol_request",
+    ):
         assert table in tables
 
 

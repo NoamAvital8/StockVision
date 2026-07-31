@@ -60,6 +60,10 @@ def create_app(test_config=None):
     app.register_blueprint(auth)
     app.register_blueprint(admin)
 
+    @app.context_processor
+    def inject_bug_report_idempotency_key() -> dict[str, str]:
+        return {"bug_report_idempotency_key": secrets.token_hex(32)}
+
     with app.app_context():
         db.create_all()
         symbol_service.seed_admin_and_symbols()

@@ -40,6 +40,7 @@
           <details class="report-menu">
             <summary class="nav-button nav-button-ghost">דווח על באג</summary>
             <form class="report-box" action="{{ url_for('views.report_bug') }}" method="post">
+              <input type="hidden" name="idempotency_key" value="{{ bug_report_idempotency_key }}">
               <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
               <input type="hidden" name="page_url" value="{{ request.url }}">
               <label for="bug-report-description">מה לא עבד?</label>

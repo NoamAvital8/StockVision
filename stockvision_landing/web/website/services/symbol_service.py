@@ -3,10 +3,26 @@ from pathlib import Path
 
 from . import live_prediction_service
 from .. import db
-from ..models import AdminUser, ManagedSymbol, PRIMARY_ADMIN_EMAIL, SymbolRequest
+from ..models import (
+    AdminUser,
+    ManagedSymbol,
+    PRIMARY_ADMIN_EMAIL,
+    SymbolCatalog,
+    SymbolRequest,
+    utc_now,
+)
+
+try:
+    import yfinance as yf
+except ImportError:  # pragma: no cover - dependency failure is handled at runtime
+    yf = None
 
 
 SYMBOL_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9.-]{0,15}$")
+
+
+class SymbolVerificationUnavailable(RuntimeError):
+    """Raised when the external market-data provider cannot verify a symbol."""
 
 
 def normalize_symbol(value):
@@ -52,6 +68,18 @@ def seed_admin_and_symbols(project_root=None):
         for row in ManagedSymbol.query.all()
     }
     for symbol in configured_symbols_from_files(project_root):
+        if db.session.get(SymbolCatalog, symbol) is None:
+            db.session.add(
+                SymbolCatalog(
+                    symbol=symbol,
+                    security_name=symbol,
+                    exchange="PROJECT",
+                    is_us_listed=True,
+                    is_test_issue=False,
+                    verification_source="project_config",
+                    last_verified_at=utc_now(),
+                )
+            )
         if symbol not in existing_symbols:
             db.session.add(ManagedSymbol(symbol=symbol, is_active=True))
 
@@ -67,6 +95,43 @@ def get_active_symbols():
             .all()
         )
     ]
+
+
+def verify_symbol_has_history(name: str) -> bool:
+    """Return whether Yahoo provides recent daily price history for a symbol."""
+    symbol = normalize_symbol(name)
+    if yf is None:
+        raise SymbolVerificationUnavailable("yfinance is not installed")
+    try:
+        history = yf.download(
+            symbol,
+            period="5d",
+            interval="1d",
+            auto_adjust=False,
+            progress=False,
+            threads=False,
+            timeout=10,
+        )
+    except Exception as exc:
+        raise SymbolVerificationUnavailable(
+            f"Yahoo verification failed for {symbol}"
+        ) from exc
+    return history is not None and not history.empty
+
+
+def get_eligible_catalog_symbol(name: str) -> SymbolCatalog | None:
+    """Return an eligible US catalog record for a normalized symbol."""
+    symbol = normalize_symbol(name)
+    record = db.session.get(SymbolCatalog, symbol)
+    if record is None or not record.is_us_listed or record.is_test_issue:
+        return None
+    return record
+
+
+def mark_catalog_symbol_verified(record: SymbolCatalog) -> None:
+    """Record a successful Yahoo verification for a catalog symbol."""
+    record.verification_source = "yfinance"
+    record.last_verified_at = utc_now()
 
 
 def activate_symbol(symbol, user_id=None):

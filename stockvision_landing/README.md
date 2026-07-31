@@ -22,7 +22,8 @@ investment advice.
 - Five-minute live prediction refreshes aligned with the NYSE calendar.
 - Persistent last-known prediction snapshot.
 - User requests for new symbols.
-- Administrator approval/removal of symbols and administrator promotion.
+- Administrator approval/removal of US catalog symbols, including recent Yahoo
+  history verification, and administrator promotion.
 - Authenticated bug reports delivered through SMTP when configured.
 - JSON health, stock-history, and prediction endpoints.
 
@@ -168,7 +169,7 @@ Yahoo data.
 At the time this README was updated, the local baseline was:
 
 ```text
-147 passed, 1 skipped
+242 passed, 1 skipped
 ```
 
 The skipped test is the opt-in real live-prediction cycle. It requires network
@@ -263,7 +264,8 @@ normally require an app password rather than the account's regular password.
 - Implement the required online forum, media posts/comments, reactions,
   direct messaging, persistent chat history, and live notifications.
 - Add email/web alerts for significant watchlist recommendations.
-- Complete automatic onboarding and processing for newly requested stocks.
+- Add the scheduled Nasdaq symbol-directory importer and complete feature/model
+  onboarding for newly requested stocks.
 - Add system/end-to-end, stress, and broader security tests.
 - Add GitHub Actions CI, public Azure deployment, and automatic deployment
   after successful tests.

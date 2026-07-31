@@ -79,14 +79,23 @@ def index():
 def add_symbol():
     symbol = symbol_service.normalize_symbol(request.form.get("symbol", ""))
     if not symbol_service.is_valid_symbol(symbol):
-        flash("יש להזין סימול תקין באורך של עד 16 תווים.", "error")
-        return redirect(url_for("admin.index"))
+        abort(400, description="A valid stock symbol is required.")
 
     existing = db.session.get(ManagedSymbol, symbol)
     if existing is not None and existing.is_active:
-        flash(f"{symbol} כבר נמצא ברשימת הסימולים.", "success")
-        return redirect(url_for("admin.index"))
+        abort(409, description=f"{symbol} is already active.")
 
+    catalog_record = symbol_service.get_eligible_catalog_symbol(symbol)
+    if catalog_record is None:
+        abort(422, description=f"{symbol} is not in the supported US symbol catalog.")
+    try:
+        has_history = symbol_service.verify_symbol_has_history(symbol)
+    except symbol_service.SymbolVerificationUnavailable:
+        abort(503, description="The market-data provider is unavailable.")
+    if not has_history:
+        abort(422, description=f"{symbol} has no recent Yahoo price history.")
+
+    symbol_service.mark_catalog_symbol_verified(catalog_record)
     symbol_service.activate_symbol(symbol, current_user.id)
     flash(
         f"{symbol} נוסף בהצלחה. שירות התחזיות יכלול אותו בהפעלה הבאה של האתר.",
@@ -100,8 +109,7 @@ def add_symbol():
 def remove_symbol(symbol):
     symbol = symbol_service.normalize_symbol(symbol)
     if not symbol_service.is_valid_symbol(symbol):
-        flash("הסימול שביקשת להסיר אינו תקין.", "error")
-        return redirect(url_for("admin.index"))
+        abort(400, description="The stock symbol is invalid.")
 
     if symbol_service.deactivate_symbol(symbol):
         flash(
@@ -109,7 +117,7 @@ def remove_symbol(symbol):
             "success",
         )
     else:
-        flash(f"{symbol} אינו נמצא ברשימת הסימולים הפעילים.", "error")
+        abort(404, description=f"{symbol} is not active.")
     return redirect(url_for("admin.index"))
 
 
@@ -117,14 +125,14 @@ def remove_symbol(symbol):
 @admin_required
 def add_admin():
     email = request.form.get("email", "").strip().lower()
+    if not email or "@" not in email:
+        abort(400, description="A valid email address is required.")
     user = User.query.filter_by(email=email).first()
     if user is None:
-        flash("לא נמצא משתמש רשום עם כתובת האימייל הזו.", "error")
-        return redirect(url_for("admin.index"))
+        abort(404, description="No registered user has this email address.")
 
     if AdminUser.query.filter_by(email=email).first() is not None:
-        flash(f"{email} כבר מוגדר כמשתמש מנהל.", "success")
-        return redirect(url_for("admin.index"))
+        abort(409, description=f"{email} is already an administrator.")
 
     db.session.add(
         AdminUser(
@@ -142,14 +150,11 @@ def add_admin():
 def remove_admin(admin_id):
     admin_record = db.session.get(AdminUser, admin_id)
     if admin_record is None:
-        flash("משתמש המנהל לא נמצא.", "error")
-        return redirect(url_for("admin.index"))
+        abort(404, description="The administrator was not found.")
     if admin_record.email == PRIMARY_ADMIN_EMAIL:
-        flash("לא ניתן להסיר את מנהל המערכת הראשי.", "error")
-        return redirect(url_for("admin.index"))
+        abort(403, description="The primary administrator cannot be removed.")
     if admin_record.email == current_user.email.lower():
-        flash("לא ניתן להסיר את הרשאת המנהל של החשבון המחובר.", "error")
-        return redirect(url_for("admin.index"))
+        abort(403, description="An administrator cannot remove their own access.")
 
     email = admin_record.email
     db.session.delete(admin_record)

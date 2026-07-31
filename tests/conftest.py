@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from flask import Flask
+from flask.testing import FlaskClient
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = PROJECT_ROOT / "stockvision_landing" / "web"
@@ -14,7 +17,8 @@ from website import create_app  # noqa: E402
 
 
 @pytest.fixture
-def app():
+def app() -> Iterator[Flask]:
+    """Create an isolated application with no live network service."""
     application = create_app(
         {
             "TESTING": True,
@@ -26,5 +30,6 @@ def app():
 
 
 @pytest.fixture
-def client(app):
+def client(app: Flask) -> FlaskClient:
+    """Return a Flask test client for the isolated application."""
     return app.test_client()
