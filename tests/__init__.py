@@ -1,0 +1,1 @@
+"""StockVision automated test package."""

@@ -1,17 +1,19 @@
 import json
+import re
 
-from flask import Blueprint, Response, flash, jsonify, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
-from . import db
-from .models import ManagedSymbol, SymbolRequest, Watchlist
+from . import db, limiter
+from .models import BugReport, ManagedSymbol, SymbolRequest, Watchlist, utc_now
 from .services import live_prediction_service
 from .services import report_service
 from .services import stock_service
 from .services import symbol_service
 
 views = Blueprint("views", __name__)
+IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 
 
 @views.route("/")
@@ -78,35 +80,34 @@ def stocks():
 
 
 @views.route("/stocks/search", methods=["POST"])
+@limiter.limit("30 per minute")
 def stock_search():
-    symbol = stock_service.normalize_symbol(request.form.get("symbol", ""))
-    if not symbol:
-        flash("יש להזין סימול מניה.", "error")
-        return redirect(url_for("views.stocks"))
+    raw_symbol = request.form.get("symbol", "")
+    if not symbol_service.is_valid_symbol(raw_symbol):
+        abort(400, description="A valid stock symbol is required.")
+    symbol = stock_service.normalize_symbol(raw_symbol)
 
     return redirect(url_for("views.stock_detail", symbol=symbol))
 
 
 @views.route("/symbols/request", methods=["POST"])
 @login_required
+@limiter.limit("10 per hour")
 def request_symbol():
     symbol = symbol_service.normalize_symbol(request.form.get("symbol", ""))
     if not symbol_service.is_valid_symbol(symbol):
-        flash("יש להזין סימול תקין באורך של עד 16 תווים.", "error")
-        return redirect(url_for("views.stocks"))
+        abort(400, description="A valid stock symbol is required.")
 
     managed = db.session.get(ManagedSymbol, symbol)
     if managed is not None and managed.is_active:
-        flash(f"{symbol} כבר זמין באתר.", "success")
-        return redirect(url_for("views.stocks"))
+        abort(409, description=f"{symbol} is already available.")
 
     existing = SymbolRequest.query.filter_by(
         user_id=current_user.id,
         symbol=symbol,
     ).first()
     if existing is not None:
-        flash(f"כבר שלחת בקשה להוספת {symbol}.", "success")
-        return redirect(url_for("views.stocks"))
+        abort(409, description=f"A request for {symbol} already exists.")
 
     db.session.add(SymbolRequest(user_id=current_user.id, symbol=symbol))
     try:
@@ -121,10 +122,9 @@ def request_symbol():
 
 @views.route("/stocks/<symbol>")
 def stock_detail(symbol):
+    if not symbol_service.is_valid_symbol(symbol):
+        abort(400, description="The stock symbol is invalid.")
     symbol = stock_service.normalize_symbol(symbol)
-    if not symbol:
-        flash("סימול המניה אינו תקין.", "error")
-        return redirect(url_for("views.stocks"))
 
     selected_range = request.args.get("range", stock_service.DEFAULT_RANGE)
     stock = stock_service.build_stock_context(symbol, selected_range)
@@ -149,11 +149,11 @@ def stock_detail(symbol):
 
 @views.route("/watchlist/<symbol>/add", methods=["POST"])
 @login_required
+@limiter.limit("30 per minute")
 def add_to_watchlist(symbol):
+    if not symbol_service.is_valid_symbol(symbol):
+        abort(400, description="The stock symbol is invalid.")
     symbol = stock_service.normalize_symbol(symbol)
-    if not symbol:
-        flash("סימול המניה אינו תקין.", "error")
-        return redirect(url_for("views.stocks"))
 
     existing_item = Watchlist.query.filter_by(
         user_id=current_user.id,
@@ -176,7 +176,10 @@ def add_to_watchlist(symbol):
 
 @views.route("/watchlist/<symbol>/remove", methods=["POST"])
 @login_required
+@limiter.limit("30 per minute")
 def remove_from_watchlist(symbol):
+    if not symbol_service.is_valid_symbol(symbol):
+        abort(400, description="The stock symbol is invalid.")
     symbol = stock_service.normalize_symbol(symbol)
     item = Watchlist.query.filter_by(
         user_id=current_user.id,
@@ -187,32 +190,50 @@ def remove_from_watchlist(symbol):
         db.session.commit()
         flash("המניה הוסרה מהמועדפים.", "success")
     else:
-        flash("המניה לא נמצאה במועדפים שלך.", "error")
+        abort(404, description="The stock is not in this user's watchlist.")
 
     return redirect_after_watchlist_action(symbol)
 
 
 @views.route("/api/stocks/<symbol>/history")
+@limiter.limit("60 per minute")
 def stock_history_api(symbol):
     period = request.args.get("range", "1mo")
     interval = request.args.get("interval", "1d")
-    return jsonify(stock_service.history_payload(symbol, period, interval))
+    if not symbol_service.is_valid_symbol(symbol):
+        return jsonify({"error": "invalid_symbol"}), 400
+    symbol = stock_service.normalize_symbol(symbol)
+    if period not in stock_service.VALID_RANGES:
+        return jsonify({"error": "invalid_range"}), 400
+    if interval not in stock_service.VALID_INTERVALS:
+        return jsonify({"error": "invalid_interval"}), 400
+    try:
+        payload = stock_service.history_payload(symbol, period, interval)
+    except Exception:
+        current_app.logger.exception("Stock history lookup failed for %s", symbol)
+        return jsonify({"error": "history_unavailable", "symbol": symbol}), 503
+    return jsonify(payload)
 
 
 @views.route("/api/predictions")
+@limiter.limit("60 per minute")
 def live_predictions_api():
     service = live_prediction_service.get_live_prediction_service()
     return jsonify(service.all_predictions_snapshot())
 
 
 @views.route("/api/predictions/summary")
+@limiter.limit("60 per minute")
 def live_prediction_summary_api():
     service = live_prediction_service.get_live_prediction_service()
     return jsonify(service.prediction_summary_snapshot())
 
 
 @views.route("/api/predictions/<symbol>")
+@limiter.limit("60 per minute")
 def live_symbol_prediction_api(symbol):
+    if not symbol_service.is_valid_symbol(symbol):
+        return jsonify({"error": "invalid_symbol"}), 400
     symbol = stock_service.normalize_symbol(symbol)
     service = live_prediction_service.get_live_prediction_service()
     return jsonify(
@@ -226,36 +247,71 @@ def live_symbol_prediction_api(symbol):
 
 @views.route("/reports/bug", methods=["POST"])
 @login_required
+@limiter.limit("3 per 10 minutes")
 def report_bug():
     description = request.form.get("description", "").strip()
     page_url = request.form.get("page_url", "").strip()
+    idempotency_key = request.form.get("idempotency_key", "").strip().lower()
 
     if len(description) < 10:
-        flash("יש לתאר את הבאג בכמה מילים כדי שנוכל לטפל בו.", "error")
-        return redirect_after_report()
+        abort(400, description="The bug report must contain at least 10 characters.")
 
     if len(description) > 4000:
-        flash("הדיווח ארוך מדי. נסה לקצר אותו מעט.", "error")
+        abort(413, description="The bug report exceeds 4000 characters.")
+
+    if not IDEMPOTENCY_KEY_PATTERN.fullmatch(idempotency_key):
+        abort(400, description="A valid bug-report idempotency key is required.")
+
+    existing_report = BugReport.query.filter_by(
+        idempotency_key=idempotency_key,
+    ).first()
+    if existing_report is not None:
+        flash("This bug report was already submitted.", "success")
         return redirect_after_report()
+
+    bug_report = BugReport(
+        user_id=current_user.id,
+        idempotency_key=idempotency_key,
+        description=description,
+        page_url=page_url[:2048],
+        user_agent=request.headers.get("User-Agent", "")[:512],
+    )
+    db.session.add(bug_report)
+    try:
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        if BugReport.query.filter_by(idempotency_key=idempotency_key).first() is not None:
+            flash("This bug report was already submitted.", "success")
+            return redirect_after_report()
+        raise
 
     try:
         report_service.send_bug_report(
             current_user,
             description,
-            page_url,
-            request.headers.get("User-Agent", ""),
+            bug_report.page_url,
+            bug_report.user_agent,
         )
     except report_service.ReportConfigurationError:
-        flash("מערכת הדיווחים עדיין לא מוגדרת לשליחת אימייל.", "error")
+        bug_report.delivery_status = "configuration_failed"
+        db.session.commit()
+        abort(503, description="Bug-report email is not configured.")
     except report_service.ReportDeliveryError:
-        flash("לא הצלחנו לשלוח את הדיווח כרגע. נסה שוב מאוחר יותר.", "error")
+        bug_report.delivery_status = "delivery_failed"
+        db.session.commit()
+        abort(502, description="Bug-report email delivery failed.")
     else:
+        bug_report.delivery_status = "delivered"
+        bug_report.delivered_at = utc_now()
+        db.session.commit()
         flash("הדיווח נשלח. תודה שעזרת לשפר את StockVision.", "success")
 
     return redirect_after_report()
 
 
 @views.route("/status")
+@limiter.limit("120 per minute")
 def status():
     prediction_status = (
         live_prediction_service.get_live_prediction_service().status_snapshot()

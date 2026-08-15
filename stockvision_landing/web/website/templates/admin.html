@@ -53,6 +53,7 @@
           {% endfor %}
         </div>
         <form class="request-approve-form" action="{{ url_for('admin.add_symbol') }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="symbol" value="{{ group.symbol }}">
           <button class="cta-button cta-primary" type="submit">אשר והוסף את {{ group.symbol }}</button>
         </form>
@@ -75,6 +76,7 @@
         <p class="muted-copy">השינוי באתר מיידי; שירות התחזיות טוען את הרשימה החדשה בהפעלה הבאה.</p>
       </div>
       <form class="stock-search-form admin-inline-form" action="{{ url_for('admin.add_symbol') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label for="admin-symbol">הוסף סימול</label>
         <div class="search-row">
           <input id="admin-symbol" name="symbol" type="text" maxlength="16" placeholder="EXMPL" autocomplete="off" required>
@@ -88,6 +90,7 @@
       <div class="admin-symbol-row">
         <strong>{{ item.symbol }}</strong>
         <form action="{{ url_for('admin.remove_symbol', symbol=item.symbol) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="icon-text-button danger-button" type="submit" aria-label="הסר את {{ item.symbol }}">הסר</button>
         </form>
       </div>
@@ -103,6 +106,7 @@
         <p class="muted-copy">ההרשאה מזוהה לפי כתובת האימייל של משתמש רשום.</p>
       </div>
       <form class="admin-email-form" action="{{ url_for('admin.add_admin') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label for="admin-email">הוסף מנהל לפי אימייל</label>
         <div class="search-row">
           <input id="admin-email" name="email" type="email" placeholder="user@example.com" autocomplete="email" required>
@@ -125,6 +129,7 @@
           <span class="protected-admin-label">החשבון הנוכחי</span>
           {% else %}
           <form action="{{ url_for('admin.remove_admin', admin_id=item.record.id) }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="icon-text-button danger-button" type="submit">הסר הרשאת מנהל</button>
           </form>
           {% endif %}

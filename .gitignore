@@ -3,6 +3,8 @@ __pycache__/
 .venv/
 venv/
 .env
+.env.*
+!.env.example
 *.db
 web/instance/*.db
 stockvision_landing/web/instance/*.db
