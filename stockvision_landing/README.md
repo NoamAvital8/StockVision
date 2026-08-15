@@ -67,6 +67,13 @@ The full live prediction startup loads the model artifacts and downloads
 five-minute data for the configured stocks. Initial startup can therefore take
 about one minute or longer depending on the computer and network.
 
+Both calendar packages in `web/requirements.txt` are intentional.
+`exchange_calendars` schedules the website's five-minute prediction cycles,
+while `pandas-market-calendars` is used by the feature-engineering pipeline to
+calculate future NYSE trading days. Installing the complete requirements file
+is therefore necessary even when only one package appears in a particular
+service module.
+
 ## Environment Setup
 
 The committed `.env.example` documents every supported local setting. Create a

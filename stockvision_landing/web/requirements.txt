@@ -4,6 +4,7 @@ flask_login
 Flask-Limiter
 Flask-WTF
 exchange_calendars
+pandas-market-calendars
 pandas
 numpy
 yfinance

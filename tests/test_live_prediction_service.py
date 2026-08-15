@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-import sys
+import importlib
 import os
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -21,6 +22,22 @@ from website.services.live_prediction_service import next_scheduled_run
 
 
 NEW_YORK = ZoneInfo("America/New_York")
+
+
+def test_live_pipeline_imports_all_runtime_dependencies() -> None:
+    """Import the complete live pipeline without network or model execution.
+
+    Args:
+        None.
+
+    Returns:
+        None. The assertions verify that required runtime dependencies are
+        installed and the pipeline exposes its core inference objects.
+    """
+    pipeline = importlib.import_module("live_intraday_pipeline")
+
+    assert pipeline.PairDefinition is not None
+    assert pipeline.ModelBundle is not None
 
 
 def test_next_five_minute_run_uses_exact_boundary():
