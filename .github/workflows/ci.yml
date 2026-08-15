@@ -58,7 +58,43 @@ jobs:
         with:
           context: stockvision_landing/web
           file: stockvision_landing/web/Dockerfile
+          load: true
           push: false
           tags: stockvision-ci:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify Docker container startup
+        env:
+          CONTAINER_NAME: stockvision-ci-smoke
+          IMAGE_NAME: stockvision-ci:${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          cleanup() {
+            docker logs "$CONTAINER_NAME" || true
+            docker rm --force "$CONTAINER_NAME" || true
+          }
+          trap cleanup EXIT
+
+          docker run \
+            --detach \
+            --name "$CONTAINER_NAME" \
+            --publish 127.0.0.1:5000:5000 \
+            --env LIVE_PREDICTIONS_ENABLED=0 \
+            --env SECRET_KEY=ci-only-test-secret \
+            --env STOCKVISION_PROJECT_ROOT=/app \
+            "$IMAGE_NAME"
+
+          for attempt in {1..30}; do
+            if curl --fail --silent --show-error \
+              http://127.0.0.1:5000/status \
+              > /tmp/stockvision-status.json; then
+              cat /tmp/stockvision-status.json
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "The StockVision container did not become ready within 60 seconds."
+          exit 1

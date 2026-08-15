@@ -206,7 +206,7 @@ Yahoo data.
 At the time this README was updated, the local baseline was:
 
 ```text
-280 passed, 1 skipped
+307 passed, 1 skipped
 ```
 
 The skipped test is the opt-in real live-prediction cycle. It requires network
