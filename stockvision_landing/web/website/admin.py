@@ -1,6 +1,6 @@
 from functools import wraps
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from . import db, limiter
@@ -24,7 +24,15 @@ def admin_required(view):
 
 @admin.route("/")
 @admin_required
-def index():
+def index() -> str:
+    """Render active symbols, validated requests, and administrator records.
+
+    Args:
+        None.
+
+    Returns:
+        The rendered administrator page.
+    """
     active_symbols = (
         ManagedSymbol.query.filter_by(is_active=True)
         .order_by(ManagedSymbol.symbol.asc())
@@ -38,10 +46,15 @@ def index():
     )
     grouped_requests = []
     for row in request_rows:
-        if not grouped_requests or grouped_requests[-1]["symbol"] != row.symbol:
+        if (
+            not grouped_requests
+            or grouped_requests[-1]["symbol"] != row.symbol
+            or grouped_requests[-1]["company_name"] != row.company_name
+        ):
             grouped_requests.append(
                 {
                     "symbol": row.symbol,
+                    "company_name": row.company_name,
                     "requesters": [],
                 }
             )
@@ -77,18 +90,30 @@ def index():
 @admin.route("/symbols/add", methods=["POST"])
 @admin_required
 @limiter.limit("5 per minute")
-def add_symbol():
-    symbol = symbol_service.normalize_symbol(request.form.get("symbol", ""))
-    if not symbol_service.is_valid_symbol(symbol):
-        abort(400, description="A valid stock symbol is required.")
+def add_symbol() -> Response:
+    """Validate and activate one exact official symbol/company pair.
+
+    Args:
+        None. Symbol and company name are read from the submitted form.
+
+    Returns:
+        A redirect to the administrator page after successful activation.
+    """
+    try:
+        catalog_record = symbol_service.validate_symbol_company_pair(
+            request.form.get("symbol", ""),
+            request.form.get("company_name", ""),
+        )
+    except symbol_service.SymbolPairValidationError as exc:
+        status_code = 422 if exc.code in {"unknown_symbol", "symbol_name_mismatch"} else 400
+        abort(status_code, description=str(exc))
+
+    symbol = catalog_record.symbol
 
     existing = db.session.get(ManagedSymbol, symbol)
     if existing is not None and existing.is_active:
         abort(409, description=f"{symbol} is already active.")
 
-    catalog_record = symbol_service.get_eligible_catalog_symbol(symbol)
-    if catalog_record is None:
-        abort(422, description=f"{symbol} is not in the supported US symbol catalog.")
     try:
         has_history = symbol_service.verify_symbol_has_history(symbol)
     except symbol_service.SymbolVerificationUnavailable:
@@ -97,7 +122,11 @@ def add_symbol():
         abort(422, description=f"{symbol} has no recent Yahoo price history.")
 
     symbol_service.mark_catalog_symbol_verified(catalog_record)
-    symbol_service.activate_symbol(symbol, current_user.id)
+    symbol_service.activate_symbol(
+        symbol,
+        catalog_record.security_name,
+        current_user.id,
+    )
     flash(
         f"{symbol} נוסף בהצלחה. שירות התחזיות יכלול אותו בהפעלה הבאה של האתר.",
         "success",

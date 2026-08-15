@@ -243,6 +243,28 @@ def test_public_prediction_api_rate_limit_returns_too_many_requests(
     assert statuses[60] == 429
 
 
+def test_public_stock_search_rate_limit_returns_too_many_requests(
+    rate_limited_app: Flask,
+) -> None:
+    """The thirty-first stock-list search within a minute returns HTTP 429.
+
+    Args:
+        rate_limited_app: Isolated Flask app with rate limiting enabled.
+
+    Returns:
+        None. The assertions verify the configured public search allowance.
+    """
+    client = rate_limited_app.test_client()
+
+    statuses = [
+        client.get("/stocks?q=aapl").status_code
+        for _ in range(31)
+    ]
+
+    assert statuses[:30] == [200] * 30
+    assert statuses[30] == 429
+
+
 def test_responses_include_browser_security_headers(app: Flask) -> None:
     """Normal responses include clickjacking, MIME, CSP, and privacy headers."""
     response = app.test_client().get("/")

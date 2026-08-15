@@ -13,7 +13,7 @@ investment advice.
 - Registration, login, logout, and protected user pages.
 - Werkzeug password hashing and Flask-Login sessions.
 - Persistent personal watchlists and a watchlist dashboard.
-- Searchable stock list and detailed stock pages.
+- Case-insensitive stock search by company name or symbol, plus detailed stock pages.
 - Historical candlestick charts with selectable time ranges.
 - Technical indicators, including RSI, CCI, ATR, moving averages, volume
   indicators, Fibonacci signals, and chart-pattern features.
@@ -21,7 +21,7 @@ investment advice.
 - Live BUY/WAIT scores for two take-profit/stop-loss configurations.
 - Five-minute live prediction refreshes aligned with the NYSE calendar.
 - Persistent last-known prediction snapshot.
-- User requests for new symbols.
+- User requests that require a verified company-name/symbol pair.
 - Administrator approval/removal of US catalog symbols, including recent Yahoo
   history verification, and administrator promotion.
 - Authenticated bug reports delivered through SMTP when configured.
@@ -30,6 +30,7 @@ investment advice.
 - Per-IP and per-user rate limits for authentication, mutations, reports, and APIs.
 - Secure session-cookie settings and browser security headers.
 - JSON health, stock-history, and prediction endpoints.
+- A local official US symbol/name catalog refreshed from Nasdaq Trader.
 
 ## Current Architecture
 
@@ -160,6 +161,28 @@ python .\stockvision_landing\web\main.py
 
 Open `http://127.0.0.1:5000`.
 
+## Refresh the Symbol Catalog
+
+The application validates every new company-name/symbol pair against the local
+catalog. Refresh it from Nasdaq Trader before accepting new symbol requests:
+
+```powershell
+cd .\stockvision_landing\web
+$env:LIVE_PREDICTIONS_ENABLED="0"
+python -m flask --app main:app refresh-symbol-catalog
+```
+
+Nasdaq occasionally publishes the same security name for multiple share
+classes. The importer excludes every row in those ambiguous name groups so the
+database can enforce a unique symbol and a unique company name without choosing
+one share class arbitrarily.
+
+The repository's database snapshot contains the public catalog and managed
+symbols only. It intentionally contains no user accounts, password hashes,
+watchlists, symbol requests, or bug reports. Do not recommit a database after
+using it for local accounts; refresh and sanitize a distributable snapshot
+first.
+
 ## Run the Tests
 
 Install the Python requirements, then run this command from the repository
@@ -271,8 +294,8 @@ normally require an app password rather than the account's regular password.
 - Implement the required online forum, media posts/comments, reactions,
   direct messaging, persistent chat history, and live notifications.
 - Add email/web alerts for significant watchlist recommendations.
-- Add the scheduled Nasdaq symbol-directory importer and complete feature/model
-  onboarding for newly requested stocks.
+- Schedule the existing Nasdaq symbol-directory refresh and complete
+  feature/model onboarding for newly requested stocks.
 - Add large production stress and multi-service failure tests.
 - Add public Azure deployment and automatic deployment after successful CI.
 - Publish model/benchmark comparisons and complete the final risk assessment,

@@ -2,9 +2,12 @@ from __future__ import annotations
 
 import pandas as pd
 import pytest
+from flask import Flask
 from flask.testing import FlaskClient
 from pytest import MonkeyPatch
 
+from website import db
+from website.models import SymbolCatalog
 from website.services import stock_service
 
 
@@ -158,6 +161,36 @@ def test_stock_search_redirects_valid_symbol(client: FlaskClient) -> None:
 
     assert response.status_code == 302
     assert response.headers["Location"].endswith("/stocks/AAPL")
+
+
+def test_stock_search_supports_company_name_case_insensitively(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """A company-name search should resolve its active stock symbol.
+
+    Args:
+        app: Isolated Flask application that owns the test database.
+        client: Flask test client used to submit both search forms.
+
+    Returns:
+        None. The assertions verify POST resolution and GET filtering by name.
+    """
+    with app.app_context():
+        record = db.session.get(SymbolCatalog, "AAPL")
+        record.security_name = "Apple Example Incorporated"
+        db.session.commit()
+
+    post_response = client.post(
+        "/stocks/search",
+        data={"symbol": "APPLE EXAMPLE"},
+    )
+    get_response = client.get("/stocks?q=apple+example")
+
+    assert post_response.status_code == 302
+    assert post_response.headers["Location"].endswith("/stocks/AAPL")
+    assert get_response.status_code == 200
+    assert 'data-stock-symbol="AAPL"' in get_response.get_data(as_text=True)
 
 
 def test_stock_search_rejects_empty_symbol(client: FlaskClient) -> None:

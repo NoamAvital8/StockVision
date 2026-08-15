@@ -72,7 +72,7 @@ def test_symbol_catalog_rejects_duplicate_symbols(app):
         db.session.add_all(
             [
                 SymbolCatalog(symbol="ZZAA", security_name="Alpha Example Inc."),
-                SymbolCatalog(symbol="ZZAA", security_name="Beta Example Inc."),
+                SymbolCatalog(symbol="zzaa", security_name="Beta Example Inc."),
             ]
         )
 

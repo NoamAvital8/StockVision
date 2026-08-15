@@ -19,8 +19,16 @@ from website.services import symbol_service
 from .helpers import DEFAULT_PASSWORD, create_user, email_for, login_as
 
 
-# TODO: Implement a scheduled Nasdaq symbol-directory importer that refreshes
-# SymbolCatalog symbols and security names instead of relying on project seeds.
+def company_name_for(name: str) -> str:
+    """Return the deterministic catalog company name for a test symbol.
+
+    Args:
+        name: Test stock symbol.
+
+    Returns:
+        The company name stored by ``add_catalog_symbol``.
+    """
+    return f"{name.strip().upper()} Test Corporation"
 
 
 def add_catalog_symbol(app: Flask, name: str) -> SymbolCatalog:
@@ -29,10 +37,11 @@ def add_catalog_symbol(app: Flask, name: str) -> SymbolCatalog:
     with app.app_context():
         record = SymbolCatalog(
             symbol=symbol,
-            security_name=f"{symbol} Test Corporation",
+            security_name=company_name_for(symbol),
             exchange="NASDAQ",
             is_us_listed=True,
             is_test_issue=False,
+            verification_source="nasdaq_trader",
         )
         db.session.add(record)
         db.session.commit()
@@ -87,7 +96,13 @@ def test_primary_admin_can_manage_symbol_and_promote_user(
     )
     assert login_with_email(client, PRIMARY_ADMIN_EMAIL).status_code == 302
 
-    add_symbol = client.post("/admin/symbols/add", data={"symbol": "EXMPL"})
+    add_symbol = client.post(
+        "/admin/symbols/add",
+        data={
+            "symbol": "EXMPL",
+            "company_name": company_name_for("EXMPL"),
+        },
+    )
     assert add_symbol.status_code == 302
     with app.app_context():
         added_symbol = db.session.get(ManagedSymbol, "EXMPL")
@@ -169,7 +184,10 @@ def test_admin_rejects_invalid_symbol(
 
     # the admin tries to add and remove an invalid stock
     # so should return a HTTP status code 400 Bad Request
-    add_response = client.post("/admin/symbols/add", data={"symbol": "---"})
+    add_response = client.post(
+        "/admin/symbols/add",
+        data={"symbol": "---", "company_name": "Invalid Corporation"},
+    )
     remove_response = client.post("/admin/symbols/---/remove")
 
     assert add_response.status_code == 400
@@ -183,6 +201,7 @@ def test_admin_rejects_duplicate_active_symbol(
     """Adding an already active symbol returns HTTP 409."""
     # 409 - conflict error
     create_primary_admin_user(app)
+    add_catalog_symbol(app, "EXMPL")
     with app.app_context():
         existing = db.session.get(ManagedSymbol, "EXMPL")
         if existing is None:
@@ -192,7 +211,13 @@ def test_admin_rejects_duplicate_active_symbol(
         db.session.commit()
     login_with_email(client, PRIMARY_ADMIN_EMAIL)
 
-    response = client.post("/admin/symbols/add", data={"symbol": "EXMPL"})
+    response = client.post(
+        "/admin/symbols/add",
+        data={
+            "symbol": "EXMPL",
+            "company_name": company_name_for("EXMPL"),
+        },
+    )
 
     # we try to add the same stock twice
     assert response.status_code == 409
@@ -206,7 +231,10 @@ def test_admin_rejects_symbol_missing_from_catalog(
     create_primary_admin_user(app)
     login_with_email(client, PRIMARY_ADMIN_EMAIL)
 
-    response = client.post("/admin/symbols/add", data={"symbol": "EXMPL"})
+    response = client.post(
+        "/admin/symbols/add",
+        data={"symbol": "EXMPL", "company_name": "Unknown Corporation"},
+    )
 
     assert response.status_code == 422
     with app.app_context():
@@ -228,7 +256,13 @@ def test_admin_rejects_catalog_symbol_without_yahoo_history(
     )
     login_with_email(client, PRIMARY_ADMIN_EMAIL)
 
-    response = client.post("/admin/symbols/add", data={"symbol": "EXMPL"})
+    response = client.post(
+        "/admin/symbols/add",
+        data={
+            "symbol": "EXMPL",
+            "company_name": company_name_for("EXMPL"),
+        },
+    )
 
     assert response.status_code == 422
     with app.app_context():
@@ -252,7 +286,13 @@ def test_admin_reports_yahoo_verification_unavailable(
     monkeypatch.setattr(symbol_service, "verify_symbol_has_history", unavailable)
     login_with_email(client, PRIMARY_ADMIN_EMAIL)
 
-    response = client.post("/admin/symbols/add", data={"symbol": "EXMPL"})
+    response = client.post(
+        "/admin/symbols/add",
+        data={
+            "symbol": "EXMPL",
+            "company_name": company_name_for("EXMPL"),
+        },
+    )
 
     assert response.status_code == 503
     with app.app_context():

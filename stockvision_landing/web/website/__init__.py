@@ -2,6 +2,7 @@ import os
 import secrets
 from pathlib import Path
 
+import click
 from flask import Flask
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
@@ -39,7 +40,15 @@ def environment_flag(name: str, default: bool = False) -> bool:
     return os.environ.get(name, fallback).strip().lower() in {"1", "true", "yes", "on"}
 
 
-def create_app(test_config=None):
+def create_app(test_config: dict[str, object] | None = None) -> Flask:
+    """Create and configure one StockVision Flask application.
+
+    Args:
+        test_config: Optional configuration overrides for tests or local tools.
+
+    Returns:
+        The fully configured Flask application.
+    """
     app = Flask(__name__, instance_relative_config=True)
 
     instance_path = Path(app.instance_path)
@@ -108,6 +117,23 @@ def create_app(test_config=None):
     app.register_blueprint(auth)
     app.register_blueprint(admin)
 
+    @app.cli.command("refresh-symbol-catalog")
+    def refresh_symbol_catalog_command() -> None:
+        """Download the official US symbol/name catalog into the local database.
+
+        Args:
+            None.
+
+        Returns:
+            None. Import statistics are printed after the database is updated.
+        """
+        result = symbol_service.refresh_nasdaq_symbol_catalog()
+        click.echo(
+            "Stored {stored_records} official symbol/name pairs; excluded "
+            "{excluded_records} rows across {ambiguous_names} ambiguous "
+            "company names.".format(**result)
+        )
+
     @app.after_request
     def add_security_headers(response):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
@@ -150,6 +176,7 @@ def create_app(test_config=None):
     with app.app_context():
         db.create_all()
         symbol_service.ensure_symbol_catalog_indexes()
+        symbol_service.ensure_symbol_request_company_name_column()
         symbol_service.seed_admin_and_symbols()
         active_symbols = symbol_service.get_active_symbols()
 

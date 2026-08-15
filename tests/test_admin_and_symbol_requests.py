@@ -40,6 +40,16 @@ def app():
             user = User(username=username, email=email)
             user.set_password("secret123")
             db.session.add(user)
+        db.session.add(
+            SymbolCatalog(
+                symbol="EXMPL",
+                security_name="EXMPL Test Corporation",
+                exchange="NASDAQ",
+                is_us_listed=True,
+                is_test_issue=False,
+                verification_source="nasdaq_trader",
+            )
+        )
         db.session.commit()
     return application
 
@@ -75,18 +85,32 @@ def test_primary_admin_is_seeded_and_badged_in_the_top_navigation(app, client):
 
 
 def test_regular_requests_are_grouped_with_requester_names_and_emails(app, client):
+    request_data = {
+        "symbol": "EXMPL",
+        "company_name": "EXMPL Test Corporation",
+    }
     login(client, "dana@example.com")
     assert client.get("/admin/").status_code == 403
-    client.post("/symbols/request", data={"symbol": "EXMPL"})
-    client.post("/symbols/request", data={"symbol": "EXMPL"})
+    client.post("/symbols/request", data=request_data)
+    client.post("/symbols/request", data=request_data)
     client.post("/logout")
 
     login(client, "amit@example.com")
-    client.post("/symbols/request", data={"symbol": "exmpl"})
+    client.post(
+        "/symbols/request",
+        data={
+            "symbol": "exmpl",
+            "company_name": "exmpl test corporation",
+        },
+    )
     client.post("/logout")
 
     with app.app_context():
         assert SymbolRequest.query.filter_by(symbol="EXMPL").count() == 2
+        assert {
+            row.company_name
+            for row in SymbolRequest.query.filter_by(symbol="EXMPL").all()
+        } == {"EXMPL Test Corporation"}
 
     login(client, PRIMARY_ADMIN_EMAIL)
     response = client.get("/admin/")
@@ -94,11 +118,47 @@ def test_regular_requests_are_grouped_with_requester_names_and_emails(app, clien
 
     assert response.status_code == 200
     assert "EXMPL" in html
+    assert "EXMPL Test Corporation" in html
     assert "2 בקשות" in html
     assert "Dana" in html
     assert "dana@example.com" in html
     assert "Amit" in html
     assert "amit@example.com" in html
+
+
+@pytest.mark.parametrize(
+    ("data", "expected_status"),
+    [
+        ({"symbol": "", "company_name": ""}, 400),
+        ({"symbol": "", "company_name": "EXMPL Test Corporation"}, 400),
+        ({"symbol": "EXMPL", "company_name": ""}, 400),
+        ({"symbol": "EXMPL", "company_name": "Wrong Corporation"}, 422),
+    ],
+)
+def test_symbol_request_rejects_empty_partial_and_mismatched_pairs(
+    app,
+    client,
+    data,
+    expected_status,
+):
+    """A request must contain the exact official company-name/symbol pair.
+
+    Args:
+        app: Isolated Flask application that owns the test database.
+        client: Flask test client used to submit the request.
+        data: Incomplete or mismatched request form.
+        expected_status: HTTP error status expected from validation.
+
+    Returns:
+        None. The assertions verify rejection without a database write.
+    """
+    login(client, "dana@example.com")
+
+    response = client.post("/symbols/request", data=data)
+
+    assert response.status_code == expected_status
+    with app.app_context():
+        assert SymbolRequest.query.count() == 0
 
 
 def test_admin_can_approve_remove_symbols_and_promote_another_user(
@@ -107,20 +167,14 @@ def test_admin_can_approve_remove_symbols_and_promote_another_user(
     monkeypatch,
 ):
     login(client, "dana@example.com")
-    client.post("/symbols/request", data={"symbol": "EXMPL"})
+    client.post(
+        "/symbols/request",
+        data={
+            "symbol": "EXMPL",
+            "company_name": "EXMPL Test Corporation",
+        },
+    )
     client.post("/logout")
-
-    with app.app_context():
-        db.session.add(
-            SymbolCatalog(
-                symbol="EXMPL",
-                security_name="EXMPL Test Corporation",
-                exchange="NASDAQ",
-                is_us_listed=True,
-                is_test_issue=False,
-            )
-        )
-        db.session.commit()
     monkeypatch.setattr(
         symbol_service,
         "verify_symbol_has_history",
@@ -128,7 +182,13 @@ def test_admin_can_approve_remove_symbols_and_promote_another_user(
     )
 
     login(client, PRIMARY_ADMIN_EMAIL)
-    client.post("/admin/symbols/add", data={"symbol": "EXMPL"})
+    client.post(
+        "/admin/symbols/add",
+        data={
+            "symbol": "EXMPL",
+            "company_name": "EXMPL Test Corporation",
+        },
+    )
 
     with app.app_context():
         managed = db.session.get(ManagedSymbol, "EXMPL")

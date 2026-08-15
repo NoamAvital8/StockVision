@@ -25,9 +25,9 @@
       <h1>מניות זמינות</h1>
     </div>
     <form class="stock-search-form" action="{{ url_for('views.stocks') }}" method="get">
-      <label for="stock-query">חיפוש לפי סימול</label>
+      <label for="stock-query">חיפוש לפי שם חברה או סימול</label>
       <div class="search-row">
-        <input id="stock-query" name="q" type="text" value="{{ query }}" placeholder="AAPL" autocomplete="off">
+        <input id="stock-query" name="q" type="text" value="{{ query }}" placeholder="Apple או AAPL" autocomplete="off">
         <button class="cta-button cta-primary" type="submit">חפש</button>
       </div>
     </form>
@@ -54,8 +54,9 @@
     {% if current_user.is_authenticated and not current_user.is_admin %}
     <form class="stock-search-form symbol-request-form" action="{{ url_for('views.request_symbol') }}" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label for="requested-symbol">סימול מבוקש</label>
+      <label for="requested-symbol">שם חברה וסימול מבוקש</label>
       <div class="search-row">
+        <input id="requested-company-name" name="company_name" type="text" maxlength="255" placeholder="Apple Inc. - Common Stock" autocomplete="organization" required>
         <input id="requested-symbol" name="symbol" type="text" maxlength="16" placeholder="EXMPL" autocomplete="off" required>
         <button class="cta-button cta-primary" type="submit">שלח בקשה</button>
       </div>
@@ -93,6 +94,7 @@
       >
         <span>{{ symbol[0] }}</span>
         <strong>{{ symbol }}</strong>
+        <small>{{ company_names.get(symbol, symbol) }}</small>
         <small class="symbol-meta-score" data-stock-meta-score>
           score:
           {% if symbol in display_scores %}

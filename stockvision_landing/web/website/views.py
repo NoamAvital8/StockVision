@@ -42,9 +42,19 @@ def dashboard():
 
 
 @views.route("/stocks")
-def stocks():
-    query = stock_service.normalize_symbol(request.args.get("q", ""))
+@limiter.limit("30 per minute")
+def stocks() -> str:
+    """Render active stocks filtered by a case-insensitive name or symbol query.
+
+    Args:
+        None. Search text is read from the optional ``q`` query parameter.
+
+    Returns:
+        The rendered stock-list page.
+    """
+    query = request.args.get("q", "").strip()
     available_symbols = stock_service.get_available_symbols()
+    company_names = symbol_service.company_names_for_symbols(available_symbols)
     prediction_service = live_prediction_service.get_live_prediction_service()
     prediction_summary = prediction_service.prediction_summary_snapshot()
     buy_symbols = set(prediction_summary["buy_symbols"])
@@ -55,8 +65,17 @@ def stocks():
             row.symbol
             for row in SymbolRequest.query.filter_by(user_id=current_user.id).all()
         }
+    matching_symbols = {
+        record.symbol
+        for record in symbol_service.search_symbol_catalog(query)
+    }
+    normalized_query_symbol = symbol_service.normalize_symbol(query)
+    if normalized_query_symbol in available_symbols:
+        matching_symbols.add(normalized_query_symbol)
     filtered_symbols = [
-        symbol for symbol in available_symbols if not query or query in symbol
+        symbol
+        for symbol in available_symbols
+        if not query or symbol in matching_symbols
     ]
     filtered_symbols.sort(
         key=lambda symbol: (
@@ -73,6 +92,7 @@ def stocks():
         all_symbols=available_symbols,
         buy_symbols=buy_symbols,
         display_scores=display_scores,
+        company_names=company_names,
         prediction_summary=prediction_summary,
         requested_symbols=requested_symbols,
         query=query,
@@ -81,22 +101,64 @@ def stocks():
 
 @views.route("/stocks/search", methods=["POST"])
 @limiter.limit("30 per minute")
-def stock_search():
-    raw_symbol = request.form.get("symbol", "")
-    if not symbol_service.is_valid_symbol(raw_symbol):
-        abort(400, description="A valid stock symbol is required.")
-    symbol = stock_service.normalize_symbol(raw_symbol)
+def stock_search() -> Response:
+    """Resolve a case-insensitive company-name or symbol search submission.
 
-    return redirect(url_for("views.stock_detail", symbol=symbol))
+    Args:
+        None. Search text is read from the submitted ``symbol`` field.
+
+    Returns:
+        A redirect to one exact stock or to the filtered stock-list page.
+    """
+    raw_query = request.form.get("symbol", "").strip()
+    if not raw_query:
+        abort(400, description="Stock search text is required.")
+
+    available_symbols = set(stock_service.get_available_symbols())
+    normalized_symbol = symbol_service.normalize_symbol(raw_query)
+    if (
+        symbol_service.is_valid_symbol(normalized_symbol)
+        and normalized_symbol in available_symbols
+    ):
+        return redirect(
+            url_for("views.stock_detail", symbol=normalized_symbol)
+        )
+
+    matching_symbols = [
+        record.symbol
+        for record in symbol_service.search_symbol_catalog(raw_query)
+        if record.symbol in available_symbols
+    ]
+    if len(matching_symbols) == 1:
+        return redirect(
+            url_for("views.stock_detail", symbol=matching_symbols[0])
+        )
+
+    return redirect(url_for("views.stocks", q=raw_query))
 
 
 @views.route("/symbols/request", methods=["POST"])
 @login_required
 @limiter.limit("10 per hour")
-def request_symbol():
-    symbol = symbol_service.normalize_symbol(request.form.get("symbol", ""))
-    if not symbol_service.is_valid_symbol(symbol):
-        abort(400, description="A valid stock symbol is required.")
+def request_symbol() -> Response:
+    """Store a validated request containing both symbol and company name.
+
+    Args:
+        None. Symbol and company name are read from the submitted form.
+
+    Returns:
+        A redirect to the stock-list page after the request is persisted.
+    """
+    try:
+        catalog_record = symbol_service.validate_symbol_company_pair(
+            request.form.get("symbol", ""),
+            request.form.get("company_name", ""),
+        )
+    except symbol_service.SymbolPairValidationError as exc:
+        status_code = 422 if exc.code in {"unknown_symbol", "symbol_name_mismatch"} else 400
+        abort(status_code, description=str(exc))
+
+    symbol = catalog_record.symbol
 
     managed = db.session.get(ManagedSymbol, symbol)
     if managed is not None and managed.is_active:
@@ -109,7 +171,13 @@ def request_symbol():
     if existing is not None:
         abort(409, description=f"A request for {symbol} already exists.")
 
-    db.session.add(SymbolRequest(user_id=current_user.id, symbol=symbol))
+    db.session.add(
+        SymbolRequest(
+            user_id=current_user.id,
+            symbol=symbol,
+            company_name=catalog_record.security_name,
+        )
+    )
     try:
         db.session.commit()
     except IntegrityError:

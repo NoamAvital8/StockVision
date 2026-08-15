@@ -119,6 +119,11 @@ class SymbolCatalog(db.Model):
 
     __table_args__ = (
         db.Index(
+            "uq_symbol_catalog_symbol_lower",
+            db.func.lower(symbol),
+            unique=True,
+        ),
+        db.Index(
             "uq_symbol_catalog_security_name_lower",
             db.func.lower(security_name),
             unique=True,
@@ -138,6 +143,7 @@ class SymbolRequest(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     symbol = db.Column(db.String(16), nullable=False, index=True)
+    company_name = db.Column(db.String(255), nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
     user = db.relationship("User", back_populates="symbol_requests")

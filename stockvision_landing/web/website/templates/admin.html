@@ -41,6 +41,7 @@
       <details class="request-group-card">
         <summary>
           <span class="request-symbol">{{ group.symbol }}</span>
+          <span>{{ group.company_name }}</span>
           <span>{{ group.requesters|length }} בקשות</span>
           <span class="request-expand-label">הצג משתמשים</span>
         </summary>
@@ -55,6 +56,7 @@
         <form class="request-approve-form" action="{{ url_for('admin.add_symbol') }}" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="symbol" value="{{ group.symbol }}">
+          <input type="hidden" name="company_name" value="{{ group.company_name }}">
           <button class="cta-button cta-primary" type="submit">אשר והוסף את {{ group.symbol }}</button>
         </form>
       </details>
@@ -77,8 +79,9 @@
       </div>
       <form class="stock-search-form admin-inline-form" action="{{ url_for('admin.add_symbol') }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <label for="admin-symbol">הוסף סימול</label>
+        <label for="admin-symbol">הוסף שם חברה וסימול</label>
         <div class="search-row">
+          <input id="admin-company-name" name="company_name" type="text" maxlength="255" placeholder="Apple Inc. - Common Stock" autocomplete="organization" required>
           <input id="admin-symbol" name="symbol" type="text" maxlength="16" placeholder="EXMPL" autocomplete="off" required>
           <button class="cta-button cta-primary" type="submit">הוסף</button>
         </div>

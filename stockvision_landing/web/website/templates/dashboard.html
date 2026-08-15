@@ -12,9 +12,9 @@
     </div>
     <form class="stock-search-form" action="{{ url_for('views.stock_search') }}" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label for="dashboard-symbol">חיפוש מניה</label>
+      <label for="dashboard-symbol">חיפוש לפי שם חברה או סימול</label>
       <div class="search-row">
-        <input id="dashboard-symbol" name="symbol" type="text" placeholder="AAPL" autocomplete="off">
+        <input id="dashboard-symbol" name="symbol" type="text" placeholder="Apple או AAPL" autocomplete="off">
         <button class="cta-button cta-primary" type="submit">פתח מניה</button>
       </div>
     </form>
