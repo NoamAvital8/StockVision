@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import pytest
+from flask import Flask
 
+from website import db
+from website.models import SymbolCatalog
 from website.services import symbol_service as svc
 
 
@@ -11,6 +14,73 @@ def test_normalize_symbol_strips_and_uppercases():
 
 def test_normalize_symbol_handles_none():
     assert svc.normalize_symbol(None) == ""
+
+
+def test_normalize_search_text_strips_and_lowercases() -> None:
+    """Search text should be normalized for case-insensitive comparison.
+
+    Returns:
+        None. The assertion verifies stripping and lowercase normalization.
+    """
+    assert svc.normalize_search_text("  Apple INC.  ") == "apple inc."
+
+
+@pytest.mark.parametrize(
+    ("query", "expected_symbols"),
+    [
+        ("zzaa", ["ZZAA"]),
+        ("ALPHA", ["ZZAA"]),
+        ("mixed CASE", ["ZZBB"]),
+    ],
+)
+def test_search_symbol_catalog_is_case_insensitive(
+    app: Flask,
+    query: str,
+    expected_symbols: list[str],
+) -> None:
+    """Symbols and company names should match regardless of input casing.
+
+    Args:
+        app: Isolated Flask application that owns the test database.
+        query: Mixed-case symbol or company-name text to search for.
+        expected_symbols: Canonical symbols expected in the search result.
+
+    Returns:
+        None. The assertion verifies case-insensitive catalog matching.
+    """
+    with app.app_context():
+        db.session.add_all(
+            [
+                SymbolCatalog(
+                    symbol="ZZAA",
+                    security_name="Example Alpha Holdings",
+                    exchange="TEST",
+                ),
+                SymbolCatalog(
+                    symbol="ZZBB",
+                    security_name="Mixed Case Industries",
+                    exchange="TEST",
+                ),
+            ]
+        )
+        db.session.commit()
+
+        matches = svc.search_symbol_catalog(query)
+
+        assert [record.symbol for record in matches] == expected_symbols
+
+
+def test_search_symbol_catalog_returns_empty_for_blank_input(app: Flask) -> None:
+    """Blank search input should not return the entire catalog.
+
+    Args:
+        app: Isolated Flask application that owns the test database.
+
+    Returns:
+        None. The assertion verifies safe behavior for blank search text.
+    """
+    with app.app_context():
+        assert svc.search_symbol_catalog("   ") == []
 
 
 @pytest.mark.parametrize("value", ["AAPL", "A", "BRK.B", "BRK-B", "aapl", "A" * 16])

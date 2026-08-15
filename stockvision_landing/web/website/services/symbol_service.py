@@ -1,7 +1,7 @@
 import re
 from pathlib import Path
 
-from sqlalchemy import text
+from sqlalchemy import func, or_, text
 
 from . import live_prediction_service
 from .. import db
@@ -43,8 +43,63 @@ def ensure_symbol_catalog_indexes() -> None:
     db.session.commit()
 
 
-def normalize_symbol(value):
+def normalize_symbol(value: object | None) -> str:
+    """Return a stripped canonical uppercase stock symbol.
+
+    Args:
+        value: Raw symbol value supplied by a user, file, or database record.
+
+    Returns:
+        The normalized uppercase symbol, or an empty string for no value.
+    """
     return str(value or "").strip().upper()
+
+
+def normalize_search_text(value: object | None) -> str:
+    """Return lowercase text for case-insensitive catalog searching.
+
+    Args:
+        value: Raw symbol or company-name search text supplied by a user.
+
+    Returns:
+        Stripped lowercase search text, or an empty string for no value.
+    """
+    return str(value or "").strip().lower()
+
+
+def search_symbol_catalog(value: object | None) -> list[SymbolCatalog]:
+    """Search symbols and company names using case-insensitive comparison.
+
+    Symbols remain stored and returned in canonical uppercase form. Company
+    names retain their display formatting; only comparisons use lowercase text.
+
+    Args:
+        value: Complete or partial symbol or company name to search for.
+
+    Returns:
+        Catalog records ordered by canonical symbol, or an empty list when the
+        normalized search text is empty.
+    """
+    search_text = normalize_search_text(value)
+    if not search_text:
+        return []
+
+    return (
+        SymbolCatalog.query.filter(
+            or_(
+                func.lower(SymbolCatalog.symbol).contains(
+                    search_text,
+                    autoescape=True,
+                ),
+                func.lower(SymbolCatalog.security_name).contains(
+                    search_text,
+                    autoescape=True,
+                ),
+            )
+        )
+        .order_by(SymbolCatalog.symbol.asc())
+        .all()
+    )
 
 
 def is_valid_symbol(value):
