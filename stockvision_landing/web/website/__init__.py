@@ -149,6 +149,7 @@ def create_app(test_config=None):
 
     with app.app_context():
         db.create_all()
+        symbol_service.ensure_symbol_catalog_indexes()
         symbol_service.seed_admin_and_symbols()
         active_symbols = symbol_service.get_active_symbols()
 

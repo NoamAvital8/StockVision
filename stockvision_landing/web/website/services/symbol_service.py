@@ -1,6 +1,8 @@
 import re
 from pathlib import Path
 
+from sqlalchemy import text
+
 from . import live_prediction_service
 from .. import db
 from ..models import (
@@ -23,6 +25,22 @@ SYMBOL_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9.-]{0,15}$")
 
 class SymbolVerificationUnavailable(RuntimeError):
     """Raised when the external market-data provider cannot verify a symbol."""
+
+
+def ensure_symbol_catalog_indexes() -> None:
+    """Create missing symbol-catalog indexes for new and existing databases.
+
+    Returns:
+        None. The configured database schema is updated in place when needed.
+    """
+    db.session.execute(
+        text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS "
+            "uq_symbol_catalog_security_name_lower "
+            "ON symbol_catalog (lower(security_name))"
+        )
+    )
+    db.session.commit()
 
 
 def normalize_symbol(value):

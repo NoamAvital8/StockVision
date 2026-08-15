@@ -117,6 +117,14 @@ class SymbolCatalog(db.Model):
         nullable=False,
     )
 
+    __table_args__ = (
+        db.Index(
+            "uq_symbol_catalog_security_name_lower",
+            db.func.lower(security_name),
+            unique=True,
+        ),
+    )
+
 
 class SymbolRequest(db.Model):
     __table_args__ = (
