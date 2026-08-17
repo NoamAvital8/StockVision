@@ -126,9 +126,7 @@
           <span class="ltr-value">{{ item.record.email }}</span>
         </div>
         <div class="admin-user-actions">
-          {% if item.is_primary %}
-          <span class="protected-admin-label">מנהל ראשי</span>
-          {% elif item.is_current %}
+          {% if item.is_current %}
           <span class="protected-admin-label">החשבון הנוכחי</span>
           {% else %}
           <form action="{{ url_for('admin.remove_admin', admin_id=item.record.id) }}" method="post">

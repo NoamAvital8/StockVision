@@ -24,12 +24,33 @@ BUG_REPORT_ENVIRONMENT_VARIABLES = (
     "BUG_REPORT_SMTP_HOST",
     "BUG_REPORT_SMTP_PORT",
 )
+ACCOUNT_EMAIL_ENVIRONMENT_VARIABLES = (
+    "APP_BASE_URL",
+    "EMAIL_VERIFICATION_REQUIRED",
+    "SMTP_HOST",
+    "SMTP_PORT",
+    "SMTP_USERNAME",
+    "SMTP_PASSWORD",
+    "SMTP_FROM_EMAIL",
+    "SMTP_STARTTLS",
+    "SMTP_TIMEOUT_SECONDS",
+)
 
 
 @pytest.fixture(autouse=True)
-def isolate_bug_report_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Prevent tests from inheriting private SMTP values from the local .env."""
-    for variable_name in BUG_REPORT_ENVIRONMENT_VARIABLES:
+def isolate_email_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Prevent tests from inheriting private email values from local settings.
+
+    Args:
+        monkeypatch: Pytest helper used to remove inherited environment values.
+
+    Returns:
+        None. Email-related environment variables are absent for each test.
+    """
+    for variable_name in (
+        *BUG_REPORT_ENVIRONMENT_VARIABLES,
+        *ACCOUNT_EMAIL_ENVIRONMENT_VARIABLES,
+    ):
         monkeypatch.delenv(variable_name, raising=False)
 
 

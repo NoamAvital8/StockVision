@@ -1,20 +1,30 @@
+from collections.abc import Callable
 from functools import wraps
 
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from . import db, limiter
-from .models import AdminUser, ManagedSymbol, PRIMARY_ADMIN_EMAIL, SymbolRequest, User
+from .models import AdminUser, ManagedSymbol, SymbolRequest, User
 from .services import symbol_service
 
 
 admin = Blueprint("admin", __name__, url_prefix="/admin")
 
 
-def admin_required(view):
+def admin_required(view: Callable[..., object]) -> Callable[..., object]:
+    """Require a verified user-ID administrator grant for one view.
+
+    Args:
+        view: Flask view function protected by administrator authorization.
+
+    Returns:
+        Wrapped view that redirects anonymous users and rejects non-admins.
+    """
     @login_required
     @wraps(view)
-    def wrapped(*args, **kwargs):
+    def wrapped(*args: object, **kwargs: object) -> object:
+        """Reject non-administrators before invoking the protected view."""
         if not current_user.is_admin:
             abort(403)
         return view(*args, **kwargs)
@@ -61,18 +71,11 @@ def index() -> str:
         grouped_requests[-1]["requesters"].append(row.user)
 
     admin_records = AdminUser.query.order_by(AdminUser.created_at.asc()).all()
-    registered_users = {
-        user.email: user
-        for user in User.query.filter(
-            User.email.in_([record.email for record in admin_records])
-        ).all()
-    }
     admin_rows = [
         {
             "record": record,
-            "user": registered_users.get(record.email),
-            "is_primary": record.email == PRIMARY_ADMIN_EMAIL,
-            "is_current": record.email == current_user.email.lower(),
+            "user": record.user,
+            "is_current": record.user_id == current_user.id,
         }
         for record in admin_records
     ]
@@ -137,7 +140,15 @@ def add_symbol() -> Response:
 @admin.route("/symbols/<symbol>/remove", methods=["POST"])
 @admin_required
 @limiter.limit("20 per minute")
-def remove_symbol(symbol):
+def remove_symbol(symbol: str) -> Response:
+    """Deactivate one currently supported stock symbol.
+
+    Args:
+        symbol: Stock ticker supplied by the administrator route.
+
+    Returns:
+        Redirect to the administrator page after successful deactivation.
+    """
     symbol = symbol_service.normalize_symbol(symbol)
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")
@@ -155,19 +166,30 @@ def remove_symbol(symbol):
 @admin.route("/users/add", methods=["POST"])
 @admin_required
 @limiter.limit("10 per minute")
-def add_admin():
+def add_admin() -> Response:
+    """Grant administrator access to one existing verified user.
+
+    Args:
+        None. The normalized account email is read from the submitted form.
+
+    Returns:
+        Redirect to the administrator page after the grant is persisted.
+    """
     email = request.form.get("email", "").strip().lower()
     if not email or "@" not in email:
         abort(400, description="A valid email address is required.")
     user = User.query.filter_by(email=email).first()
     if user is None:
         abort(404, description="No registered user has this email address.")
+    if user.email_verified_at is None:
+        abort(409, description="The user's email address is not verified.")
 
-    if AdminUser.query.filter_by(email=email).first() is not None:
+    if AdminUser.query.filter_by(user_id=user.id).first() is not None:
         abort(409, description=f"{email} is already an administrator.")
 
     db.session.add(
         AdminUser(
+            user_id=user.id,
             email=email,
             added_by_user_id=current_user.id,
         )
@@ -180,13 +202,19 @@ def add_admin():
 @admin.route("/users/<int:admin_id>/remove", methods=["POST"])
 @admin_required
 @limiter.limit("10 per minute")
-def remove_admin(admin_id):
+def remove_admin(admin_id: int) -> Response:
+    """Remove one administrator grant without permitting self-removal.
+
+    Args:
+        admin_id: Database identifier of the administrator grant.
+
+    Returns:
+        Redirect to the administrator page after successful removal.
+    """
     admin_record = db.session.get(AdminUser, admin_id)
     if admin_record is None:
         abort(404, description="The administrator was not found.")
-    if admin_record.email == PRIMARY_ADMIN_EMAIL:
-        abort(403, description="The primary administrator cannot be removed.")
-    if admin_record.email == current_user.email.lower():
+    if admin_record.user_id == current_user.id:
         abort(403, description="An administrator cannot remove their own access.")
 
     email = admin_record.email

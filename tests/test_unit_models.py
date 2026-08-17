@@ -47,10 +47,15 @@ def test_is_admin_true_when_matching_admin_row_exists(app):
     with app.app_context():
         from website import db
 
-        user = User(username="Dana", email="DANA@example.com")
+        user = User(
+            username="Dana",
+            email="DANA@example.com",
+            email_verified_at=utc_now(),
+        )
         user.set_password("secret123")
         db.session.add(user)
-        db.session.add(AdminUser(email="dana@example.com"))
+        db.session.flush()
+        db.session.add(AdminUser(user_id=user.id, email="dana@example.com"))
         db.session.commit()
 
         assert user.is_admin is True

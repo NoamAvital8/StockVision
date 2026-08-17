@@ -7,7 +7,7 @@
   <section class="placeholder-card">
     <p class="section-kicker">StockVision</p>
     <h1>הרשמה</h1>
-    <p>צרו חשבון מקומי כדי לשמור הגדרות ולהתחיל להשתמש באתר.</p>
+    <p>צרו חשבון ואמתו את כתובת האימייל כדי להתחיל להשתמש באתר.</p>
 
     <form class="auth-form" method="POST" action="{{ url_for('auth.register') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -37,9 +37,11 @@
         name="password"
         type="password"
         autocomplete="new-password"
-        minlength="6"
+        minlength="8"
+        maxlength="128"
         required
       >
+      <small>8-128 תווים, כולל אות גדולה, אות קטנה, מספר ותו מיוחד, ללא רווחים.</small>
 
       <label for="confirm_password">אישור סיסמה</label>
       <input
@@ -47,7 +49,8 @@
         name="confirm_password"
         type="password"
         autocomplete="new-password"
-        minlength="6"
+        minlength="8"
+        maxlength="128"
         required
       >
 

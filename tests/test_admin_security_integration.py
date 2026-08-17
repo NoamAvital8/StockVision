@@ -10,13 +10,16 @@ from website import db
 from website.models import (
     AdminUser,
     ManagedSymbol,
-    PRIMARY_ADMIN_EMAIL,
     SymbolCatalog,
     User,
+    utc_now,
 )
 from website.services import symbol_service
 
 from .helpers import DEFAULT_PASSWORD, create_user, email_for, login_as
+
+
+PRIMARY_ADMIN_EMAIL = "primary-admin@example.com"
 
 
 def company_name_for(name: str) -> str:
@@ -63,9 +66,15 @@ def yahoo_history_missing(name: str) -> bool:
 def create_primary_admin_user(app: Flask) -> User:
     """Create the registered account matching the configured primary admin."""
     with app.app_context():
-        user = User(username="Primary Admin", email=PRIMARY_ADMIN_EMAIL)
+        user = User(
+            username="PrimaryAdmin",
+            email=PRIMARY_ADMIN_EMAIL,
+            email_verified_at=utc_now(),
+        )
         user.set_password(DEFAULT_PASSWORD)
         db.session.add(user)
+        db.session.flush()
+        db.session.add(AdminUser(user_id=user.id, email=user.email))
         db.session.commit()
         db.session.refresh(user)
         db.session.expunge(user)
@@ -409,7 +418,7 @@ def test_admin_cannot_remove_own_access(
     """A non-primary administrator receives HTTP 403 when removing itself."""
     alice = create_user(app, "Alice")
     with app.app_context():
-        record = AdminUser(email=alice.email)
+        record = AdminUser(user_id=alice.id, email=alice.email)
         db.session.add(record)
         db.session.commit()
         record_id = record.id

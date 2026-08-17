@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | בדיקת אימייל{% endblock %}
+
+{% block content %}
+<main class="placeholder-main">
+  <section class="placeholder-card">
+    <p class="section-kicker">StockVision Account</p>
+    <h1>בדוק את תיבת האימייל</h1>
+    {% if mode == "verification" %}
+    <p>אם קיים חשבון שעדיין לא אומת עבור הכתובת שהוזנה, נשלח אליו קישור אימות.</p>
+    {% else %}
+    <p>אם קיים חשבון עבור הכתובת שהוזנה, נשלח אליו קישור חד-פעמי לשחזור הסיסמה.</p>
+    {% endif %}
+    <p class="auth-switch"><a href="{{ url_for('auth.login') }}">חזרה להתחברות</a></p>
+  </section>
+</main>
+{% endblock %}

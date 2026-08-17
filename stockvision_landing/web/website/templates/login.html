@@ -33,6 +33,8 @@
       <button class="cta-button cta-primary auth-submit" type="submit">התחבר</button>
     </form>
 
+    <p class="auth-switch"><a href="{{ url_for('auth.forgot_password') }}">שכחת את הסיסמה?</a></p>
+    <p class="auth-switch"><a href="{{ url_for('auth.resend_verification') }}">שליחה מחדש של אימות האימייל</a></p>
     <p class="auth-switch">אין לך חשבון? <a href="{{ url_for('auth.register') }}">להרשמה</a></p>
   </section>
 </main>

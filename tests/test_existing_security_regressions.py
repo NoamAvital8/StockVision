@@ -155,7 +155,7 @@ def test_sql_injection_style_admin_email_remains_an_exact_lookup(
     root = create_user(app, "Root")
     alice = create_user(app, "Alice")
     with app.app_context():
-        db.session.add(AdminUser(email=root.email))
+        db.session.add(AdminUser(user_id=root.id, email=root.email))
         db.session.commit()
         admin_count_before = AdminUser.query.count()
     login_as(client, "Root")

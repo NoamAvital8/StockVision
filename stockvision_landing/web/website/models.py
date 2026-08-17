@@ -1,16 +1,9 @@
-import os
 from datetime import datetime, timezone
 
 from flask_login import UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db
-
-
-PRIMARY_ADMIN_EMAIL = os.environ.get(
-    "PRIMARY_ADMIN_EMAIL",
-    "admin@example.com",
-).strip().lower()
 
 
 def utc_now() -> datetime:
@@ -35,6 +28,8 @@ class User(UserMixin, db.Model):
     )
     email = db.Column(db.String(255), unique=True, nullable=False, index=True)
     password_hash = db.Column(db.String(255), nullable=False)
+    email_verified_at = db.Column(db.DateTime, nullable=True)
+    session_version = db.Column(db.Integer, default=0, nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
     watchlist_items = db.relationship(
@@ -61,16 +56,109 @@ class User(UserMixin, db.Model):
         cascade="all, delete-orphan",
         lazy=True,
     )
+    account_tokens = db.relationship(
+        "AccountToken",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        lazy=True,
+    )
+    account_email_throttles = db.relationship(
+        "AccountEmailThrottle",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        lazy=True,
+    )
 
-    def set_password(self, password):
+    def set_password(self, password: str) -> None:
+        """Hash and store a password that was validated by the service layer.
+
+        Args:
+            password: Plain-text password accepted by account validation.
+
+        Returns:
+            None. The generated password hash is stored on this user.
+        """
         self.password_hash = generate_password_hash(password)
 
-    def check_password(self, password):
+    def check_password(self, password: str) -> bool:
+        """Return whether a candidate password matches the stored hash.
+
+        Args:
+            password: Plain-text password supplied during authentication.
+
+        Returns:
+            True when the candidate matches the stored password hash.
+        """
         return check_password_hash(self.password_hash, password)
 
     @property
-    def is_admin(self):
-        return AdminUser.query.filter_by(email=self.email.lower()).first() is not None
+    def is_admin(self) -> bool:
+        """Return whether this verified user has administrator access.
+
+        Args:
+            None.
+
+        Returns:
+            True when an administrator record is bound to this verified user.
+        """
+        return bool(
+            self.email_verified_at is not None
+            and AdminUser.query.filter_by(user_id=self.id).first() is not None
+        )
+
+
+class AccountToken(db.Model):
+    """Store a hashed, expiring, one-use account action token."""
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "purpose IN ('verify_email', 'reset_password')",
+            name="ck_account_token_purpose",
+        ),
+        db.Index(
+            "ix_account_token_user_purpose_used",
+            "user_id",
+            "purpose",
+            "used_at",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    purpose = db.Column(db.String(32), nullable=False)
+    token_digest = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    email_snapshot = db.Column(db.String(255), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+    used_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    user = db.relationship("User", back_populates="account_tokens")
+
+
+class AccountEmailThrottle(db.Model):
+    """Serialize the five-minute email cooldown per user and purpose."""
+
+    __table_args__ = (
+        db.CheckConstraint(
+            "purpose IN ('verify_email', 'reset_password')",
+            name="ck_account_email_throttle_purpose",
+        ),
+    )
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    purpose = db.Column(db.String(32), primary_key=True)
+    next_allowed_at = db.Column(db.DateTime, nullable=False, index=True)
+
+    user = db.relationship("User", back_populates="account_email_throttles")
 
 
 class Watchlist(db.Model):
@@ -150,7 +238,19 @@ class StockNotification(db.Model):
 
 class AdminUser(db.Model):
     id = db.Column(db.Integer, primary_key=True)
-    email = db.Column(db.String(255), unique=True, nullable=False, index=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
+    email = db.Column(
+        db.String(255),
+        unique=True,
+        nullable=False,
+        index=True,
+    )
     added_by_user_id = db.Column(
         db.Integer,
         db.ForeignKey("user.id"),
@@ -158,6 +258,7 @@ class AdminUser(db.Model):
     )
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
+    user = db.relationship("User", foreign_keys=[user_id])
     added_by = db.relationship("User", foreign_keys=[added_by_user_id])
 
 

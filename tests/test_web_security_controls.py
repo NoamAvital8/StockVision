@@ -76,7 +76,7 @@ def test_every_post_form_renders_a_csrf_token() -> None:
             post_form_count += 1
             assert 'name="csrf_token"' in form, template_path.name
 
-    assert post_form_count == 14
+    assert post_form_count == 18
 
 
 def test_post_without_csrf_token_returns_bad_request(csrf_app: Flask) -> None:

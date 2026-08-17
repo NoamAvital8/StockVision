@@ -5,29 +5,65 @@ from flask import Flask
 from flask.testing import FlaskClient
 from sqlalchemy import func
 
-from website.models import User
+from website.models import AccountToken, User
+from website.services import account_service
+from website.services.account_email_dispatcher import AccountEmailDispatcher
 
 from .helpers import DEFAULT_PASSWORD, create_user, email_for, registration_data
 
 
-def test_registration_creates_hashed_authenticated_user(
+def test_registration_creates_hashed_unverified_user_and_sends_token(
     app: Flask,
     client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A valid registration creates a hashed account and signs the user in."""
-    response = client.post("/register", data=registration_data("Alice"))
+    """A new registration requires the emailed one-use verification token.
 
-    # 302 - redirect error code, because we redirect to a different page
+    Args:
+        app: Isolated Flask application that owns the test database.
+        client: Flask client used to submit the registration form.
+        monkeypatch: Pytest helper used to replace real email delivery.
+
+    Returns:
+        None. Assertions verify hashing, token storage, and logged-out state.
+    """
+    delivered = {}
+    app.config["EMAIL_VERIFICATION_REQUIRED"] = True
+    monkeypatch.setattr(
+        account_service,
+        "send_verification_email",
+        lambda user, raw_token: delivered.update(
+            {"email": user.email, "raw_token": raw_token}
+        ),
+    )
+
+    response = client.post("/register", data=registration_data("Alice"))
+    dispatcher = app.extensions["account_email_dispatcher"]
+    assert isinstance(dispatcher, AccountEmailDispatcher)
+
     assert response.status_code == 302
-    assert response.headers["Location"].endswith("/")
+    assert response.headers["Location"].endswith("/login")
+    assert delivered == {}
+    with app.app_context():
+        assert User.query.filter_by(email=email_for("Alice")).count() == 1
+        assert AccountToken.query.count() == 0
+
+    assert dispatcher.run_one() is True
     with app.app_context():
         user = User.query.filter_by(email=email_for("Alice")).one()
-        # we didn't write a password so it used the default password
-        # here we check it hashed it
         assert user.password_hash != DEFAULT_PASSWORD
-        # here we check that the hashed password was stored
         assert user.check_password(DEFAULT_PASSWORD)
-    assert client.get("/dashboard").status_code == 200
+        assert user.email_verified_at is None
+        token = AccountToken.query.filter_by(
+            user_id=user.id,
+            purpose=account_service.VERIFY_EMAIL_PURPOSE,
+        ).one()
+        assert token.token_digest == account_service.hash_account_token(
+            delivered["raw_token"]
+        )
+        assert delivered["raw_token"] not in token.token_digest
+    assert delivered["email"] == email_for("Alice")
+    assert client.get("/dashboard").status_code == 302
 
 
 def test_duplicate_registration_returns_conflict(

@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | אימות אימייל{% endblock %}
+
+{% block content %}
+<main class="placeholder-main">
+  <section class="placeholder-card">
+    <p class="section-kicker">Email Verification</p>
+    {% if token_valid %}
+    <h1>אימות כתובת האימייל</h1>
+    <p>לחץ על הכפתור כדי להשלים את האימות. הקישור ניתן לשימוש פעם אחת בלבד.</p>
+    <form class="auth-form" method="post" action="{{ url_for('auth.verify_email', token=token) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="cta-button cta-primary auth-submit" type="submit">אמת אימייל</button>
+    </form>
+    {% else %}
+    <h1>הקישור אינו תקין</h1>
+    <p>קישור האימות פג, כבר נוצל או אינו תקין.</p>
+    <a class="cta-button cta-primary" href="{{ url_for('auth.resend_verification') }}">שלח קישור חדש</a>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

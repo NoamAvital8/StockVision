@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | שליחת אימות מחדש{% endblock %}
+
+{% block content %}
+<main class="placeholder-main">
+  <section class="placeholder-card">
+    <p class="section-kicker">Email Verification</p>
+    <h1>שליחת אימות מחדש</h1>
+    <p>הזן את כתובת האימייל. אם קיים חשבון שעדיין לא אומת, נשלח אליו קישור.</p>
+
+    <form class="auth-form" method="post" action="{{ url_for('auth.resend_verification') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label for="resend-email">אימייל</label>
+      <input id="resend-email" name="email" type="email" autocomplete="email" required>
+      <button class="cta-button cta-primary auth-submit" type="submit">שלח קישור</button>
+    </form>
+
+    <p class="auth-switch"><a href="{{ url_for('auth.login') }}">חזרה להתחברות</a></p>
+  </section>
+</main>
+{% endblock %}

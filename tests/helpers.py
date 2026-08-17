@@ -5,7 +5,7 @@ from flask.testing import FlaskClient
 from werkzeug.test import TestResponse
 
 from website import db
-from website.models import User
+from website.models import User, utc_now
 
 
 DEFAULT_PASSWORD = "StrongPass123!"
@@ -26,10 +26,23 @@ def registration_data(name: str) -> dict[str, str]:
     }
 
 
-def create_user(app: Flask, name: str) -> User:
-    """Persist and return a test user with a known password."""
+def create_user(app: Flask, name: str, verified: bool = True) -> User:
+    """Persist and return a test user with a known verification state.
+
+    Args:
+        app: Isolated Flask application that owns the test database.
+        name: Username used to derive the deterministic test email.
+        verified: Whether the account starts with confirmed email ownership.
+
+    Returns:
+        Detached persisted user with the shared known test password.
+    """
     with app.app_context():
-        user = User(username=name, email=email_for(name))
+        user = User(
+            username=name,
+            email=email_for(name),
+            email_verified_at=utc_now() if verified else None,
+        )
         user.set_password(DEFAULT_PASSWORD)
         db.session.add(user)
         db.session.commit()

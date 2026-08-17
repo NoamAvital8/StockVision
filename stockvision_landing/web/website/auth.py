@@ -1,22 +1,66 @@
+"""Authentication, email verification, and password recovery routes."""
+
+from __future__ import annotations
+
 import re
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    Response,
+    current_app,
+    flash,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    session,
+    url_for,
+)
 from flask_login import current_user, login_user, logout_user
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from . import db, limiter
-from .models import User
+from .models import User, utc_now
+from .services import account_service
+from .services.account_email_dispatcher import AccountEmailDispatcher
 
 
 auth = Blueprint("auth", __name__)
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_PATTERN = re.compile(r"^[^\W_][\w.-]{2,29}$", re.UNICODE)
+SESSION_VERSION_KEY = "stockvision_session_version"
+
+
+@auth.before_app_request
+def enforce_session_version() -> None:
+    """Log out sessions created before the user's latest password reset.
+
+    Args:
+        None.
+
+    Returns:
+        None. A stale authenticated session is cleared in place.
+    """
+    if not current_user.is_authenticated:
+        return
+    stored_version = session.get(SESSION_VERSION_KEY, 0)
+    if stored_version != current_user.session_version:
+        logout_user()
+        session.pop(SESSION_VERSION_KEY, None)
 
 
 @auth.route("/login", methods=["GET", "POST"])
 @limiter.limit("5 per minute", methods=["POST"])
-def login():
+def login() -> Response:
+    """Authenticate a verified user with normalized email credentials.
+
+    Args:
+        None. Credentials are read from the submitted form.
+
+    Returns:
+        Rendered login form or redirect after successful authentication.
+    """
     status_code = 200
     if current_user.is_authenticated:
         return redirect(url_for("views.home"))
@@ -34,19 +78,32 @@ def login():
         else:
             user = User.query.filter_by(email=email).first()
             if user and user.check_password(password):
-                login_user(user)
-                flash("התחברת בהצלחה.", "success")
-                return redirect(url_for("views.home"))
+                if _email_verification_required() and user.email_verified_at is None:
+                    flash("יש לאמת את כתובת האימייל לפני ההתחברות.", "error")
+                    status_code = 403
+                else:
+                    login_user(user)
+                    session[SESSION_VERSION_KEY] = user.session_version
+                    flash("התחברת בהצלחה.", "success")
+                    return redirect(url_for("views.home"))
+            else:
+                status_code = 401
+                flash("האימייל או הסיסמה שגויים.", "error")
 
-            status_code = 401
-            flash("האימייל או הסיסמה שגויים.", "error")
-
-    return render_template("login.html", active_page="login"), status_code
+    return _render_auth_template("login.html", status_code, active_page="login")
 
 
 @auth.route("/register", methods=["GET", "POST"])
 @limiter.limit("3 per hour", methods=["POST"])
-def register():
+def register() -> Response:
+    """Create an account and require email verification when configured.
+
+    Args:
+        None. Registration fields are read from the submitted form.
+
+    Returns:
+        Rendered registration form or redirect after account creation.
+    """
     status_code = 200
     if current_user.is_authenticated:
         return redirect(url_for("views.home"))
@@ -57,33 +114,15 @@ def register():
         password = request.form.get("password", "")
         confirm_password = request.form.get("confirm_password", "")
 
-        if not username:
-            status_code = 400
-            flash("יש להזין שם משתמש.", "error")
-        elif not USERNAME_PATTERN.fullmatch(username):
-            status_code = 400
-            flash(
-                "שם המשתמש חייב להכיל 3-30 אותיות, מספרים, נקודות, מקפים או קווים תחתונים.",
-                "error",
-            )
-        elif not email:
-            status_code = 400
-            flash("יש להזין כתובת אימייל.", "error")
-        elif not EMAIL_PATTERN.fullmatch(email):
-            status_code = 400
-            flash("יש להזין כתובת אימייל תקינה.", "error")
-        elif not password:
-            status_code = 400
-            flash("יש להזין סיסמה.", "error")
-        elif not confirm_password:
-            status_code = 400
-            flash("יש לאשר את הסיסמה.", "error")
-        elif len(password) < 6:
-            status_code = 400
-            flash("הסיסמה חייבת להכיל לפחות 6 תווים.", "error")
-        elif password != confirm_password:
-            status_code = 400
-            flash("הסיסמה ואישור הסיסמה אינם תואמים.", "error")
+        validation_error = _registration_error(
+            username,
+            email,
+            password,
+            confirm_password,
+        )
+        if validation_error is not None:
+            message, status_code = validation_error
+            flash(message, "error")
         elif User.query.filter(
             func.lower(User.username) == username.casefold()
         ).first():
@@ -93,7 +132,12 @@ def register():
             status_code = 409
             flash("כתובת האימייל כבר קיימת במערכת.", "error")
         else:
-            user = User(username=username, email=email)
+            verification_required = _email_verification_required()
+            user = User(
+                username=username,
+                email=email,
+                email_verified_at=None if verification_required else utc_now(),
+            )
             user.set_password(password)
             db.session.add(user)
             try:
@@ -103,16 +147,339 @@ def register():
                 status_code = 409
                 flash("שם המשתמש או כתובת האימייל כבר קיימים במערכת.", "error")
             else:
-                login_user(user)
-                flash("ההרשמה הושלמה בהצלחה.", "success")
-                return redirect(url_for("views.home"))
+                if not verification_required:
+                    login_user(user)
+                    session[SESSION_VERSION_KEY] = user.session_version
+                    flash("ההרשמה הושלמה בהצלחה.", "success")
+                    return redirect(url_for("views.home"))
 
-    return render_template("register.html", active_page="register"), status_code
+                queued = _enqueue_account_email(
+                    email,
+                    account_service.VERIFY_EMAIL_PURPOSE,
+                )
+                if queued:
+                    flash(
+                        "החשבון נוצר. בקשת אימות האימייל התקבלה.",
+                        "success",
+                    )
+                else:
+                    flash(
+                        "החשבון נוצר, אך לא ניתן היה לתזמן אימייל. ניתן לנסות שליחה מחדש.",
+                        "error",
+                    )
+                return redirect(url_for("auth.login"))
+
+    return _render_auth_template(
+        "register.html",
+        status_code,
+        active_page="register",
+    )
+
+
+@auth.route("/resend-verification", methods=["GET", "POST"])
+@limiter.limit("3 per hour", methods=["POST"])
+def resend_verification() -> Response:
+    """Send a verification link without revealing whether an account exists.
+
+    Args:
+        None. The candidate email is read from the submitted form.
+
+    Returns:
+        Resend form for GET or the same generic result for every POST outcome.
+    """
+    if request.method == "GET":
+        return _render_auth_template("resend_verification.html", 200)
+
+    _enqueue_account_email(
+        request.form.get("email", ""),
+        account_service.VERIFY_EMAIL_PURPOSE,
+    )
+    return _generic_email_result("verification")
+
+
+@auth.route("/verify-email/<token>", methods=["GET", "POST"])
+@limiter.limit("10 per minute", methods=["POST"])
+def verify_email(token: str) -> Response:
+    """Confirm and consume one valid email-verification token.
+
+    Args:
+        token: Raw one-use token delivered to the registered email address.
+
+    Returns:
+        Confirmation page, invalid-link page, or login redirect after success.
+    """
+    record = account_service.find_valid_account_token(
+        token,
+        account_service.VERIFY_EMAIL_PURPOSE,
+    )
+    if request.method == "GET":
+        return _render_auth_template(
+            "verify_email.html",
+            200 if record is not None else 400,
+            token=token,
+            token_valid=record is not None,
+        )
+    if record is None:
+        return _render_auth_template(
+            "verify_email.html",
+            400,
+            token=token,
+            token_valid=False,
+        )
+
+    moment = utc_now()
+    try:
+        consumed = account_service.consume_account_token(
+            token,
+            account_service.VERIFY_EMAIL_PURPOSE,
+            moment,
+        )
+    except account_service.AccountTokenError:
+        db.session.rollback()
+        return _render_auth_template(
+            "verify_email.html",
+            400,
+            token=token,
+            token_valid=False,
+        )
+
+    consumed.user.email_verified_at = moment
+    account_service.invalidate_unused_account_tokens(
+        consumed.user_id,
+        account_service.VERIFY_EMAIL_PURPOSE,
+        moment,
+    )
+    db.session.commit()
+    flash("כתובת האימייל אומתה. כעת ניתן להתחבר.", "success")
+    return redirect(url_for("auth.login"))
+
+
+@auth.route("/forgot-password", methods=["GET", "POST"])
+@limiter.limit("3 per 15 minutes", methods=["POST"])
+def forgot_password() -> Response:
+    """Request a password-reset email with a non-enumerating response.
+
+    Args:
+        None. The candidate account email is read from the submitted form.
+
+    Returns:
+        Request form for GET or the same generic result for every POST outcome.
+    """
+    if request.method == "GET":
+        return _render_auth_template("forgot_password.html", 200)
+
+    _enqueue_account_email(
+        request.form.get("email", ""),
+        account_service.RESET_PASSWORD_PURPOSE,
+    )
+    return _generic_email_result("reset")
+
+
+@auth.route("/reset-password/<token>", methods=["GET", "POST"])
+@limiter.limit("5 per 15 minutes", methods=["POST"])
+def reset_password(token: str) -> Response:
+    """Validate a one-use token and replace its user's password.
+
+    Args:
+        token: Raw one-use token delivered to the account email address.
+
+    Returns:
+        Password form, invalid-link page, or login redirect after success.
+    """
+    record = account_service.find_valid_account_token(
+        token,
+        account_service.RESET_PASSWORD_PURPOSE,
+    )
+    if record is None:
+        return _render_auth_template(
+            "reset_password.html",
+            400,
+            token=token,
+            token_valid=False,
+        )
+    if request.method == "GET":
+        return _render_auth_template(
+            "reset_password.html",
+            200,
+            token=token,
+            token_valid=True,
+        )
+
+    password = request.form.get("password", "")
+    confirmation = request.form.get("confirm_password", "")
+    try:
+        validated_password = account_service.validate_new_password(
+            password,
+            confirmation,
+        )
+    except account_service.PasswordValidationError as exc:
+        flash(str(exc), "error")
+        return _render_auth_template(
+            "reset_password.html",
+            400,
+            token=token,
+            token_valid=True,
+        )
+
+    moment = utc_now()
+    try:
+        consumed = account_service.consume_account_token(
+            token,
+            account_service.RESET_PASSWORD_PURPOSE,
+            moment,
+        )
+    except account_service.AccountTokenError:
+        db.session.rollback()
+        return _render_auth_template(
+            "reset_password.html",
+            400,
+            token=token,
+            token_valid=False,
+        )
+
+    user = consumed.user
+    user.set_password(validated_password)
+    user.session_version += 1
+    if user.email_verified_at is None:
+        user.email_verified_at = moment
+    account_service.invalidate_unused_account_tokens(
+        user.id,
+        account_service.RESET_PASSWORD_PURPOSE,
+        moment,
+    )
+    db.session.commit()
+
+    if current_user.is_authenticated and current_user.id == user.id:
+        logout_user()
+        session.pop(SESSION_VERSION_KEY, None)
+    flash("הסיסמה עודכנה. ניתן להתחבר עם הסיסמה החדשה.", "success")
+    return redirect(url_for("auth.login"))
 
 
 @auth.route("/logout", methods=["POST"])
 @limiter.limit("10 per minute")
-def logout():
+def logout() -> Response:
+    """Clear the current login and its stored session version.
+
+    Args:
+        None.
+
+    Returns:
+        Redirect to the home page after local session cleanup.
+    """
     logout_user()
+    session.pop(SESSION_VERSION_KEY, None)
     flash("התנתקת בהצלחה.", "success")
     return redirect(url_for("views.home"))
+
+
+def _registration_error(
+    username: str,
+    email: str,
+    password: str,
+    confirmation: str,
+) -> tuple[str, int] | None:
+    """Return the first registration validation error, if one exists.
+
+    Args:
+        username: Submitted public username.
+        email: Submitted normalized email address.
+        password: Submitted candidate password.
+        confirmation: Submitted repeated password.
+
+    Returns:
+        Human-readable message and HTTP status, or None for valid input.
+    """
+    if not username:
+        return "יש להזין שם משתמש.", 400
+    if not USERNAME_PATTERN.fullmatch(username):
+        return (
+            "שם המשתמש חייב להכיל 3-30 אותיות, מספרים, נקודות, מקפים או קווים תחתונים.",
+            400,
+        )
+    if not email:
+        return "יש להזין כתובת אימייל.", 400
+    if not EMAIL_PATTERN.fullmatch(email):
+        return "יש להזין כתובת אימייל תקינה.", 400
+    if not password:
+        return "יש להזין סיסמה.", 400
+    if not confirmation:
+        return "יש לאשר את הסיסמה.", 400
+    try:
+        account_service.validate_new_password(password, confirmation)
+    except account_service.PasswordValidationError as exc:
+        return str(exc), 400
+    return None
+
+
+def _email_verification_required() -> bool:
+    """Return whether registrations require verified email ownership.
+
+    Args:
+        None.
+
+    Returns:
+        Configured boolean, defaulting to enabled outside tests.
+    """
+    configured = current_app.config.get(
+        "EMAIL_VERIFICATION_REQUIRED",
+        not current_app.testing,
+    )
+    if isinstance(configured, str):
+        return configured.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(configured)
+
+
+def _enqueue_account_email(
+    email: str,
+    purpose: str,
+) -> bool:
+    """Publish one token-free account-email event to the app dispatcher.
+
+    Args:
+        email: Candidate account email supplied by the current form.
+        purpose: Verification or password-reset email purpose.
+
+    Returns:
+        True when the bounded dispatcher queue accepted the event.
+
+    Raises:
+        RuntimeError: If the application dispatcher was not initialized.
+    """
+    dispatcher = current_app.extensions.get("account_email_dispatcher")
+    if not isinstance(dispatcher, AccountEmailDispatcher):
+        raise RuntimeError("Account email dispatcher is not initialized.")
+    return dispatcher.enqueue(email, purpose)
+
+
+def _generic_email_result(mode: str) -> Response:
+    """Render a response that does not reveal account existence.
+
+    Args:
+        mode: Either ``verification`` or ``reset`` for display-only wording.
+
+    Returns:
+        HTTP 200 generic account-email result page.
+    """
+    return _render_auth_template("auth_email_sent.html", 200, mode=mode)
+
+
+def _render_auth_template(
+    template_name: str,
+    status_code: int,
+    **context: object,
+) -> Response:
+    """Render an authentication page with token-safe cache headers.
+
+    Args:
+        template_name: Jinja template file to render.
+        status_code: HTTP status assigned to the response.
+        **context: Template values needed by the selected page.
+
+    Returns:
+        Rendered Flask response with no-store and no-referrer protections.
+    """
+    response = make_response(render_template(template_name, **context), status_code)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    return response
