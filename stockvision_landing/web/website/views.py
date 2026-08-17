@@ -1,4 +1,3 @@
-import json
 import re
 
 from flask import Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
@@ -7,10 +6,16 @@ from sqlalchemy.exc import IntegrityError
 
 from . import db, limiter
 from .models import BugReport, ManagedSymbol, SymbolRequest, Watchlist, utc_now
+from .services import database_service
+from .services import email_service
 from .services import live_prediction_service
 from .services import report_service
 from .services import stock_service
 from .services import symbol_service
+from .services.account_email_dispatcher import (
+    AccountEmailDispatcher,
+    classify_account_email_health,
+)
 
 views = Blueprint("views", __name__)
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
@@ -442,21 +447,87 @@ def report_bug():
     return redirect_after_report()
 
 
+@views.route("/health/live")
+@limiter.exempt
+def liveness_status() -> Response:
+    """Report whether the Flask process can answer HTTP requests.
+
+    Args:
+        None.
+
+    Returns:
+        An uncached HTTP 200 response independent of prediction readiness.
+    """
+    response = jsonify({"version": "1.2", "status": "ALIVE"})
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @views.route("/status")
-@limiter.limit("120 per minute")
-def status():
-    prediction_status = (
-        live_prediction_service.get_live_prediction_service().status_snapshot()
+@limiter.exempt
+def status() -> Response:
+    """Report database, email-worker, and live-prediction readiness.
+
+    Args:
+        None.
+
+    Returns:
+        An uncached readiness response. HTTP 200 means every required component
+        is ready; HTTP 503 means a required component is starting or unhealthy.
+    """
+    service = current_app.extensions["live_prediction_service"]
+    prediction_status = service.status_snapshot()
+    predictions_enabled = bool(current_app.config["LIVE_PREDICTIONS_ENABLED"])
+    health = live_prediction_service.classify_live_prediction_health(
+        predictions_enabled,
+        prediction_status,
+    )
+    database_health = database_service.check_database_health()
+    dispatcher = current_app.extensions.get("account_email_dispatcher")
+    email_worker_alive = bool(
+        isinstance(dispatcher, AccountEmailDispatcher)
+        and dispatcher.is_running
+    )
+    email_required = bool(current_app.config["EMAIL_VERIFICATION_REQUIRED"])
+    email_configured = email_service.smtp_configuration_is_ready()
+    email_health = classify_account_email_health(
+        email_required,
+        email_configured,
+        email_worker_alive,
+    )
+    prediction_status["enabled"] = predictions_enabled
+    prediction_status["health"] = health.component_health
+    if not predictions_enabled:
+        prediction_status["phase"] = "disabled"
+        prediction_status["message"] = (
+            "Live prediction refresh is intentionally disabled."
+        )
+
+    required_dependency_failed = not (
+        database_health.ready and email_health.ready
     )
     payload = {
-        "version": "1.1",
-        "status": "OK",
+        "version": "1.2",
+        "status": "ERROR" if required_dependency_failed else health.overall_status,
+        "ready": False if required_dependency_failed else health.ready,
+        "database": {
+            "health": database_health.health,
+            "ready": database_health.ready,
+        },
+        "account_email": {
+            "configured": email_configured,
+            "health": email_health.health,
+            "required": email_required,
+            "worker_alive": email_worker_alive,
+        },
         "live_predictions": prediction_status,
     }
-    return Response(
-        json.dumps(payload, ensure_ascii=False),
-        mimetype="application/json",
-    )
+    response = jsonify(payload)
+    response.status_code = 503 if required_dependency_failed else health.http_status
+    response.headers["Cache-Control"] = "no-store"
+    if response.status_code == 503:
+        response.headers["Retry-After"] = "5"
+    return response
 
 
 def redirect_after_watchlist_action(symbol):

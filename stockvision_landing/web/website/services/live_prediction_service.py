@@ -8,6 +8,7 @@ import os
 import sys
 import threading
 import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -30,6 +31,67 @@ class LivePairSpec:
     tp_pct: float
     sl_pct: float
     precision_at_cutoff: float
+
+
+@dataclass(frozen=True)
+class LivePredictionHealth:
+    """Describe the readiness result for the live-prediction component."""
+
+    overall_status: str
+    ready: bool
+    component_health: str
+    http_status: int
+
+
+def classify_live_prediction_health(
+    enabled: bool,
+    status: Mapping[str, object],
+) -> LivePredictionHealth:
+    """Classify live-prediction readiness from configuration and runtime state.
+
+    Args:
+        enabled: Whether live prediction refreshes are required by the app.
+        status: One immutable-style snapshot of the prediction service state.
+
+    Returns:
+        A typed readiness result containing the overall label, readiness flag,
+        component-health label, and HTTP status code.
+    """
+    if not enabled:
+        return LivePredictionHealth(
+            overall_status="OK",
+            ready=True,
+            component_health="disabled",
+            http_status=200,
+        )
+
+    phase = str(status.get("phase") or "not_started")
+    initialized = bool(status.get("initialized"))
+    worker_alive = bool(status.get("worker_alive"))
+
+    if phase in {"not_started", "starting", "loading_models", "warming"}:
+        if worker_alive:
+            return LivePredictionHealth(
+                overall_status="STARTING",
+                ready=False,
+                component_health="starting",
+                http_status=503,
+            )
+
+    if phase in {"ready", "running"} and initialized and worker_alive:
+        return LivePredictionHealth(
+            overall_status="OK",
+            ready=True,
+            component_health="healthy",
+            http_status=200,
+        )
+
+    return LivePredictionHealth(
+        overall_status="ERROR",
+        ready=False,
+        component_health="unhealthy",
+        http_status=503,
+    )
 
 
 LIVE_PAIR_SPECS = (
@@ -225,8 +287,21 @@ class LivePredictionService:
         self._stop_event.set()
 
     def status_snapshot(self) -> dict[str, object]:
+        """Return a detached status snapshot including current worker liveness.
+
+        Args:
+            None.
+
+        Returns:
+            A deep copy of the service status with ``worker_alive`` calculated
+            from the current background thread.
+        """
         with self._lock:
-            return copy.deepcopy(self._status)
+            status = copy.deepcopy(self._status)
+            status["worker_alive"] = bool(
+                self._thread is not None and self._thread.is_alive()
+            )
+            return status
 
     def symbol_snapshot(self, symbol: str) -> dict[str, object] | None:
         normalized = str(symbol or "").strip().upper()

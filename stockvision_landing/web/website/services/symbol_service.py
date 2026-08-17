@@ -11,9 +11,7 @@ from sqlalchemy import func, inspect, or_, text
 from . import live_prediction_service
 from .. import db
 from ..models import (
-    AdminUser,
     ManagedSymbol,
-    PRIMARY_ADMIN_EMAIL,
     SymbolCatalog,
     SymbolRequest,
     utc_now,
@@ -482,21 +480,23 @@ def configured_symbols_from_files(project_root: str | Path) -> list[str]:
 
 
 def seed_admin_and_symbols(project_root: str | Path | None = None) -> None:
-    """Seed the primary admin and project-configured active symbols.
+    """Seed project-configured active symbols into the application database.
 
     Args:
         project_root: Optional repository root; automatic discovery is used
         when it is omitted.
 
     Returns:
-        None. Missing seed records are persisted to the configured database.
+        None. Missing symbol records are persisted to the configured database.
+
+    Notes:
+        Administrator access is deliberately not seeded from an email string.
+        Use the authenticated ``grant-admin`` CLI command after the user's
+        email ownership has been verified.
     """
     project_root = Path(
         project_root or live_prediction_service.resolve_project_root()
     ).resolve()
-
-    if AdminUser.query.filter_by(email=PRIMARY_ADMIN_EMAIL).first() is None:
-        db.session.add(AdminUser(email=PRIMARY_ADMIN_EMAIL))
 
     existing_symbols = {
         row.symbol: row

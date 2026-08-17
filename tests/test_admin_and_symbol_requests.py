@@ -14,12 +14,15 @@ from website import create_app, db
 from website.models import (
     AdminUser,
     ManagedSymbol,
-    PRIMARY_ADMIN_EMAIL,
     SymbolCatalog,
     SymbolRequest,
     User,
+    utc_now,
 )
 from website.services import symbol_service
+
+
+PRIMARY_ADMIN_EMAIL = "primary-admin@example.com"
 
 
 @pytest.fixture
@@ -32,14 +35,29 @@ def app():
         }
     )
     with application.app_context():
+        primary_admin = None
         for username, email in (
             ("Noam", PRIMARY_ADMIN_EMAIL),
             ("Dana", "dana@example.com"),
             ("Amit", "amit@example.com"),
         ):
-            user = User(username=username, email=email)
+            user = User(
+                username=username,
+                email=email,
+                email_verified_at=utc_now(),
+            )
             user.set_password("secret123")
             db.session.add(user)
+            if email == PRIMARY_ADMIN_EMAIL:
+                primary_admin = user
+        db.session.flush()
+        assert primary_admin is not None
+        db.session.add(
+            AdminUser(
+                user_id=primary_admin.id,
+                email=primary_admin.email,
+            )
+        )
         db.session.add(
             SymbolCatalog(
                 symbol="EXMPL",
