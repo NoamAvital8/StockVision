@@ -34,8 +34,18 @@ jobs:
 
       - name: Install dependencies
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -r stockvision_landing/web/requirements.txt
+          python -m pip install --upgrade "pip>=25.2"
+          python -m pip install \
+            --timeout 300 \
+            --retries 10 \
+            --resume-retries 20 \
+            --index-url https://download.pytorch.org/whl/cpu \
+            torch==2.13.0+cpu
+          python -m pip install \
+            --timeout 300 \
+            --retries 10 \
+            --resume-retries 20 \
+            -r stockvision_landing/web/requirements.txt
 
       - name: Run tests
         run: python -m pytest -q
@@ -56,13 +66,70 @@ jobs:
       - name: Build Docker image
         uses: docker/build-push-action@v7
         with:
-          context: stockvision_landing/web
+          context: .
           file: stockvision_landing/web/Dockerfile
           load: true
           push: false
           tags: stockvision-ci:${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Verify packaged dependencies and model artifacts
+        env:
+          IMAGE_NAME: stockvision-ci:${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          docker run --rm \
+            --entrypoint python \
+            "$IMAGE_NAME" \
+            -m pip check
+
+          docker run --rm \
+            --env LIVE_PREDICTIONS_ENABLED=0 \
+            --env SECRET_KEY=ci-only-test-secret \
+            --entrypoint python \
+            "$IMAGE_NAME" \
+            -c "from live_intraday_pipeline import ModelBundle; bundle = ModelBundle('/workspace/model_artifacts', torch_threads=1); assert len(bundle.pairs) == 2; assert len(bundle.feature_columns) == 169"
+
+          docker run --rm \
+            --entrypoint python \
+            "$IMAGE_NAME" \
+            -c "import sqlite3; path='/app/seed/stockvision_seed.db'; con=sqlite3.connect(f'file:{path}?mode=ro', uri=True); tables={row[0] for row in con.execute(\"SELECT name FROM sqlite_master WHERE type='table'\")}; private={'user','watchlist','stock_notification','symbol_request','bug_report','admin_user','account_token','account_email_throttle'}; assert con.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'; assert con.execute('PRAGMA foreign_key_check').fetchone() is None; assert con.execute('SELECT COUNT(*) FROM symbol_catalog').fetchone()[0] >= 12000; assert con.execute('SELECT COUNT(*) FROM managed_symbol').fetchone()[0] == 220; assert all(con.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0] == 0 for table in private & tables)"
+
+          container_uid="$(docker run --rm --entrypoint id "$IMAGE_NAME" -u)"
+          test "$container_uid" != "0"
+
+      - name: Verify named-volume initialization and persistence
+        env:
+          IMAGE_NAME: stockvision-ci:${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          volume_name="stockvision-ci-data-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          cleanup() {
+            docker volume rm --force "$volume_name" || true
+          }
+          trap cleanup EXIT
+          docker volume create "$volume_name"
+
+          docker run --rm \
+            --volume "$volume_name:/app/instance" \
+            --env LIVE_PREDICTIONS_ENABLED=0 \
+            --env EMAIL_VERIFICATION_REQUIRED=0 \
+            --env SECRET_KEY=ci-only-test-secret \
+            --entrypoint python \
+            "$IMAGE_NAME" \
+            -c "from main import app; import sqlite3; path=app.config['SQLALCHEMY_DATABASE_URI'].removeprefix('sqlite:///'); con=sqlite3.connect(path); con.execute('CREATE TABLE ci_volume_probe (value TEXT NOT NULL)'); con.execute(\"INSERT INTO ci_volume_probe(value) VALUES ('persisted')\"); con.commit(); con.close()"
+
+          docker run --rm \
+            --volume "$volume_name:/app/instance" \
+            --env LIVE_PREDICTIONS_ENABLED=0 \
+            --env EMAIL_VERIFICATION_REQUIRED=0 \
+            --env SECRET_KEY=ci-only-test-secret \
+            --entrypoint python \
+            "$IMAGE_NAME" \
+            -c "from main import app; import sqlite3; path=app.config['SQLALCHEMY_DATABASE_URI'].removeprefix('sqlite:///'); con=sqlite3.connect(path); assert con.execute('SELECT value FROM ci_volume_probe').fetchone()[0] == 'persisted'; assert con.execute('SELECT COUNT(*) FROM symbol_catalog').fetchone()[0] >= 12000; con.close()"
 
       - name: Verify Docker container startup
         env:
@@ -82,8 +149,8 @@ jobs:
             --name "$CONTAINER_NAME" \
             --publish 127.0.0.1:5000:5000 \
             --env LIVE_PREDICTIONS_ENABLED=0 \
+            --env EMAIL_VERIFICATION_REQUIRED=0 \
             --env SECRET_KEY=ci-only-test-secret \
-            --env STOCKVISION_PROJECT_ROOT=/app \
             "$IMAGE_NAME"
 
           for attempt in {1..30}; do
@@ -91,6 +158,22 @@ jobs:
               http://127.0.0.1:5000/status \
               > /tmp/stockvision-status.json; then
               cat /tmp/stockvision-status.json
+
+              python -c 'import json, pathlib; payload = json.loads(pathlib.Path("/tmp/stockvision-status.json").read_text(encoding="utf-8")); assert payload["status"] == "OK"; assert payload["ready"] is True; assert payload["database"]["health"] == "healthy"; assert payload["account_email"]["required"] is False; assert payload["live_predictions"]["enabled"] is False; assert payload["live_predictions"]["phase"] == "disabled"'
+
+              curl --fail --silent --show-error \
+                http://127.0.0.1:5000/ \
+                > /tmp/stockvision-home.html
+              curl --fail --silent --show-error \
+                http://127.0.0.1:5000/stocks \
+                > /tmp/stockvision-stocks.html
+              curl --fail --silent --show-error \
+                http://127.0.0.1:5000/static/css/style.css \
+                > /tmp/stockvision-style.css
+              grep --quiet 'data-stock-symbol="AAPL"' \
+                /tmp/stockvision-stocks.html
+
+              python -c 'import re; from http.cookiejar import CookieJar; from urllib.parse import urlencode, urlparse; from urllib.request import HTTPCookieProcessor, Request, build_opener; base_url="http://127.0.0.1:5000"; opener=build_opener(HTTPCookieProcessor(CookieJar())); registration_page=opener.open(f"{base_url}/register").read(); csrf_token=re.search(b"name=\"csrf_token\" value=\"([^\"]+)\"", registration_page).group(1).decode("utf-8"); form_data=urlencode({"csrf_token": csrf_token, "username": "ci_image_user", "email": "ci-image-user@example.test", "password": "DockerTest1!", "confirm_password": "DockerTest1!"}).encode("utf-8"); opener.open(Request(f"{base_url}/register", data=form_data, method="POST")); dashboard=opener.open(f"{base_url}/dashboard"); assert dashboard.status == 200; assert urlparse(dashboard.geturl()).path == "/dashboard"'
               exit 0
             fi
             sleep 2

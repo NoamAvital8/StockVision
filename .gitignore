@@ -6,8 +6,10 @@ venv/
 .env.*
 !.env.example
 *.db
+!stockvision_landing/web/seed/stockvision_seed.db
 web/instance/*.db
 stockvision_landing/web/instance/*.db
+stockvision_landing/web/instance/*
 stockvision_landing/web/instance/cache/
 stockvision_landing/web/instance/live_predictions.json
 stockvision_landing/web/instance/*.log

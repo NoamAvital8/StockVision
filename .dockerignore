@@ -1,0 +1,34 @@
+.git/
+.github/
+.venv/
+venv/
+**/__pycache__/
+**/.pytest_cache/
+**/*.py[cod]
+**/.coverage
+**/htmlcov/
+
+# Never send local credentials or runtime state to the Docker builder.
+**/.env
+**/.env.*
+**/instance/
+**/*.log
+
+# Tests and project documentation are not needed by the runtime image.
+tests/
+tmp/
+*.pdf
+*.docx
+
+# Generated training and benchmarking outputs are intentionally excluded.
+all_data/
+all_data_debug/
+data/
+data_test_v2/
+data_with_sectors/
+hourly_data_*/
+intraday_data_*/
+labeled_data/
+live_benchmark_results*/
+model_artifacts_debug/
+symbol_sectors_debug.csv

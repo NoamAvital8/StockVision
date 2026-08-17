@@ -10,8 +10,9 @@ investment advice.
 
 ## Implemented Features
 
-- Registration, login, logout, and protected user pages.
-- Werkzeug password hashing and Flask-Login sessions.
+- Registration with verified email ownership, login, logout, and protected user pages.
+- One-use email-verification and forgot/reset-password links with defined expiry.
+- Werkzeug password hashing, password-reset session invalidation, and Flask-Login sessions.
 - Persistent personal watchlists and a watchlist dashboard.
 - Authenticated notification setup for stocks in the user's watchlist only,
   plus a persistent one-shot price-notification data model. The form, observer,
@@ -32,22 +33,27 @@ investment advice.
 - CSRF protection on every state-changing form and POST-only logout.
 - Per-IP and per-user rate limits for authentication, mutations, reports, and APIs.
 - Secure session-cookie settings and browser security headers.
-- JSON health, stock-history, and prediction endpoints.
+- Separate JSON readiness and process-liveness health endpoints.
 - A local official US symbol/name catalog refreshed from Nasdaq Trader.
 
 ## Current Architecture
 
-The current local architecture uses one Docker image:
+The current local architecture uses one self-contained Docker image:
 
 - A Flask/Jinja web application.
 - A background prediction thread inside the web process.
-- A local SQLite database in `web/instance/stockvision.db`.
-- Model checkpoints mounted from the repository's `model_artifacts` directory.
-- Historical CSV files mounted from the repository's `stockdata` directory.
+- A bounded, event-driven account-email worker that sleeps until a verification
+  or password-recovery request is queued.
+- A writable SQLite database and prediction snapshot in `/app/instance`.
+- Model checkpoints, runtime Python modules, symbol data, and historical CSVs
+  packaged inside the image.
+- An immutable, sanitized catalog seed copied into a new runtime database only
+  on first startup.
 - Yahoo Finance for recent market data.
 
-Docker Compose binds the website only to `127.0.0.1:5000`. The SQLite database
-and prediction snapshot persist in the mounted `web/instance` directory.
+Docker Compose binds the website only to `127.0.0.1:5000`. A named
+`stockvision-data` volume persists the SQLite database and prediction snapshot.
+The container does not depend on source-code or model bind mounts from the host.
 
 This is the current development architecture, not the planned final production
 architecture. Before final submission, the web server, model service, and
@@ -105,7 +111,8 @@ values in the file.
 | Variable | Purpose |
 |---|---|
 | `SECRET_KEY` | Signs Flask sessions. Required for stable sessions across restarts. |
-| `PRIMARY_ADMIN_EMAIL` | Registered email that receives the initial administrator role. |
+| `APP_BASE_URL` | Trusted public origin used in verification/reset links. Use HTTPS in production. |
+| `EMAIL_VERIFICATION_REQUIRED` | Require new registrations to verify email ownership; defaults to `1` and requires complete SMTP settings for readiness. |
 | `LIVE_PREDICTIONS_ENABLED` | Set to `0` to run the website without the background model service. |
 | `LIVE_PREDICTION_SYMBOLS` | Optional space- or comma-separated debugging subset, such as `AAPL MSFT`. |
 | `LIVE_PREDICTION_RUN_ON_START` | Set to `0` to wait for the next market schedule instead of immediately predicting. |
@@ -116,6 +123,44 @@ values in the file.
 | `RATELIMIT_STORAGE_URI` | Rate-limit storage; use shared Redis instead of `memory://` for multi-instance production. |
 | `RATELIMIT_KEY_PREFIX` | Namespace used for StockVision rate-limit counters. |
 | `HTTPS_SECURITY_ENABLED` | Set to `1` behind production HTTPS to enable Secure cookies and HSTS. |
+
+### Account email
+
+Registration verification and password recovery use the shared SMTP settings
+below. Gmail normally requires an app password. A missing SMTP configuration
+does not expose a token: the account remains unverified and the user can retry
+from the resend page after configuration is corrected.
+
+| Variable | Purpose |
+|---|---|
+| `SMTP_HOST` | SMTP server, normally `smtp.gmail.com`. |
+| `SMTP_PORT` | STARTTLS port, normally `587`. |
+| `SMTP_USERNAME` | SMTP login username. |
+| `SMTP_PASSWORD` | SMTP password or app password. |
+| `SMTP_FROM_EMAIL` | Optional From address; an empty value uses the SMTP username. |
+| `SMTP_STARTTLS` | Enable certificate-verified STARTTLS; defaults to `1`. |
+| `SMTP_TIMEOUT_SECONDS` | SMTP connection timeout; defaults to `20`. |
+
+Account links are random 256-bit values. Only their SHA-256 digests are stored
+in SQLite. Verification links expire after 24 hours and password-reset links
+after one hour; both are single-use. POST limits are 3/hour for registration,
+5/minute for login, 3/15 minutes for forgot-password, 3/hour for verification
+resends, 5/15 minutes for password-reset attempts, and 10/minute for email
+verification attempts. Each account can receive at most one same-purpose email
+every five minutes even when requests arrive from different IP addresses.
+
+The public request routes enqueue the same token-free event for known and
+unknown email addresses and return immediately, so SMTP latency does not reveal
+whether an account exists. A bounded worker wakes only for queued events,
+atomically reserves the per-account cooldown, creates the raw token in worker
+memory, stores only its digest, and sends the message. This in-process queue is
+not crash-durable; if the process stops before delivery, retry the request after
+the five-minute cooldown.
+
+When `EMAIL_VERIFICATION_REQUIRED=1`, `/status` treats both complete secure SMTP
+configuration and the running account-email worker as required dependencies.
+Missing credentials or a stopped worker therefore returns HTTP 503 instead of a
+false healthy response.
 
 ### Bug-report email
 
@@ -151,11 +196,30 @@ Stop the application with `Ctrl+C`, followed by:
 docker compose down
 ```
 
-For a quick website-only startup, set this in `.env` before starting:
+This preserves accounts, watchlists, notifications, and prediction state in
+the named `stockvision-data` volume. The following command also deletes that
+volume and therefore permanently removes its local application data:
+
+```powershell
+docker compose down -v
+```
+
+Code, model, or seed changes require rebuilding the image. Live prediction
+still requires outbound Yahoo Finance access; “self-contained” means the image
+does not require repository folders mounted from the host. The image's Docker
+health check calls `/status`, so a required database, account-email, or
+prediction failure changes the container state to unhealthy.
+
+For a quick website-only startup without live predictions or outbound account
+email, set these values in `.env` before starting:
 
 ```dotenv
 LIVE_PREDICTIONS_ENABLED=0
+EMAIL_VERIFICATION_REQUIRED=0
 ```
+
+Keep email verification set to `1` for the real account flow and configure all
+of the `APP_BASE_URL` and `SMTP_*` values instead.
 
 ## Run Directly with Python
 
@@ -187,11 +251,14 @@ classes. The importer excludes every row in those ambiguous name groups so the
 database can enforce a unique symbol and a unique company name without choosing
 one share class arbitrarily.
 
-The repository's database snapshot contains the public catalog and managed
-symbols only. It intentionally contains no user accounts, password hashes,
-watchlists, symbol requests, or bug reports. Do not recommit a database after
-using it for local accounts; refresh and sanitize a distributable snapshot
-first.
+The distributable seed at `web/seed/stockvision_seed.db` contains the public
+catalog and 220 managed symbols only. It intentionally contains no users,
+password hashes, administrator grants, watchlists, notifications, symbol
+requests, or bug reports. The writable `web/instance/stockvision.db` used by
+direct Python execution is ignored by Git and must never be committed. Startup
+validates database integrity and catalog coverage, installs a missing seed with
+an atomic file replacement, and serializes copy, migration, and seeding work
+across application processes.
 
 ## Run the Tests
 
@@ -209,7 +276,7 @@ Yahoo data.
 At the time this README was updated, the local baseline was:
 
 ```text
-325 passed, 1 skipped
+381 passed, 1 skipped
 ```
 
 The skipped test is the opt-in real live-prediction cycle. It requires network
@@ -229,7 +296,11 @@ coverage is added.
 |---|---|---|
 | `/` | Public | Landing page. |
 | `/login` | Public | Email/password login. |
-| `/register` | Public | Local account creation. |
+| `/register` | Public | Create an account and request email verification. |
+| `/resend-verification` | Public | Request another verification link without exposing account existence. |
+| `/verify-email/<token>` | Public | Confirm a one-use verification link. |
+| `/forgot-password` | Public | Request password recovery with a generic response. |
+| `/reset-password/<token>` | Public | Set a new password through a valid one-use link. |
 | `/logout` | Signed in, POST | End the current session with CSRF protection. |
 | `/dashboard` | Signed in | Personal watchlist dashboard. |
 | `/stocks` | Public | Browse, search, and rank available stocks. |
@@ -245,28 +316,44 @@ coverage is added.
 | `/api/predictions` | Public | Return all current live predictions. |
 | `/api/predictions/summary` | Public | Return ranked live prediction summaries. |
 | `/api/predictions/<symbol>` | Public | Return one symbol's prediction state. |
-| `/status` | Public | Application and prediction-service health. |
+| `/status` | Public | Readiness; returns 503 for a broken database, required email dependency, or enabled predictor. |
+| `/health/live` | Public | Process liveness independent of prediction readiness. |
 
 ## Authentication and Local Data
 
-Passwords are stored as Werkzeug hashes, never as plain text. Protected
-watchlist, report, dashboard, and administrator operations use Flask-Login.
-Administrator routes additionally verify that the current user's email exists
-in the administrator table.
+Passwords are stored as Werkzeug hashes, never as plain text. New and reset
+passwords must contain 8-128 characters, including uppercase, lowercase, a
+digit, and a special character, with no whitespace. New registrations cannot
+log in until their email is verified. Existing accounts are marked verified
+when the legacy database schema is upgraded.
 
-On first startup, `PRIMARY_ADMIN_EMAIL` is added to the administrator table.
-Register or log in with that configured email to access `/admin/`. Additional
-registered users can be promoted from the administrator page.
+Administrator authorization is bound to a verified user ID, never merely to an
+email string. No public default administrator is created. Bootstrap the first
+administrator from `stockvision_landing/web` after that account is registered
+and verified:
 
-The development database is:
+```powershell
+$env:LIVE_PREDICTIONS_ENABLED="0"
+python -m flask --app main:app grant-admin verified-user@example.com
+```
+
+During the one-time legacy schema upgrade, all old email-only administrator
+rows are deliberately removed rather than guessed from email history. Run the
+command above to restore the intended verified administrator by user ID.
+
+An administrator can promote other verified users from `/admin/`. An
+administrator cannot remove their own grant.
+
+The direct-Python development database is:
 
 ```text
 stockvision_landing/web/instance/stockvision.db
 ```
 
-Deleting that file removes local accounts, watchlists, symbol requests, and
-administrator changes. Model checkpoints and source stock CSV files are stored
-elsewhere in the repository.
+Deleting that ignored runtime file removes local accounts, watchlists,
+notifications, symbol requests, and administrator changes. On the next start,
+StockVision recreates it from the sanitized public seed. Docker stores the same
+mutable state in its named volume instead.
 
 ## Notification Rules
 
@@ -316,9 +403,20 @@ For UI-only development, set `LIVE_PREDICTIONS_ENABLED=0`.
 
 ### Predictions show PENDING
 
-Check `/status`. The market may be closed, Yahoo may be temporarily
-unavailable, or the warmup may still be running. The service retains its last
-successful snapshot when possible.
+Check `/status`. It probes the public database tables and, when verified-email
+registration is required, secure SMTP configuration plus the dispatcher thread.
+Intentional web-only operation returns HTTP 200 with prediction
+`health="disabled"`; model loading/warmup returns HTTP 503 with `STARTING`; a
+failed database, email dependency, or enabled prediction worker returns HTTP
+503 with `ERROR`. `/health/live` continues returning HTTP 200 as long as Flask
+itself can answer requests.
+
+### Verification or password-reset email is not sent
+
+Confirm `APP_BASE_URL` and every required `SMTP_*` value in the private `.env`.
+Gmail normally requires an app password. The raw account token is not stored or
+shown when delivery fails; use the resend/forgot page again after correcting
+the configuration and waiting for the five-minute account cooldown.
 
 ### Bug reports are not sent
 

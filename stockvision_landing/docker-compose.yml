@@ -1,17 +1,26 @@
 services:
   web:
     build:
-      context: ./web
+      context: ..
+      dockerfile: stockvision_landing/web/Dockerfile
     container_name: stockvision-web
     ports:
       - "127.0.0.1:5000:5000"
     environment:
       SECRET_KEY: ${SECRET_KEY:-}
-      PRIMARY_ADMIN_EMAIL: ${PRIMARY_ADMIN_EMAIL:-admin@example.com}
       RATELIMIT_STORAGE_URI: ${RATELIMIT_STORAGE_URI:-memory://}
       RATELIMIT_KEY_PREFIX: ${RATELIMIT_KEY_PREFIX:-stockvision}
       HTTPS_SECURITY_ENABLED: ${HTTPS_SECURITY_ENABLED:-0}
-      STOCKDATA_DIR: /data/stockdata
+      APP_BASE_URL: ${APP_BASE_URL:-http://127.0.0.1:5000}
+      EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-1}
+      SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USERNAME: ${SMTP_USERNAME:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
+      SMTP_STARTTLS: ${SMTP_STARTTLS:-1}
+      SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-20}
+      STOCKDATA_DIR: /workspace/stockdata
       STOCKVISION_PROJECT_ROOT: /workspace
       LIVE_PREDICTIONS_ENABLED: ${LIVE_PREDICTIONS_ENABLED:-1}
       LIVE_PREDICTION_SYMBOLS: ${LIVE_PREDICTION_SYMBOLS:-}
@@ -26,6 +35,7 @@ services:
       BUG_REPORT_SMTP_HOST: ${BUG_REPORT_SMTP_HOST:-smtp.gmail.com}
       BUG_REPORT_SMTP_PORT: ${BUG_REPORT_SMTP_PORT:-587}
     volumes:
-      - ./web:/app
-      - ../stockdata:/data/stockdata:ro
-      - ..:/workspace:ro
+      - stockvision-data:/app/instance
+
+volumes:
+  stockvision-data:
