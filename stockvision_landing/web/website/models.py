@@ -13,7 +13,15 @@ PRIMARY_ADMIN_EMAIL = os.environ.get(
 ).strip().lower()
 
 
-def utc_now():
+def utc_now() -> datetime:
+    """Return a timezone-naive UTC timestamp for database columns.
+
+    Args:
+        None.
+
+    Returns:
+        The current UTC date and time without attached timezone information.
+    """
     return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
@@ -77,7 +85,14 @@ class Watchlist(db.Model):
 
 
 class StockNotification(db.Model):
-    """Store one user's one-shot notification for a stock-price crossing."""
+    """Store one user's one-shot notification for a stock-price crossing.
+
+    The record stores an absolute target price and whether that price must be
+    crossed upward or downward. ``last_observed_price`` supports transition
+    detection, while a non-null ``triggered_at`` permanently marks the one-shot
+    notification as completed. Notification creation and price observation are
+    implemented by later service-layer steps.
+    """
 
     __table_args__ = (
         db.UniqueConstraint(

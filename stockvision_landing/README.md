@@ -13,8 +13,9 @@ investment advice.
 - Registration, login, logout, and protected user pages.
 - Werkzeug password hashing and Flask-Login sessions.
 - Persistent personal watchlists and a watchlist dashboard.
-- Authenticated notification setup for stocks in the user's watchlist only;
-  notification persistence and email delivery are not implemented yet.
+- Authenticated notification setup for stocks in the user's watchlist only,
+  plus a persistent one-shot price-notification data model. The form, observer,
+  and email delivery are not connected yet.
 - Case-insensitive stock search by company name or symbol, plus detailed stock pages.
 - Historical candlestick charts with selectable time ranges.
 - Technical indicators, including RSI, CCI, ATR, moving averages, volume
@@ -208,7 +209,7 @@ Yahoo data.
 At the time this README was updated, the local baseline was:
 
 ```text
-307 passed, 1 skipped
+325 passed, 1 skipped
 ```
 
 The skipped test is the opt-in real live-prediction cycle. It requires network
@@ -272,12 +273,30 @@ elsewhere in the repository.
 - A user may open notification settings only for a stock already present in
   that user's own watchlist. The server enforces this rule even when the route
   is opened directly.
-- The current notification page is a non-persistent preview and does not send
-  email.
-- When notification persistence is implemented, removing a stock from the
-  watchlist must also remove every notification for that user and symbol.
-- The persistence work must include an integration test proving that removing
-  a watched stock also removes its notification records.
+- Notifications use an absolute target price, not a percentage change or a
+  BUY/WAIT model recommendation.
+- Each record stores whether the price must cross above or below its target,
+  the last observed price, and the time it was triggered.
+- Notifications are one-shot. After `triggered_at` is stored, the notification
+  must never trigger again. There is no `is_enabled` field.
+- Exact duplicates are rejected per user, symbol, direction, and target price.
+- Deleting a user through the application deletes that user's watchlist and
+  notification records.
+- The current notification page remains a non-persistent preview and does not
+  send email. Saving rules, the 10-notification-per-user limit, and deletion of
+  a stock's notifications when it leaves the watchlist are later service steps.
+- The watchlist-removal step must include an integration test proving that all
+  notifications for the removed user/symbol pair are deleted without affecting
+  another user.
+
+### Planned Observer flow
+
+The notification evaluator will use the Observer Pattern rather than a polling
+worker. After the live-price service publishes a newly completed price, it will
+notify the evaluator about only the changed symbols. The evaluator will compare
+that price with pending notification records, create at most one delivery event
+for a target crossing, and ignore records that already have `triggered_at`.
+This observer connection is planned but is not implemented yet.
 
 ## Troubleshooting
 
