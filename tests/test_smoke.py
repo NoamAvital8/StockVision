@@ -19,6 +19,7 @@ def test_database_tables_are_created(app):
         "watchlist",
         "admin_user",
         "managed_symbol",
+        "stock_notification",
         "symbol_catalog",
         "symbol_request",
     ):

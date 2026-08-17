@@ -35,6 +35,12 @@ class User(UserMixin, db.Model):
         cascade="all, delete-orphan",
         lazy=True,
     )
+    stock_notifications = db.relationship(
+        "StockNotification",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        lazy=True,
+    )
     symbol_requests = db.relationship(
         "SymbolRequest",
         back_populates="user",
@@ -68,6 +74,63 @@ class Watchlist(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     stock_symbol = db.Column(db.String(16), nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
+class StockNotification(db.Model):
+    """Store one user's one-shot notification for a stock-price crossing."""
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "user_id",
+            "stock_symbol",
+            "condition_type",
+            "target_price",
+            name="uq_stock_notification_user_symbol_condition_price",
+        ),
+        db.CheckConstraint(
+            "condition_type IN ('price_above', 'price_below')",
+            name="ck_stock_notification_condition_type",
+        ),
+        db.CheckConstraint(
+            "position_status IN ('no_position', 'has_position')",
+            name="ck_stock_notification_position_status",
+        ),
+        db.CheckConstraint(
+            "target_price > 0",
+            name="ck_stock_notification_target_price_positive",
+        ),
+        db.CheckConstraint(
+            "last_observed_price IS NULL OR last_observed_price > 0",
+            name="ck_stock_notification_last_price_positive",
+        ),
+        db.CheckConstraint(
+            "length(trim(stock_symbol)) BETWEEN 1 AND 16",
+            name="ck_stock_notification_symbol_length",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id"),
+        nullable=False,
+        index=True,
+    )
+    stock_symbol = db.Column(db.String(16), nullable=False, index=True)
+    target_price = db.Column(db.Numeric(18, 4), nullable=False)
+    condition_type = db.Column(db.String(16), nullable=False)
+    position_status = db.Column(db.String(16), nullable=False)
+    last_observed_price = db.Column(db.Numeric(18, 4), nullable=True)
+    triggered_at = db.Column(db.DateTime, nullable=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+    user = db.relationship("User", back_populates="stock_notifications")
 
 
 class AdminUser(db.Model):
