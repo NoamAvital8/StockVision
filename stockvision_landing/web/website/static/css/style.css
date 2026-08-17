@@ -1603,6 +1603,121 @@ svg {
   margin-bottom: 22px;
 }
 
+.stock-detail-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.stock-detail-actions form {
+  margin: 0;
+}
+
+.notification-settings-shell {
+  width: min(920px, calc(100% - 32px));
+  margin: 0 auto;
+}
+
+.notification-settings-card {
+  padding: clamp(20px, 4vw, 34px);
+}
+
+.notification-settings-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 22px;
+}
+
+.notification-settings-heading h1,
+.notification-settings-heading p {
+  margin-top: 0;
+}
+
+.notification-preview-notice {
+  padding: 13px 15px;
+  margin-bottom: 22px;
+  color: #dce8ff;
+  border: 1px solid rgba(75, 141, 255, 0.34);
+  border-radius: 8px;
+  background: rgba(75, 141, 255, 0.1);
+  font-weight: 700;
+}
+
+.notification-settings-form {
+  display: grid;
+  gap: 22px;
+}
+
+.notification-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 18px;
+}
+
+.notification-field {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+  color: #eef4ff;
+  font-weight: 800;
+}
+
+.notification-field input,
+.notification-field select {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 12px;
+  color: #ffffff;
+  border: 1px solid rgba(129, 159, 213, 0.28);
+  border-radius: 8px;
+  outline: 0;
+  background: rgba(5, 12, 24, 0.76);
+  font: inherit;
+}
+
+.notification-field input[readonly] {
+  color: #b9c8e2;
+  background: rgba(12, 23, 42, 0.72);
+}
+
+.notification-field input:focus,
+.notification-field select:focus {
+  border-color: rgba(75, 141, 255, 0.72);
+  box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.14);
+}
+
+.notification-field small,
+.notification-form-help {
+  margin: 0;
+  color: var(--muted);
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.notification-enabled-option {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  gap: 9px;
+  color: #eef4ff;
+  font-weight: 800;
+}
+
+.notification-enabled-option input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--blue);
+}
+
+.notification-save-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.52;
+  transform: none;
+}
+
 .back-link,
 .login-hint {
   color: #a9c4ff;

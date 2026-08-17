@@ -13,6 +13,8 @@ investment advice.
 - Registration, login, logout, and protected user pages.
 - Werkzeug password hashing and Flask-Login sessions.
 - Persistent personal watchlists and a watchlist dashboard.
+- Authenticated notification setup for stocks in the user's watchlist only;
+  notification persistence and email delivery are not implemented yet.
 - Case-insensitive stock search by company name or symbol, plus detailed stock pages.
 - Historical candlestick charts with selectable time ranges.
 - Technical indicators, including RSI, CCI, ATR, moving averages, volume
@@ -231,6 +233,7 @@ coverage is added.
 | `/dashboard` | Signed in | Personal watchlist dashboard. |
 | `/stocks` | Public | Browse, search, and rank available stocks. |
 | `/stocks/<symbol>` | Public | Stock chart, indicators, and model predictions. |
+| `/stocks/<symbol>/notifications/new` | Signed in | Configure a notification preview for a stock in the user's watchlist only. |
 | `/stocks/search` | Public | Redirect a submitted symbol search. |
 | `/watchlist/<symbol>/add` | Signed in | Add a stock to the personal watchlist. |
 | `/watchlist/<symbol>/remove` | Signed in | Remove a stock from the watchlist. |
@@ -263,6 +266,18 @@ stockvision_landing/web/instance/stockvision.db
 Deleting that file removes local accounts, watchlists, symbol requests, and
 administrator changes. Model checkpoints and source stock CSV files are stored
 elsewhere in the repository.
+
+## Notification Rules
+
+- A user may open notification settings only for a stock already present in
+  that user's own watchlist. The server enforces this rule even when the route
+  is opened directly.
+- The current notification page is a non-persistent preview and does not send
+  email.
+- When notification persistence is implemented, removing a stock from the
+  watchlist must also remove every notification for that user and symbol.
+- The persistence work must include an integration test proving that removing
+  a watched stock also removes its notification records.
 
 ## Troubleshooting
 

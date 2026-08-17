@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | הגדרת התראה ל-{{ symbol }}{% endblock %}
+
+{% block content %}
+<main class="app-main notification-settings-shell">
+  <section class="content-panel notification-settings-card">
+    <div class="notification-settings-heading">
+      <div>
+        <p class="section-kicker">Stock Notifications</p>
+        <h1>הגדרת התראה ל-{{ symbol }}</h1>
+        <p>בחר מתי תרצה לקבל התראה על שינוי בהמלצת המניה.</p>
+      </div>
+      <a class="back-link" href="{{ url_for('views.stock_detail', symbol=symbol) }}">חזרה למניה</a>
+    </div>
+
+    <div class="notification-preview-notice" role="note">
+      ההגדרות עדיין אינן נשמרות ולא נשלח אימייל. השמירה תתווסף בשלב הבא.
+    </div>
+
+    <form class="notification-settings-form" aria-describedby="notification-preview-help">
+      <div class="notification-form-grid">
+        <label class="notification-field" for="notification-username">
+          <span>שם משתמש</span>
+          <input id="notification-username" name="username" type="text" value="{{ username }}" readonly>
+          <small>נלקח מהמשתמש המחובר ואינו ניתן לשינוי.</small>
+        </label>
+
+        <label class="notification-field" for="notification-symbol">
+          <span>סימול מניה</span>
+          <input id="notification-symbol" name="symbol" type="text" value="{{ symbol }}" readonly>
+          <small>ניתן להגדיר התראה רק למניה שכבר נמצאת במועדפים.</small>
+        </label>
+
+        <label class="notification-field" for="notification-position">
+          <span>האם יש לך פוזיציה במניה?</span>
+          <select id="notification-position" name="position_status" required>
+            <option value="no_position" selected>אין לי פוזיציה במניה</option>
+            <option value="has_position">יש לי פוזיציה במניה</option>
+          </select>
+          <small>ללא פוזיציה ברירת המחדל היא BUY; עם פוזיציה ברירת המחדל היא WAIT.</small>
+        </label>
+
+        <label class="notification-field" for="notification-rule-type">
+          <span>סוג ההתראה</span>
+          <select id="notification-rule-type" name="rule_type" required>
+            <option value="buy_signal" selected>ההמלצה משתנה ל-BUY</option>
+            <option value="wait_signal">ההמלצה משתנה ל-WAIT</option>
+          </select>
+          <small>סף מספרי יתווסף רק לאחר שנגדיר ערכים משמעותיים.</small>
+        </label>
+      </div>
+
+      <label class="notification-enabled-option" for="notification-enabled">
+        <input id="notification-enabled" name="is_enabled" type="checkbox" checked>
+        <span>ההתראה פעילה</span>
+      </label>
+
+      <p id="notification-preview-help" class="notification-form-help">
+        בעתיד כל משתמש יוכל להחזיק כלל יחיד מכל סוג עבור אותה מניה, ולהשהות אותו בלי למחוק.
+      </p>
+
+      <button class="cta-button cta-primary notification-save-button" type="button" disabled>
+        שמירת התראה תופעל בשלב הבא
+      </button>
+    </form>
+  </section>
+
+  <script>
+    /**
+     * Select the suggested alert rule for the user's position status.
+     *
+     * @param {Event} event - Change event emitted by the position selector.
+     * @returns {void} The function updates the rule selector in place.
+     */
+    function updateSuggestedNotificationRule(event) {
+      const ruleType = document.getElementById("notification-rule-type");
+      if (!ruleType) {
+        return;
+      }
+      ruleType.value = event.target.value === "has_position" ? "wait_signal" : "buy_signal";
+    }
+
+    const position = document.getElementById("notification-position");
+    if (position) {
+      position.addEventListener("change", updateSuggestedNotificationRule);
+    }
+  </script>
+</main>
+{% endblock %}

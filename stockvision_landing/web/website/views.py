@@ -14,6 +14,7 @@ from .services import symbol_service
 
 views = Blueprint("views", __name__)
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+MAX_WATCHLIST_STOCKS = 20
 
 
 @views.route("/")
@@ -215,10 +216,56 @@ def stock_detail(symbol):
     )
 
 
+@views.route("/stocks/<symbol>/notifications/new")
+@login_required
+def new_stock_notification(symbol: str) -> str:
+    """Render notification settings only for a stock in the user's watchlist.
+
+    The symbol is validated and normalized before the current user's watchlist
+    is queried. A user cannot configure a notification for another stock, even
+    by opening the notification URL directly. This preview does not persist a
+    notification or send email.
+
+    Args:
+        symbol: Stock symbol supplied by the notification-settings route.
+
+    Returns:
+        Rendered HTML containing the non-persistent notification form.
+    """
+    if not symbol_service.is_valid_symbol(symbol):
+        abort(400, description="The stock symbol is invalid.")
+    symbol = stock_service.normalize_symbol(symbol)
+
+    watchlist_item = Watchlist.query.filter_by(
+        user_id=current_user.id,
+        stock_symbol=symbol,
+    ).first()
+    if watchlist_item is None:
+        abort(
+            404,
+            description="Notifications require the stock to be in the user's watchlist.",
+        )
+
+    return render_template(
+        "notification_settings.html",
+        active_page="stocks",
+        username=current_user.username,
+        symbol=watchlist_item.stock_symbol,
+    )
+
+
 @views.route("/watchlist/<symbol>/add", methods=["POST"])
 @login_required
 @limiter.limit("30 per minute")
-def add_to_watchlist(symbol):
+def add_to_watchlist(symbol: str) -> Response:
+    """Add a supported stock to the authenticated user's watchlist.
+
+    Args:
+        symbol: Stock symbol supplied by the watchlist route.
+
+    Returns:
+        A redirect response with a status message describing the result.
+    """
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")
     symbol = stock_service.normalize_symbol(symbol)
@@ -229,6 +276,11 @@ def add_to_watchlist(symbol):
     ).first()
     if existing_item:
         flash("המניה כבר נמצאת במועדפים שלך.", "success")
+        return redirect_after_watchlist_action(symbol)
+
+    watchlist_count = Watchlist.query.filter_by(user_id=current_user.id).count()
+    if watchlist_count >= MAX_WATCHLIST_STOCKS:
+        flash("ניתן לעקוב אחר עד 20 מניות בלבד.", "error")
         return redirect_after_watchlist_action(symbol)
 
     db.session.add(Watchlist(user_id=current_user.id, stock_symbol=symbol))
@@ -245,7 +297,19 @@ def add_to_watchlist(symbol):
 @views.route("/watchlist/<symbol>/remove", methods=["POST"])
 @login_required
 @limiter.limit("30 per minute")
-def remove_from_watchlist(symbol):
+def remove_from_watchlist(symbol: str) -> Response:
+    """Remove a supported stock from the authenticated user's watchlist.
+
+    When notification persistence is implemented, this operation must also
+    remove every notification belonging to this user and symbol. An integration
+    test must verify that dependent notification records are removed.
+
+    Args:
+        symbol: Stock symbol supplied by the watchlist route.
+
+    Returns:
+        A redirect response confirming the removal from the watchlist.
+    """
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")
     symbol = stock_service.normalize_symbol(symbol)
