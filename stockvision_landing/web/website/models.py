@@ -178,8 +178,10 @@ class StockNotification(db.Model):
     The record stores an absolute target price and whether that price must be
     crossed upward or downward. ``last_observed_price`` supports transition
     detection, while a non-null ``triggered_at`` permanently marks the one-shot
-    notification as completed. Notification creation and price observation are
-    implemented by later service-layer steps.
+    notification as completed. Once triggered, the same row doubles as the
+    in-app notification: a non-null ``read_at`` marks that the user has seen it
+    on the notifications page. There is no re-arm field; a triggered rule must
+    be recreated to be notified again.
     """
 
     __table_args__ = (
@@ -225,6 +227,7 @@ class StockNotification(db.Model):
     position_status = db.Column(db.String(16), nullable=False)
     last_observed_price = db.Column(db.Numeric(18, 4), nullable=True)
     triggered_at = db.Column(db.DateTime, nullable=True)
+    read_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     updated_at = db.Column(
         db.DateTime,
