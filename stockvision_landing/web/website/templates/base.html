@@ -25,6 +25,7 @@
           <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
           {% if current_user.is_authenticated %}
           <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
+          <a class="{% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('views.notifications') }}">התראות{% if unread_notification_count %}<span class="nav-badge">{{ unread_notification_count }}</span>{% endif %}</a>
             {% if current_user.is_admin %}
             <a class="{% if active_page == 'admin' %}active{% endif %}" href="{{ url_for('admin.index') }}">ניהול</a>
             {% endif %}

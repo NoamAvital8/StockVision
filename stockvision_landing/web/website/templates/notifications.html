@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | התראות{% endblock %}
+
+{% block content %}
+<main class="app-main notifications-shell">
+  <section class="content-panel">
+    <div class="notification-settings-heading">
+      <div>
+        <p class="section-kicker">Stock Notifications</p>
+        <h1>ההתראות שלי</h1>
+        <p>ההתראות שהגדרת, כולל אלה שעדיין לא הופעלו.</p>
+      </div>
+    </div>
+
+    {% if notifications %}
+    <ul class="notifications-list">
+      {% for item in notifications %}
+      <li class="notification-item{% if not item.is_triggered %} pending{% elif not item.is_read %} unread{% endif %}">
+        <span class="notification-message">{{ item.message }}</span>
+        {% if item.is_triggered %}
+        <span class="notification-time">{{ item.triggered_at.strftime('%Y-%m-%d %H:%M') }}</span>
+        {% if not item.is_read %}
+        <form method="post" action="{{ url_for('views.mark_notification_read', notification_id=item.id) }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="cta-button cta-secondary" type="submit">סמן כנקרא</button>
+        </form>
+        {% endif %}
+        {% else %}
+        <span class="notification-status-pending">טרם הופעלה</span>
+        {% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p>עדיין לא הגדרת אף התראה.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

@@ -15,10 +15,11 @@
     </div>
 
     <div class="notification-preview-notice" role="note">
-      ההגדרות עדיין אינן נשמרות ולא נשלח אימייל. השמירה תתווסף בשלב הבא.
+      ניתן להגדיר עד 10 התראות. כל התראה חד-פעמית: היא תופעל פעם אחת בלבד, וכדי לקבל אותה שוב יש להגדיר אותה מחדש.
     </div>
 
-    <form class="notification-settings-form" aria-describedby="notification-preview-help">
+    <form class="notification-settings-form" method="post" aria-describedby="notification-preview-help">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="notification-form-grid">
         <label class="notification-field" for="notification-username">
           <span>שם משתמש</span>
@@ -38,53 +39,30 @@
             <option value="no_position" selected>אין לי פוזיציה במניה</option>
             <option value="has_position">יש לי פוזיציה במניה</option>
           </select>
-          <small>ללא פוזיציה ברירת המחדל היא BUY; עם פוזיציה ברירת המחדל היא WAIT.</small>
         </label>
 
-        <label class="notification-field" for="notification-rule-type">
+        <label class="notification-field" for="notification-condition">
           <span>סוג ההתראה</span>
-          <select id="notification-rule-type" name="rule_type" required>
-            <option value="buy_signal" selected>ההמלצה משתנה ל-BUY</option>
-            <option value="wait_signal">ההמלצה משתנה ל-WAIT</option>
+          <select id="notification-condition" name="condition_type" required>
+            <option value="price_above" selected>המחיר עולה מעל</option>
+            <option value="price_below">המחיר יורד מתחת ל-</option>
           </select>
-          <small>סף מספרי יתווסף רק לאחר שנגדיר ערכים משמעותיים.</small>
+        </label>
+
+        <label class="notification-field" for="notification-target-price">
+          <span>מחיר יעד ($)</span>
+          <input id="notification-target-price" name="target_price" type="number" min="0.01" step="0.01" required>
         </label>
       </div>
 
-      <label class="notification-enabled-option" for="notification-enabled">
-        <input id="notification-enabled" name="is_enabled" type="checkbox" checked>
-        <span>ההתראה פעילה</span>
-      </label>
-
       <p id="notification-preview-help" class="notification-form-help">
-        בעתיד כל משתמש יוכל להחזיק כלל יחיד מכל סוג עבור אותה מניה, ולהשהות אותו בלי למחוק.
+        לאחר שההתראה תופעל, ניתן יהיה לראות אותה בעמוד <a href="{{ url_for('views.notifications') }}">ההתראות</a>.
       </p>
 
-      <button class="cta-button cta-primary notification-save-button" type="button" disabled>
-        שמירת התראה תופעל בשלב הבא
+      <button class="cta-button cta-primary notification-save-button" type="submit">
+        שמירת התראה
       </button>
     </form>
   </section>
-
-  <script>
-    /**
-     * Select the suggested alert rule for the user's position status.
-     *
-     * @param {Event} event - Change event emitted by the position selector.
-     * @returns {void} The function updates the rule selector in place.
-     */
-    function updateSuggestedNotificationRule(event) {
-      const ruleType = document.getElementById("notification-rule-type");
-      if (!ruleType) {
-        return;
-      }
-      ruleType.value = event.target.value === "has_position" ? "wait_signal" : "buy_signal";
-    }
-
-    const position = document.getElementById("notification-position");
-    if (position) {
-      position.addEventListener("change", updateSuggestedNotificationRule);
-    }
-  </script>
 </main>
 {% endblock %}

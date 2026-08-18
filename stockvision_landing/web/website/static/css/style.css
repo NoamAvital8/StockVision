@@ -278,6 +278,21 @@ svg {
   white-space: nowrap;
 }
 
+.nav-badge {
+  display: inline-flex;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  margin-inline-start: 6px;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  border-radius: 999px;
+  background: var(--red);
+  font-size: 0.68rem;
+  font-weight: 900;
+}
+
 .report-menu {
   position: relative;
 }
@@ -1697,25 +1712,57 @@ svg {
   line-height: 1.6;
 }
 
-.notification-enabled-option {
-  display: inline-flex;
-  width: fit-content;
-  align-items: center;
-  gap: 9px;
-  color: #eef4ff;
-  font-weight: 800;
-}
-
-.notification-enabled-option input {
-  width: 18px;
-  height: 18px;
-  accent-color: var(--blue);
-}
-
 .notification-save-button:disabled {
   cursor: not-allowed;
   opacity: 0.52;
   transform: none;
+}
+
+.notifications-list {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notification-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 15px;
+  border: 1px solid rgba(129, 159, 213, 0.28);
+  border-radius: 8px;
+  background: rgba(12, 23, 42, 0.72);
+}
+
+.notification-item.unread {
+  border-color: rgba(75, 141, 255, 0.5);
+  background: rgba(75, 141, 255, 0.1);
+}
+
+.notification-item.pending {
+  opacity: 0.72;
+}
+
+.notification-status-pending {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.notification-message {
+  flex: 1 1 auto;
+  color: #eef4ff;
+  font-weight: 700;
+}
+
+.notification-time {
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
 }
 
 .back-link,
