@@ -155,11 +155,11 @@ def test_notification_settings_require_users_own_watchlist_stock(
     assert response.status_code == 404
 
 
-def test_notification_settings_render_agreed_fields_for_watchlist_stock(
+def test_notification_settings_render_persisted_form_fields_for_watchlist_stock(
     app: Flask,
     client: FlaskClient,
 ) -> None:
-    """Render the agreed non-persistent fields for a watched stock.
+    """Render the persistent target-price notification form for a watched stock.
 
     Args:
         app: Isolated Flask application using an in-memory database.
@@ -181,12 +181,13 @@ def test_notification_settings_render_agreed_fields_for_watchlist_stock(
     assert 'name="username" type="text" value="Alice" readonly' in html
     assert 'name="symbol" type="text" value="AAPL" readonly' in html
     assert 'name="position_status" required' in html
-    assert '<option value="buy_signal" selected>' in html
-    assert '<option value="wait_signal">' in html
-    assert 'name="is_enabled" type="checkbox" checked' in html
-    assert "שמירת התראה תופעל בשלב הבא" in html
-    assert "threshold" not in html.lower()
-    assert "prediction_pair" not in html
+    assert 'name="condition_type" required' in html
+    assert '<option value="price_above" selected>' in html
+    assert '<option value="price_below">' in html
+    assert 'name="target_price" type="number"' in html
+    assert 'method="post"' in html
+    assert "is_enabled" not in html
+    assert "rule_type" not in html
 
 
 def test_watched_stock_page_links_to_notification_settings(
