@@ -28,6 +28,7 @@ python -m pytest -q
 | 12 | `test_admin_identity_security.py` | Verified user-ID grants and CLI bootstrap | Unverified/unknown users rejected; unclaimed legacy email grants removed |
 | 13 | `test_health_endpoints.py` | Database, account-email worker, disabled/starting/healthy prediction, and independent liveness states | Missing schema/SMTP, stopped required worker, or failed enabled predictor returns readiness `503` |
 | 14 | `test_database_seed.py`, `test_database_service.py` | Catalog/foreign-key integrity, atomic first-run copying, and four-process serialized startup | Corrupt/incomplete databases and private token/throttle rows are rejected; runtime user data is never overwritten |
+| 15 | `test_unit_notification_service.py`, `test_notification_integration.py` | Rule creation, one-shot Observer-pattern price evaluation, list/mark-read, cascade deletes on watchlist removal and symbol deactivation, full save-to-read lifecycle | `invalid_target_price`/`invalid_condition_type`/`invalid_position_status`/`duplicate_notification`/`notification_limit_reached` errors, 10-per-user cap, `404` for another user's notification, `302` anonymous redirects |
 
 ## Deferred until the controls exist
 

@@ -14,9 +14,10 @@ investment advice.
 - One-use email-verification and forgot/reset-password links with defined expiry.
 - Werkzeug password hashing, password-reset session invalidation, and Flask-Login sessions.
 - Persistent personal watchlists and a watchlist dashboard.
-- Authenticated notification setup for stocks in the user's watchlist only,
-  plus a persistent one-shot price-notification data model. The form, observer,
-  and email delivery are not connected yet.
+- Authenticated one-shot price-target notifications for stocks in the user's
+  watchlist only: the save form, an Observer-pattern evaluator driven by the
+  live-prediction cycle, a 10-per-user cap, and an in-app notifications page
+  with unread tracking. Email delivery is not connected yet.
 - Case-insensitive stock search by company name or symbol, plus detailed stock pages.
 - Historical candlestick charts with selectable time ranges.
 - Technical indicators, including RSI, CCI, ATR, moving averages, volume
@@ -305,7 +306,11 @@ coverage is added.
 | `/dashboard` | Signed in | Personal watchlist dashboard. |
 | `/stocks` | Public | Browse, search, and rank available stocks. |
 | `/stocks/<symbol>` | Public | Stock chart, indicators, and model predictions. |
-| `/stocks/<symbol>/notifications/new` | Signed in | Configure a notification preview for a stock in the user's watchlist only. |
+| `/stocks/<symbol>/notifications/new` | Signed in | Render the notification form for a stock in the user's watchlist only. |
+| `/stocks/<symbol>/notifications/new` | Signed in, POST | Persist a one-shot price-target notification rule for that stock. |
+| `/notifications` | Signed in | List the current user's triggered notifications. |
+| `/notifications/<id>/read` | Signed in, POST | Mark one of the current user's notifications as read. |
+| `/api/notifications` | Signed in | Return the current user's triggered notifications and unread count as JSON. |
 | `/stocks/search` | Public | Redirect a submitted symbol search. |
 | `/watchlist/<symbol>/add` | Signed in | Add a stock to the personal watchlist. |
 | `/watchlist/<symbol>/remove` | Signed in | Remove a stock from the watchlist. |
@@ -363,27 +368,41 @@ mutable state in its named volume instead.
 - Notifications use an absolute target price, not a percentage change or a
   BUY/WAIT model recommendation.
 - Each record stores whether the price must cross above or below its target,
-  the last observed price, and the time it was triggered.
+  the last observed price, the time it was triggered, and the time the user
+  read it in-app (`read_at`).
 - Notifications are one-shot. After `triggered_at` is stored, the notification
-  must never trigger again. There is no `is_enabled` field.
+  must never trigger again. There is no `is_enabled` field; to be notified
+  again the user must create a new rule.
 - Exact duplicates are rejected per user, symbol, direction, and target price.
+- A user may hold at most 10 notification rules at a time; the save endpoint
+  rejects an 11th with a clean error rather than a database trigger.
 - Deleting a user through the application deletes that user's watchlist and
   notification records.
-- The current notification page remains a non-persistent preview and does not
-  send email. Saving rules, the 10-notification-per-user limit, and deletion of
-  a stock's notifications when it leaves the watchlist are later service steps.
-- The watchlist-removal step must include an integration test proving that all
-  notifications for the removed user/symbol pair are deleted without affecting
-  another user.
+- Removing a stock from a user's watchlist deletes that user's notifications
+  for it; an integration test proves this does not affect another user's
+  notifications for the same symbol.
+- Deactivating a symbol site-wide (administrator action) deletes every user's
+  watchlist entries and notifications for it, since the site stops tracking
+  its price.
+- The `/notifications` page lists every rule the current user defined, most
+  recently defined first, each shown with its own status: pending rules show
+  "טרם הופעלה" (not triggered yet), triggered rules show the fired message
+  and time. Only triggered, unread rules add to the nav-bar badge and get a
+  mark-as-read button. `GET /api/notifications` returns the same data as
+  JSON (each row has a `triggered` flag), and `POST /notifications/<id>/read`
+  marks one triggered rule read; both are scoped to the signed-in user only.
 
-### Planned Observer flow
+### Observer flow
 
-The notification evaluator will use the Observer Pattern rather than a polling
-worker. After the live-price service publishes a newly completed price, it will
-notify the evaluator about only the changed symbols. The evaluator will compare
-that price with pending notification records, create at most one delivery event
-for a target crossing, and ignore records that already have `triggered_at`.
-This observer connection is planned but is not implemented yet.
+The notification evaluator uses the Observer Pattern instead of a polling
+worker. After each live-prediction cycle, `LivePredictionService` calls every
+registered observer with only that cycle's updated close prices. The
+registered `NotificationEvaluator` queries pending (`triggered_at IS NULL`)
+rules for just those symbols, using the existing index on `stock_symbol`, and
+compares each rule's target against the previous and new price. A rule's
+first observation only records a baseline, so a rule created after the price
+already passed its target does not fire immediately; a later crossing sets
+`triggered_at` exactly once.
 
 ## Troubleshooting
 
@@ -432,7 +451,8 @@ normally require an app password rather than the account's regular password.
   add a production WSGI server.
 - Implement the required online forum, media posts/comments, reactions,
   direct messaging, persistent chat history, and live notifications.
-- Add email/web alerts for significant watchlist recommendations.
+- Add email delivery for triggered price-target notifications (in-app
+  delivery is implemented).
 - Schedule the existing Nasdaq symbol-directory refresh and complete
   feature/model onboarding for newly requested stocks.
 - Add large production stress and multi-service failure tests.
