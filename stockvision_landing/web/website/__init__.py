@@ -171,7 +171,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         if not test_config or "EMAIL_VERIFICATION_REQUIRED" not in test_config:
             app.config["EMAIL_VERIFICATION_REQUIRED"] = False
 
-    from .services import database_service
+    from .services import database_service, email_service
 
     uses_default_runtime_database = (
         app.config["SQLALCHEMY_DATABASE_URI"]
@@ -342,6 +342,17 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             symbol_service.ensure_symbol_request_company_name_column()
             symbol_service.seed_admin_and_symbols()
             active_symbols = symbol_service.get_active_symbols()
+
+        if (
+            app.config["EMAIL_VERIFICATION_REQUIRED"]
+            and not app.config["TESTING"]
+            and not email_service.smtp_configuration_is_ready()
+        ):
+            app.logger.warning(
+                "EMAIL_VERIFICATION_REQUIRED is enabled but SMTP settings are "
+                "incomplete; verification and password-reset emails will not "
+                "be delivered. Set SMTP_* in stockvision_landing/.env."
+            )
 
     from .services.account_email_dispatcher import AccountEmailDispatcher
 
