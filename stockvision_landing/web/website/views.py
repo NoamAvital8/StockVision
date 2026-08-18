@@ -9,6 +9,7 @@ from .models import BugReport, ManagedSymbol, SymbolRequest, Watchlist, utc_now
 from .services import database_service
 from .services import email_service
 from .services import live_prediction_service
+from .services import notification_service
 from .services import report_service
 from .services import stock_service
 from .services import symbol_service
@@ -20,6 +21,13 @@ from .services.account_email_dispatcher import (
 views = Blueprint("views", __name__)
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 MAX_WATCHLIST_STOCKS = 20
+NOTIFICATION_ERROR_MESSAGES = {
+    "invalid_target_price": "מחיר היעד אינו תקין.",
+    "invalid_condition_type": "סוג ההתראה אינו תקין.",
+    "invalid_position_status": "סטטוס הפוזיציה אינו תקין.",
+    "notification_limit_reached": "ניתן להגדיר עד 10 התראות בלבד.",
+    "duplicate_notification": "כבר קיימת התראה זהה עבור מניה זו.",
+}
 
 
 @views.route("/")
@@ -259,6 +267,144 @@ def new_stock_notification(symbol: str) -> str:
     )
 
 
+@views.route("/stocks/<symbol>/notifications/new", methods=["POST"])
+@login_required
+@limiter.limit("20 per minute")
+def save_stock_notification(symbol: str) -> Response:
+    """Persist a one-shot stock-price notification rule for the current user.
+
+    The symbol must already be in the current user's watchlist, mirroring the
+    same ownership check as the form-rendering route.
+
+    :param symbol: Stock symbol supplied by the notification-settings route.
+    :return: A redirect back to the notification-settings page with a status
+        message describing the result.
+    """
+    if not symbol_service.is_valid_symbol(symbol):
+        abort(400, description="The stock symbol is invalid.")
+    symbol = stock_service.normalize_symbol(symbol)
+
+    watchlist_item = Watchlist.query.filter_by(
+        user_id=current_user.id,
+        stock_symbol=symbol,
+    ).first()
+    if watchlist_item is None:
+        abort(
+            404,
+            description="Notifications require the stock to be in the user's watchlist.",
+        )
+
+    try:
+        notification_service.create_stock_notification(
+            user_id=current_user.id,
+            stock_symbol=watchlist_item.stock_symbol,
+            target_price=request.form.get("target_price", ""),
+            condition_type=request.form.get("condition_type", ""),
+            position_status=request.form.get("position_status", ""),
+        )
+    except notification_service.NotificationValidationError as error:
+        flash(
+            NOTIFICATION_ERROR_MESSAGES.get(error.code, str(error)),
+            "error",
+        )
+        return redirect(url_for("views.new_stock_notification", symbol=symbol))
+
+    flash("ההתראה נשמרה בהצלחה.", "success")
+    return redirect(url_for("views.new_stock_notification", symbol=symbol))
+
+
+@views.route("/notifications")
+@login_required
+def notifications() -> str:
+    """Render every stock-price notification rule the current user defined.
+
+    Includes rules that have not triggered yet, each shown with its own
+    status, so the user can confirm a save even before it fires.
+
+    :param: None. The authenticated user is read from the session.
+    :return: Rendered HTML listing all rules, most recently defined first.
+    """
+    items = notification_service.list_notifications_for_user(current_user.id)
+    view_items = [
+        {
+            "id": item.id,
+            "message": (
+                notification_service.format_notification_message(item)
+                if item.triggered_at is not None
+                else notification_service.format_pending_message(item)
+            ),
+            "is_triggered": item.triggered_at is not None,
+            "triggered_at": item.triggered_at,
+            "created_at": item.created_at,
+            "is_read": item.read_at is not None,
+        }
+        for item in items
+    ]
+    return render_template(
+        "notifications.html",
+        active_page="notifications",
+        notifications=view_items,
+    )
+
+
+@views.route("/notifications/<int:notification_id>/read", methods=["POST"])
+@login_required
+@limiter.limit("60 per minute")
+def mark_notification_read(notification_id: int) -> Response:
+    """Mark one of the current user's triggered notifications as read.
+
+    :param notification_id: Primary key of the notification to mark read.
+    :return: A redirect back to the notifications page. Aborts with HTTP 404
+        when the notification does not belong to the current user.
+    """
+    marked = notification_service.mark_notification_read(
+        current_user.id,
+        notification_id,
+    )
+    if not marked:
+        abort(404, description="Notification not found for this user.")
+    return redirect(url_for("views.notifications"))
+
+
+@views.route("/api/notifications")
+@login_required
+@limiter.limit("60 per minute")
+def notifications_api() -> Response:
+    """Return every notification rule the current user defined as JSON.
+
+    :param: None. The authenticated user is read from the session.
+    :return: JSON payload containing all rules (pending and triggered) and
+        the unread count of triggered ones.
+    """
+    items = notification_service.list_notifications_for_user(current_user.id)
+    return jsonify(
+        {
+            "notifications": [
+                {
+                    "id": item.id,
+                    "symbol": item.stock_symbol,
+                    "message": (
+                        notification_service.format_notification_message(item)
+                        if item.triggered_at is not None
+                        else notification_service.format_pending_message(item)
+                    ),
+                    "triggered": item.triggered_at is not None,
+                    "triggered_at": (
+                        item.triggered_at.isoformat()
+                        if item.triggered_at is not None
+                        else None
+                    ),
+                    "read": item.read_at is not None,
+                }
+                for item in items
+            ],
+            "unread_count": notification_service.count_unread_notifications(
+                current_user.id
+            ),
+        }
+    )
+
+
 @views.route("/watchlist/<symbol>/add", methods=["POST"])
 @login_required
 @limiter.limit("30 per minute")
@@ -305,9 +451,9 @@ def add_to_watchlist(symbol: str) -> Response:
 def remove_from_watchlist(symbol: str) -> Response:
     """Remove a supported stock from the authenticated user's watchlist.
 
-    When notification persistence is implemented, this operation must also
-    remove every notification belonging to this user and symbol. An integration
-    test must verify that dependent notification records are removed.
+    This also removes every notification this user holds for the symbol, so
+    a removed watchlist stock cannot leave orphaned notification rules
+    behind.
 
     Args:
         symbol: Stock symbol supplied by the watchlist route.
@@ -324,6 +470,10 @@ def remove_from_watchlist(symbol: str) -> Response:
     ).first()
     if item:
         db.session.delete(item)
+        notification_service.delete_notifications_for_user_symbol(
+            current_user.id,
+            symbol,
+        )
         db.session.commit()
         flash("המניה הוסרה מהמועדפים.", "success")
     else:

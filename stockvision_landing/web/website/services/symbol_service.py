@@ -14,8 +14,11 @@ from ..models import (
     ManagedSymbol,
     SymbolCatalog,
     SymbolRequest,
+    Watchlist,
     utc_now,
 )
+
+from . import notification_service
 
 try:
     import yfinance as yf
@@ -652,6 +655,10 @@ def activate_symbol(
 def deactivate_symbol(symbol: object) -> bool:
     """Deactivate an active managed stock symbol.
 
+    Also removes the symbol from every user's watchlist and deletes every
+    user's notifications for it, since the site stops tracking its price
+    once deactivated.
+
     Args:
         symbol: Stock symbol to normalize and deactivate.
 
@@ -663,5 +670,7 @@ def deactivate_symbol(symbol: object) -> bool:
     if managed is None or not managed.is_active:
         return False
     managed.is_active = False
+    Watchlist.query.filter_by(stock_symbol=symbol).delete()
+    notification_service.delete_notifications_for_symbol(symbol)
     db.session.commit()
     return True
