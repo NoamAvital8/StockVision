@@ -200,7 +200,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     from .admin import admin
     from .auth import auth
     from .models import AdminUser, User
-    from .services import symbol_service
+    from .services import notification_service, symbol_service
     from .views import views
 
     @login_manager.user_loader
@@ -329,6 +329,22 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         """
         return {"bug_report_idempotency_key": secrets.token_hex(32)}
 
+    @app.context_processor
+    def inject_unread_notification_count() -> dict[str, int]:
+        """Provide the signed-in user's unread notification count to templates.
+
+        :param: None.
+        :return: Template context containing the unread notification count,
+            zero for an anonymous visitor.
+        """
+        if not current_user.is_authenticated:
+            return {"unread_notification_count": 0}
+        return {
+            "unread_notification_count": notification_service.count_unread_notifications(
+                current_user.id
+            )
+        }
+
     with app.app_context():
         startup_lock = (
             database_service.runtime_database_lock(db_path)
@@ -340,6 +356,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             database_service.ensure_account_schema()
             symbol_service.ensure_symbol_catalog_indexes()
             symbol_service.ensure_symbol_request_company_name_column()
+            notification_service.ensure_read_at_column()
             symbol_service.seed_admin_and_symbols()
             active_symbols = symbol_service.get_active_symbols()
 
@@ -375,6 +392,22 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         symbols=active_symbols,
     )
     app.extensions["live_prediction_service"] = prediction_service
+
+    from .services.notification_service import NotificationEvaluator
+
+    notification_evaluator = NotificationEvaluator(app.logger)
+
+    def _evaluate_stock_notifications(prices: dict[str, float]) -> None:
+        """Run the notification evaluator inside this app's context.
+
+        :param prices: Mapping of stock symbol to newly observed close price
+            for one live-prediction cycle.
+        :return: None.
+        """
+        with app.app_context():
+            notification_evaluator.on_prices_updated(prices)
+
+    prediction_service.add_observer(_evaluate_stock_notifications)
     if app.config["LIVE_PREDICTIONS_ENABLED"]:
         prediction_service.start()
     if not app.config["TESTING"]:

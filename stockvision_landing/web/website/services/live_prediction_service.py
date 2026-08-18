@@ -8,7 +8,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -221,6 +221,7 @@ class LivePredictionService:
             if symbols is not None
             else self._read_configured_symbols()
         )
+        self._observers: list[Callable[[dict[str, float]], None]] = []
         self._predictions: dict[str, dict[str, object]] = {}
         self._status: dict[str, object] = {
             "phase": "not_started",
@@ -285,6 +286,40 @@ class LivePredictionService:
 
     def stop(self) -> None:
         self._stop_event.set()
+
+    def add_observer(self, observer: Callable[[dict[str, float]], None]) -> None:
+        """Register a callback invoked with each cycle's updated close prices.
+
+        :param observer: Callable receiving a mapping of stock symbol to
+            newly observed close price, for only the symbols updated in that
+            cycle. Registered observers are not invoked for a cycle that
+            produced no updates.
+        :return: None.
+        """
+        with self._lock:
+            self._observers.append(observer)
+
+    def _notify_observers(self, prices: dict[str, float]) -> None:
+        """Invoke every registered observer with one cycle's updated prices.
+
+        A failing observer is logged and skipped so it cannot interrupt the
+        live-prediction cycle or block other observers.
+
+        :param prices: Mapping of stock symbol to newly observed close price
+            for the symbols updated in this cycle.
+        :return: None.
+        """
+        if not prices:
+            return
+        with self._lock:
+            observers = list(self._observers)
+        for observer in observers:
+            try:
+                observer(prices)
+            except Exception:
+                self.logger.exception(
+                    "A live-prediction price observer raised an exception"
+                )
 
     def status_snapshot(self) -> dict[str, object]:
         """Return a detached status snapshot including current worker liveness.
@@ -750,6 +785,7 @@ class LivePredictionService:
             len(successful_symbols),
             duration,
         )
+        self._notify_observers(close_prices)
         return True
 
     def _load_persisted_predictions(self) -> None:
