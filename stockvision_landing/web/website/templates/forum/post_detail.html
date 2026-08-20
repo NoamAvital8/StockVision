@@ -18,6 +18,13 @@
         <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at.strftime('%d/%m/%Y %H:%M') }}</time>
       </div>
     </header>
+    {% if post.image_filename %}
+      <img
+        class="forum-topic-image"
+        src="{{ url_for('forum.uploaded_image', filename=post.image_filename) }}"
+        alt=""
+      >
+    {% endif %}
     <p class="forum-topic-body">{{ post.body }}</p>
     <footer class="forum-topic-actions">
       <span>{{ post.likes|length }} לייקים</span>

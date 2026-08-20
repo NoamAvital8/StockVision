@@ -20,3 +20,4 @@ python-dotenv
 filelock
 psycopg[binary]>=3.2,<4
 pywebpush>=2.0,<3
+Pillow>=10,<12

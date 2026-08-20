@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 import click
-from flask import Flask, Response
+from flask import Flask, Response, jsonify, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_login import LoginManager, current_user
@@ -15,6 +15,7 @@ from flask_wtf.csrf import CSRFProtect
 from dotenv import load_dotenv
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+from werkzeug.exceptions import HTTPException
 
 
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
@@ -124,7 +125,14 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     )
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
     app.config["STOCKVISION_SERVICE_ROLE"] = service_role
-    app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024
+    app.config["MAX_CONTENT_LENGTH"] = int(
+        os.environ.get("MAX_REQUEST_BYTES", str(3 * 1024 * 1024))
+    )
+    app.config["FORUM_IMAGE_MAX_BYTES"] = int(
+        os.environ.get("FORUM_IMAGE_MAX_BYTES", str(2 * 1024 * 1024))
+    )
+    app.config["FORUM_UPLOAD_DIR"] = str(instance_path / "forum_uploads")
+    Path(app.config["FORUM_UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     app.config["WTF_CSRF_ENABLED"] = True
     app.config["RATELIMIT_ENABLED"] = True
     app.config["RATELIMIT_STORAGE_URI"] = os.environ.get(
@@ -359,6 +367,44 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             )
         return response
 
+    def _client_prefers_json_error() -> bool:
+        """Decide whether the current request expects a JSON error body.
+        True when the request body was JSON or the client's Accept header
+        explicitly prefers application/json over text/html; False for an
+        ordinary browser page load, which keeps Flask's normal HTML error
+        page unchanged.
+        :return: Whether the response should use the JSON error envelope.
+        """
+        if request.is_json:
+            return True
+        accept = request.accept_mimetypes
+        json_quality = accept.quality("application/json")
+        html_quality = accept.quality("text/html")
+        return json_quality > 0 and json_quality >= html_quality
+
+    @app.errorhandler(HTTPException)
+    def handle_http_exception(error: HTTPException) -> Response | HTTPException:
+        """Return one consistent error envelope for every aborted request an
+        API-style client can see, instead of leaving some status codes
+        (404/409/413/429/...) on Flask's default HTML error page while
+        others already returned JSON.
+        :param error: The HTTP exception Flask/Werkzeug is about to render.
+        :return: A JSON error body for JSON-preferring clients; the
+            exception's normal HTML response is returned unchanged for
+            ordinary browser requests.
+        """
+        if not _client_prefers_json_error():
+            return error
+        code_slug = (error.name or "error").strip().lower().replace(" ", "_").replace("-", "_")
+        response = jsonify(
+            {
+                "error": code_slug,
+                "message": error.description or error.name,
+            }
+        )
+        response.status_code = error.code or 500
+        return response
+
     @app.context_processor
     def inject_bug_report_idempotency_key() -> dict[str, str]:
         """Provide a unique bug-report submission key to rendered templates.
@@ -386,6 +432,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
                 / "stockvision_seed.db",
             )
             database_service.ensure_account_schema()
+            database_service.ensure_forum_schema()
             symbol_service.ensure_symbol_catalog_indexes()
             symbol_service.ensure_symbol_request_company_name_column()
             symbol_service.seed_admin_and_symbols()

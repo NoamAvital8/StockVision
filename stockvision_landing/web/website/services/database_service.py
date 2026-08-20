@@ -584,3 +584,23 @@ def ensure_account_schema() -> None:
         )
     )
     db.session.commit()
+
+
+def ensure_forum_schema() -> None:
+    """Add the optional forum-post image column to an existing deployment.
+    create_all only creates missing tables, so a forum_post table created
+    before image attachments existed is upgraded in place with a nullable
+    image_filename column; a fresh database already has it from the current
+    model definition.
+    :return: Nothing.
+    """
+    schema = inspect(db.engine)
+    if "forum_post" not in schema.get_table_names():
+        return
+    columns = {column["name"] for column in schema.get_columns("forum_post")}
+    if "image_filename" in columns:
+        return
+    db.session.execute(
+        text("ALTER TABLE forum_post ADD COLUMN image_filename VARCHAR(80)")
+    )
+    db.session.commit()

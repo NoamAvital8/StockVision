@@ -36,6 +36,7 @@ class ForumPost(db.Model):
     )
     subject = db.Column(db.String(160), nullable=False)
     body = db.Column(db.Text, nullable=False)
+    image_filename = db.Column(db.String(80), nullable=True)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
     updated_at = db.Column(
         db.DateTime,

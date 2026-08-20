@@ -2,21 +2,29 @@
 
 from __future__ import annotations
 
+import io
 import re
+import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from flask import (
     Blueprint,
     Response,
     abort,
+    current_app,
     flash,
     redirect,
     render_template,
     request,
+    send_from_directory,
     url_for,
 )
 from flask_login import current_user, login_required
+from PIL import Image, UnidentifiedImageError
 from sqlalchemy.exc import IntegrityError
+from werkzeug.datastructures import FileStorage
+from werkzeug.utils import secure_filename
 
 from . import db, limiter
 from .forum_models import (
@@ -34,10 +42,27 @@ POSTS_PER_PAGE = 30
 MAX_SUBJECT_LENGTH = 160
 MAX_POST_BODY_LENGTH = 10_000
 MAX_COMMENT_BODY_LENGTH = 5_000
+ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
+# Any genuine photo is far under this; a header claiming more pixels than
+# this is treated as a decompression-bomb attempt regardless of file size.
+MAX_FORUM_IMAGE_PIXELS = 40_000_000
 
 
 class ForumValidationError(ValueError):
     """Signal that user-supplied forum content is invalid."""
+
+
+class ForumImageError(ForumValidationError):
+    """Signal that an uploaded forum image failed validation.
+    Carries the HTTP status code the route should respond with, since
+    different failures (unsupported type, oversized file, corrupt or
+    bomb-like image data) map to different, more specific status codes than
+    a plain validation error.
+    """
+
+    def __init__(self, message: str, *, status_code: int = 400) -> None:
+        super().__init__(message)
+        self.status_code = status_code
 
 
 @dataclass(slots=True)
@@ -66,6 +91,65 @@ def _normalized_body(raw_body: str, *, maximum_length: int) -> str:
     if len(body) > maximum_length:
         raise ForumValidationError("התוכן ארוך מדי.")
     return body
+
+
+def _store_forum_image(file_storage: FileStorage | None) -> str | None:
+    """Validate an optional post image and persist it under the forum
+    upload directory. Rejects a disguised non-image file (wrong magic
+    bytes behind an image extension), an oversized upload, and an image
+    whose declared pixel dimensions are large enough to be a
+    decompression-bomb attempt, without ever fully decoding attacker
+    controlled pixel data into memory.
+    :param file_storage: The image multipart field from the post form, or
+        an empty field when the author did not attach a file.
+    :return: The randomly generated stored filename, or None when no file
+        was supplied.
+    :raises ForumImageError: If the extension is not an allowed image type
+        (415), the file exceeds the configured size limit (413), or the
+        bytes do not decode as a genuine, safely sized image (422).
+    """
+    if file_storage is None or not file_storage.filename:
+        return None
+
+    safe_name = secure_filename(file_storage.filename)
+    extension = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else ""
+    if extension not in ALLOWED_IMAGE_EXTENSIONS:
+        raise ForumImageError(
+            "סוג הקובץ אינו נתמך. ניתן להעלות PNG, JPG, GIF או WEBP בלבד.",
+            status_code=415,
+        )
+
+    max_bytes = current_app.config["FORUM_IMAGE_MAX_BYTES"]
+    raw_bytes = file_storage.stream.read(max_bytes + 1)
+    if not raw_bytes:
+        raise ForumImageError("הקובץ שהועלה ריק.", status_code=400)
+    if len(raw_bytes) > max_bytes:
+        raise ForumImageError(
+            f"הקובץ גדול מדי. הגודל המרבי המותר הוא {max_bytes // (1024 * 1024)}MB.",
+            status_code=413,
+        )
+
+    try:
+        with Image.open(io.BytesIO(raw_bytes)) as image:
+            width, height = image.size
+            if width * height > MAX_FORUM_IMAGE_PIXELS:
+                raise ForumImageError(
+                    "רזולוציית התמונה חריגה מדי.",
+                    status_code=422,
+                )
+            image.verify()
+    except ForumImageError:
+        raise
+    except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
+        raise ForumImageError(
+            "הקובץ אינו תמונה תקינה.",
+            status_code=422,
+        ) from exc
+
+    stored_name = f"{uuid.uuid4().hex}.{extension}"
+    upload_dir = Path(current_app.config["FORUM_UPLOAD_DIR"])
+    (upload_dir / stored_name).write_bytes(raw_bytes)
+    return stored_name
 
 
 def _requested_page() -> int:
@@ -207,19 +291,40 @@ def create_post() -> Response | tuple[str, int]:
     try:
         subject = _normalized_subject(raw_subject)
         body = _normalized_body(raw_body, maximum_length=MAX_POST_BODY_LENGTH)
+        image_filename = _store_forum_image(request.files.get("image"))
     except ForumValidationError as exc:
         flash(str(exc), "error")
         return _render_index(
-            status_code=400,
+            status_code=getattr(exc, "status_code", 400),
             draft_subject=raw_subject.strip(),
             draft_body=raw_body.strip(),
         )
 
-    post = ForumPost(author_id=current_user.id, subject=subject, body=body)
+    post = ForumPost(
+        author_id=current_user.id,
+        subject=subject,
+        body=body,
+        image_filename=image_filename,
+    )
     db.session.add(post)
     db.session.commit()
     flash("הדיון פורסם בהצלחה.", "success")
     return redirect(url_for("forum.post_detail", post_id=post.id))
+
+
+@forum.get("/uploads/<path:filename>")
+@limiter.limit("240 per minute")
+def uploaded_image(filename: str) -> Response:
+    """Serve one previously validated and stored forum post image.
+    send_from_directory rejects any path-traversal attempt in filename
+    before this view runs, and only stored, randomly generated names live
+    in the upload directory in the first place.
+    :param filename: Stored filename produced by _store_forum_image.
+    :return: The stored image file, served read-only from the forum upload
+        directory.
+    """
+    upload_dir = current_app.config["FORUM_UPLOAD_DIR"]
+    return send_from_directory(upload_dir, filename)
 
 
 @forum.get("/posts/<int:post_id>")

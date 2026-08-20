@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import pytest
 from flask import Flask
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 
 from website import db
 from website.models import (
@@ -237,7 +237,13 @@ def test_stock_notification_rejects_invalid_database_values(
         values[field_name] = invalid_value
         db.session.add(StockNotification(**values))
 
-        with pytest.raises(IntegrityError):
+        # An over-length stock_symbol can be rejected two ways depending on
+        # the database: SQLite has no VARCHAR(16) width enforcement, so
+        # only the CHECK constraint fires (IntegrityError); PostgreSQL
+        # enforces the column width first and raises DataError before the
+        # CHECK constraint runs. Both mean the same thing: invalid content
+        # was rejected.
+        with pytest.raises((IntegrityError, DataError)):
             db.session.commit()
         db.session.rollback()
 

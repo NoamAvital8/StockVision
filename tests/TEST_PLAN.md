@@ -23,7 +23,8 @@ Run all tests from the repository root:
 | Price notification rules | `test_notification_service.py`, `test_notification_routes.py` | Any active stock, Hebrew directions, one-per-direction uniqueness, 10-rule cap, email/push choice, crossings | Duplicate direction, inactive stock, bad target, missing/foreign subscription, unauthorized deletion, unsafe endpoint |
 | Durable notification delivery | `test_notification_dispatcher.py` | Email/push delivery, completion and stale-claim recovery | Transient retry/backoff, permanent expired-push revocation |
 | Lifecycle and BUY events | `test_notification_lifecycle.py`, `test_notification_service.py` | Publication evaluates price and BUY transitions; stock removal queues per-owner events | Repeat BUY/idempotency, out-of-order price, transactional removal rollback, legacy-schema migration |
-| Forum | `test_forum_models.py`, `test_forum_integration.py` | Discussions, nested replies, likes, scoped notifications, Web Push selection, persistence | Auth, validation, XSS escaping, cross-post parent, ownership/deletion, self-notification, duplicate likes, rate limit |
+| Forum | `test_forum_models.py`, `test_forum_integration.py`, `test_forum_security_hardening.py` | Discussions, nested replies, likes, scoped notifications, Web Push selection, persistence, optional post image upload/serving | Auth, validation, XSS escaping, cross-post parent, ownership/deletion, self-notification, duplicate likes, rate limit, SQL-injection payloads, disguised/unsupported/oversized image uploads, image decompression bombs, upload path traversal |
+| Global error handling | `test_error_handling.py` | Consistent `{"error": ..., "message": ...}` envelope for JSON-preferring clients across 403/404/429 | Ordinary browser requests keep the unmodified default HTML error page |
 | Admin and symbol requests | `test_admin_security_integration.py`, `test_admin_and_symbol_requests.py` | Catalog management, provider verification, promotion, requests | Forbidden actions, invalid/unverifiable/duplicate symbol and provider outage |
 | Bug reports | `test_bug_report_integration.py`, `test_unit_report_service.py` | Authenticated delivery and idempotency | Short/oversized report, unsafe redirect, SMTP/configuration failure |
 | Database bootstrap | `test_database_seed.py`, `test_database_service.py` | Public-only seed import, foreign keys, serialized multiprocess startup | Corrupt/incomplete seed, private-row rejection, no runtime overwrite |
@@ -42,6 +43,12 @@ Run all tests from the repository root:
   atomic throttling/startup tests.
 - Security: authentication gates, CSRF, rate limits, cookies/headers, XSS,
   ownership/IDOR, token secrecy, request-size limits and sanitized failures.
+
+The default suite runs against in-memory SQLite for speed. CI additionally
+runs the entire suite a second way, against a real ephemeral PostgreSQL
+service container (set `TEST_DATABASE_URL` to opt into this locally), since
+some constraints — for example `VARCHAR` column width — are enforced
+differently by SQLite and PostgreSQL and only the latter matches production.
 
 ## Docker/CI operational tests
 

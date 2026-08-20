@@ -16,10 +16,29 @@ jobs:
   tests:
     name: Python 3.11 tests
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Running against a real PostgreSQL service container (see below) is
+    # slower than the local default SQLite database, so this keeps a wider
+    # safety margin than the previous SQLite-only timeout.
+    timeout-minutes: 45
     env:
       LIVE_PREDICTIONS_ENABLED: "0"
       SECRET_KEY: ci-only-test-secret
+      TEST_DATABASE_URL: postgresql+psycopg://stockvision:ci-test-password@localhost:5432/stockvision_test
+
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: stockvision_test
+          POSTGRES_USER: stockvision
+          POSTGRES_PASSWORD: ci-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U stockvision -d stockvision_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
 
     steps:
       - name: Check out repository

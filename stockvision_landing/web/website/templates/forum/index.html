@@ -28,6 +28,16 @@
                 <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at.strftime('%d/%m/%Y %H:%M') }}</time>
               </div>
               <h3><a href="{{ url_for('forum.post_detail', post_id=post.id) }}">{{ post.subject }}</a></h3>
+              {% if post.image_filename %}
+                <a href="{{ url_for('forum.post_detail', post_id=post.id) }}">
+                  <img
+                    class="forum-post-thumbnail"
+                    src="{{ url_for('forum.uploaded_image', filename=post.image_filename) }}"
+                    alt=""
+                    loading="lazy"
+                  >
+                </a>
+              {% endif %}
               <p class="forum-post-excerpt">{{ post.body }}</p>
               <div class="forum-card-stats">
                 <span>{{ post.comments|length }} תגובות</span>
@@ -60,7 +70,12 @@
     <aside class="forum-compose-card" aria-labelledby="forum-compose-title">
       {% if current_user.is_authenticated %}
         <h2 id="forum-compose-title">פתיחת דיון</h2>
-        <form action="{{ url_for('forum.create_post') }}" method="post" class="forum-form">
+        <form
+          action="{{ url_for('forum.create_post') }}"
+          method="post"
+          class="forum-form"
+          enctype="multipart/form-data"
+        >
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <label for="forum-subject">נושא</label>
           <input
@@ -80,6 +95,8 @@
             rows="9"
             required
           >{{ draft_body }}</textarea>
+          <label for="forum-image">תמונה (לא חובה, PNG/JPG/GIF/WEBP)</label>
+          <input id="forum-image" name="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
           <button class="cta-button cta-primary" type="submit">פרסום הדיון</button>
         </form>
       {% else %}

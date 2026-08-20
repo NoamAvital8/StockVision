@@ -50,6 +50,8 @@ services:
       RATELIMIT_STORAGE_URI: ${RATELIMIT_STORAGE_URI:-memory://}
       RATELIMIT_KEY_PREFIX: ${RATELIMIT_KEY_PREFIX:-stockvision}
       HTTPS_SECURITY_ENABLED: ${HTTPS_SECURITY_ENABLED:-0}
+      MAX_REQUEST_BYTES: ${MAX_REQUEST_BYTES:-3145728}
+      FORUM_IMAGE_MAX_BYTES: ${FORUM_IMAGE_MAX_BYTES:-2097152}
       APP_BASE_URL: ${APP_BASE_URL:-http://127.0.0.1:5000}
       EMAIL_VERIFICATION_REQUIRED: ${EMAIL_VERIFICATION_REQUIRED:-1}
       SMTP_HOST: ${SMTP_HOST:-smtp.gmail.com}
@@ -77,6 +79,9 @@ services:
         source: prediction-state
         target: /app/prediction-state
         read_only: true
+      - type: volume
+        source: forum-uploads
+        target: /app/instance/forum_uploads
     networks:
       - frontend
       - backend
@@ -124,3 +129,4 @@ networks:
 volumes:
   postgres-data:
   prediction-state:
+  forum-uploads:

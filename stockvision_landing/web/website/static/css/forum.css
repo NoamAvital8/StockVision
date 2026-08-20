@@ -224,6 +224,24 @@
   font-size: 1.02rem;
 }
 
+.forum-post-thumbnail {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  margin: 10px 0;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.forum-topic-image {
+  display: block;
+  max-width: 100%;
+  max-height: 480px;
+  margin: 20px 0;
+  border-radius: 12px;
+  object-fit: contain;
+}
+
 .forum-topic-actions {
   justify-content: flex-start;
   padding-top: 18px;

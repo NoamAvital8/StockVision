@@ -23,12 +23,14 @@ MAX_WATCHLIST_STOCKS = 20
 
 
 @views.route("/")
+@limiter.limit("120 per minute")
 def home():
     return render_template("home.html", active_page="home")
 
 
 @views.route("/dashboard")
 @login_required
+@limiter.limit("60 per minute")
 def dashboard():
     favorite_items = (
         Watchlist.query.filter_by(user_id=current_user.id)
@@ -195,6 +197,7 @@ def request_symbol() -> Response:
 
 
 @views.route("/stocks/<symbol>")
+@limiter.limit("60 per minute")
 def stock_detail(symbol):
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")

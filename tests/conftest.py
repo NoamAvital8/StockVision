@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -13,7 +14,7 @@ WEB_ROOT = PROJECT_ROOT / "stockvision_landing" / "web"
 if str(WEB_ROOT) not in sys.path:
     sys.path.insert(0, str(WEB_ROOT))
 
-from website import create_app  # noqa: E402
+from website import create_app, db  # noqa: E402
 
 
 BUG_REPORT_ENVIRONMENT_VARIABLES = (
@@ -56,15 +57,27 @@ def isolate_email_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def app() -> Iterator[Flask]:
-    """Create an isolated application with no live network service."""
+    """Create an isolated application with no live network service.
+    Defaults to an in-memory SQLite database, which is fresh and isolated
+    per test with no explicit teardown needed. When TEST_DATABASE_URL is
+    set (CI points it at a throwaway PostgreSQL service container so the
+    same suite also exercises the real production database engine), every
+    table is dropped after the test so the next one starts from a clean
+    schema on that shared server.
+    :return: A configured Flask application, torn down after the test.
+    """
+    database_uri = os.environ.get("TEST_DATABASE_URL", "sqlite://")
     application = create_app(
         {
             "TESTING": True,
             "LIVE_PREDICTIONS_ENABLED": False,
-            "SQLALCHEMY_DATABASE_URI": "sqlite://",
+            "SQLALCHEMY_DATABASE_URI": database_uri,
         }
     )
     yield application
+    if database_uri != "sqlite://":
+        with application.app_context():
+            db.drop_all()
 
 
 @pytest.fixture

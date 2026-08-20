@@ -24,8 +24,9 @@ The project is for research and learning. Its output is not investment advice.
   retry/backoff, and stale-claim recovery.
 - Automatic rule cleanup and user notification when an administrator removes a
   stock from the site.
-- Public threaded forum with authenticated posts, replies, likes, validation,
-  rate limiting, safe HTML rendering, and author-scoped deletion.
+- Public threaded forum with authenticated posts, replies, likes, an optional
+  post image attachment, validation, rate limiting, safe HTML rendering, and
+  author-scoped deletion.
 - Forum notifications: a direct post comment notifies only the post author; a
   reply notifies only the immediate parent-comment author. Self-notifications
   are suppressed.
@@ -107,7 +108,10 @@ passwords, app passwords, VAPID private keys, database passwords, or Flask
 secrets. `.env.example` contains names and safe placeholders only.
 
 Optional settings are documented in `.env.example`, including image tags, web
-port, prediction cadence, market-data timeout, and model paths.
+port, prediction cadence, market-data timeout, model paths, and the upload
+limits `MAX_REQUEST_BYTES` (every request body, default 3 MB) and
+`FORUM_IMAGE_MAX_BYTES` (one forum post image, default 2 MB; must stay below
+`MAX_REQUEST_BYTES`).
 
 ## Run and stop with PowerShell
 
@@ -222,8 +226,9 @@ both the rendered page and server configuration.
 ## Forum behavior
 
 - Everyone can read posts and comment threads.
-- Signed-in users can create a subject/body post, comment on a post, reply to
-  any comment, and toggle one like on a post or comment.
+- Signed-in users can create a subject/body post, optionally with one image
+  attachment, comment on a post, reply to any comment, and toggle one like on
+  a post or comment.
 - Content length validation, global request-size limits, CSRF, escaping, and
   per-user/IP rate limits reduce spam and malicious input.
 - A post author may delete their post. A comment author may delete only a leaf
@@ -232,8 +237,27 @@ both the rendered page and server configuration.
   of the immediate parent comment. The post author is not notified merely
   because someone replies inside another participant's thread.
 
-Media uploads, dislikes, direct messaging, and real-time chat are outside the
-current requested forum scope and are listed as future course-rubric work.
+Dislikes, comment images, direct messaging, and real-time chat are outside
+the current requested forum scope and are listed as future course-rubric work.
+
+### Post image uploads
+
+- One optional image per post (PNG, JPG, GIF, or WEBP). Comments do not accept
+  images yet.
+- The upload is rejected, not silently resized or stripped, when it fails
+  validation: an unsupported extension returns HTTP 415, a file over
+  `FORUM_IMAGE_MAX_BYTES` returns 413, and a corrupt or decompression-bomb-like
+  file (a header declaring an implausible pixel count) returns 422. Nothing is
+  written to disk or the database on any of these paths.
+- Every request body, including the multipart upload, is additionally capped
+  by `MAX_REQUEST_BYTES` at the Flask/WSGI level, before any application code
+  runs.
+- The file is content-validated with Pillow (not trusted by extension alone),
+  then stored under a random generated filename — the original filename is
+  never trusted or persisted — and served back read-only through a dedicated
+  route.
+- The image-upload route shares the post-creation rate limit, so repeated
+  invalid or malicious uploads are throttled the same way spam text posts are.
 
 ## Email flows
 
@@ -296,7 +320,9 @@ See `tests/TEST_PLAN.md`, `tests/SMOKE_TESTS.md`, and
 
 GitHub Actions runs on pushes and pull requests. The pipeline:
 
-1. installs dependencies and runs the full pytest suite;
+1. installs dependencies and runs the full pytest suite against a real,
+   ephemeral PostgreSQL service container (not SQLite), so constraints that
+   the two databases enforce differently are caught before merge;
 2. builds all three Compose images;
 3. validates role separation, private backend networking, and published ports;
 4. runs dependency checks, non-root checks, and prediction-model loading;
@@ -308,6 +334,16 @@ GitHub Actions runs on pushes and pull requests. The pipeline:
 Deployment is deliberately not automated yet. A production Azure job should be
 added only after repository secrets, TLS, a managed database/backup plan, and
 central monitoring are configured; it must depend on every test/build job.
+
+## Error responses
+
+Every route already returning JSON (the stock/prediction/watchlist APIs) uses
+a `{"error": "<code>"}` body. A global handler extends the same shape to every
+other aborted request (404/403/409/413/429/...) whenever the client explicitly
+prefers JSON — a JSON request body, or an `Accept` header that prefers
+`application/json` over `text/html` — returning
+`{"error": "<code>", "message": "<description>"}`. An ordinary browser page
+load is unaffected and still gets Flask's normal HTML error page.
 
 ## Main routes
 
@@ -321,6 +357,7 @@ central monitoring are configured; it must depend on every test/build job.
 | `/watchlist` | Watched stocks and BUY-notification scope |
 | `/notifications`, `/notifications/stocks/<symbol>/new` | Manage/create price rules |
 | `/forum`, `/forum/posts/<id>` | Forum index and threaded post |
+| `/forum/uploads/<filename>` | Read-only serving of a validated, stored post image |
 | `/admin` | Symbol/user administration |
 | `/health/live`, `/status` | Liveness and readiness |
 
@@ -335,6 +372,9 @@ central monitoring are configured; it must depend on every test/build job.
 - Add metrics/alerts for outbox backlog, failed mail/push deliveries, worker
   snapshot age, PostgreSQL capacity, HTTP errors, and rate-limit spikes.
 - Back up and restore-test PostgreSQL on a defined schedule.
+- Forum post images live on the `forum-uploads` named volume, separate from
+  the PostgreSQL data; back it up too, or move it to object storage before
+  running more than one `web` replica (a named volume is local to one host).
 
 The detailed risk register and recovery recommendations are in
 `docs/StockVision_Risk_Management.docx`.
