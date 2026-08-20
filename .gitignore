@@ -13,6 +13,7 @@ stockvision_landing/web/instance/*
 stockvision_landing/web/instance/cache/
 stockvision_landing/web/instance/live_predictions.json
 stockvision_landing/web/instance/*.log
+stockvision_landing/web/stockvision-*.log
 .pytest_cache/
 .DS_Store
 .idea/
