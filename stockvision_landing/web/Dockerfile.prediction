@@ -1,0 +1,61 @@
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PYTHONPATH=/workspace:/app \
+    STOCKVISION_PROJECT_ROOT=/workspace \
+    STOCKDATA_DIR=/workspace/stockdata \
+    PREDICTION_STATE_PATH=/app/prediction-state/live_predictions.json \
+    PREDICTION_WORKER_HEALTH_PATH=/app/prediction-state/worker_health.json \
+    PIP_DEFAULT_TIMEOUT=300 \
+    PIP_RETRIES=10 \
+    PIP_RESUME_RETRIES=20
+
+WORKDIR /app
+
+RUN python -m pip install --no-cache-dir --upgrade "pip>=25.2"
+
+# CPU inference does not need CUDA libraries. Keeping PyTorch in its own layer
+# also prevents an ordinary dependency retry from downloading the wheel again.
+ARG TORCH_CPU_VERSION=2.13.0+cpu
+RUN python -m pip install --no-cache-dir \
+        --timeout 300 \
+        --retries 10 \
+        --index-url https://download.pytorch.org/whl/cpu \
+        "torch==${TORCH_CPU_VERSION}"
+
+COPY stockvision_landing/web/requirements-prediction.txt ./requirements-prediction.txt
+RUN python -m pip install --no-cache-dir \
+        --timeout 300 \
+        --retries 10 \
+        -r requirements-prediction.txt
+
+ARG APP_UID=10001
+ARG APP_GID=10001
+RUN groupadd --system --gid "${APP_GID}" stockvision \
+    && useradd --system --uid "${APP_UID}" --gid stockvision \
+        --create-home stockvision \
+    && mkdir -p /app/prediction-state /workspace \
+    && chown -R stockvision:stockvision /app /workspace
+
+COPY --chown=stockvision:stockvision stockvision_landing/web/prediction_worker.py ./prediction_worker.py
+COPY --chown=stockvision:stockvision stockvision_landing/web/website ./website
+COPY --chown=stockvision:stockvision stockvision_landing/web/seed ./seed
+
+# The worker exclusively owns the inference pipeline and its model artifacts.
+COPY --chown=stockvision:stockvision *.py /workspace/
+COPY --chown=stockvision:stockvision \
+    stocks.txt \
+    20_more_symbols.txt \
+    symbol_sectors.csv \
+    feature_columns.json \
+    /workspace/
+COPY --chown=stockvision:stockvision model_artifacts /workspace/model_artifacts
+COPY --chown=stockvision:stockvision stockdata /workspace/stockdata
+
+USER stockvision
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=180s --retries=5 \
+    CMD python prediction_worker.py --healthcheck || exit 1
+
+CMD ["python", "prediction_worker.py"]

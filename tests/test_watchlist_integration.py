@@ -5,7 +5,7 @@ from flask.testing import FlaskClient
 from pytest import MonkeyPatch
 
 from website import db
-from website.models import User, Watchlist
+from website.models import ManagedSymbol, User, Watchlist
 from website.services import stock_service
 from website.views import MAX_WATCHLIST_STOCKS
 
@@ -70,6 +70,10 @@ def test_twenty_first_watchlist_stock_is_rejected_with_limit_message(
     existing_symbols = [f"TST{index}" for index in range(MAX_WATCHLIST_STOCKS)]
     with app.app_context():
         db.session.add_all(
+            ManagedSymbol(symbol=symbol, is_active=True)
+            for symbol in [*existing_symbols, "TST20"]
+        )
+        db.session.add_all(
             Watchlist(user_id=user.id, stock_symbol=symbol)
             for symbol in existing_symbols
         )
@@ -106,6 +110,10 @@ def test_duplicate_watchlist_stock_remains_idempotent_at_limit(
     existing_symbols = [f"TST{index}" for index in range(MAX_WATCHLIST_STOCKS)]
     with app.app_context():
         db.session.add_all(
+            ManagedSymbol(symbol=symbol, is_active=True)
+            for symbol in existing_symbols
+        )
+        db.session.add_all(
             Watchlist(user_id=user.id, stock_symbol=symbol)
             for symbol in existing_symbols
         )
@@ -128,38 +136,38 @@ def test_notification_settings_require_authentication(client: FlaskClient) -> No
     Returns:
         None. The assertions verify authentication protection.
     """
-    response = client.get("/stocks/AAPL/notifications/new")
+    response = client.get("/notifications/stocks/AAPL/new")
 
     assert response.status_code == 302
     assert "/login" in response.headers["Location"]
 
 
-def test_notification_settings_require_users_own_watchlist_stock(
+def test_notification_settings_allow_active_stock_outside_watchlist(
     app: Flask,
     client: FlaskClient,
 ) -> None:
-    """Reject notification settings for a stock outside the user's watchlist.
+    """Allow price alerts for active stocks outside the user's watchlist.
 
     Args:
         app: Isolated Flask application used to create the authenticated user.
         client: Flask client used to request the notification-settings page.
 
     Returns:
-        None. The assertion verifies the watchlist ownership requirement.
+        None. The assertion verifies price alerts and watchlists are independent.
     """
     create_user(app, "Alice")
     login_as(client, "Alice")
 
-    response = client.get("/stocks/AAPL/notifications/new")
+    response = client.get("/notifications/stocks/AAPL/new")
 
-    assert response.status_code == 404
+    assert response.status_code == 200
 
 
-def test_notification_settings_render_agreed_fields_for_watchlist_stock(
+def test_notification_settings_render_price_direction_and_channel_fields(
     app: Flask,
     client: FlaskClient,
 ) -> None:
-    """Render the agreed non-persistent fields for a watched stock.
+    """Render persistent price-rule fields for an active stock.
 
     Args:
         app: Isolated Flask application using an in-memory database.
@@ -168,33 +176,29 @@ def test_notification_settings_render_agreed_fields_for_watchlist_stock(
     Returns:
         None. The assertions verify read-only identity fields and rule options.
     """
-    user = create_user(app, "Alice")
-    with app.app_context():
-        db.session.add(Watchlist(user_id=user.id, stock_symbol="AAPL"))
-        db.session.commit()
+    create_user(app, "Alice")
     login_as(client, "Alice")
 
-    response = client.get("/stocks/aapl/notifications/new")
+    response = client.get("/notifications/stocks/aapl/new")
     html = response.get_data(as_text=True)
 
     assert response.status_code == 200
-    assert 'name="username" type="text" value="Alice" readonly' in html
     assert 'name="symbol" type="text" value="AAPL" readonly' in html
-    assert 'name="position_status" required' in html
-    assert '<option value="buy_signal" selected>' in html
-    assert '<option value="wait_signal">' in html
-    assert 'name="is_enabled" type="checkbox" checked' in html
-    assert "שמירת התראה תופעל בשלב הבא" in html
-    assert "threshold" not in html.lower()
-    assert "prediction_pair" not in html
+    assert '<option value="price_above">המחיר עולה מעל ל-</option>' in html
+    assert '<option value="price_below">המחיר יורד מתחת ל-</option>' in html
+    assert 'name="target_price"' in html
+    assert 'name="delivery_channel" value="email" checked' in html
+    assert "שמירת התראה" in html
+    assert "buy_signal" not in html
+    assert "wait_signal" not in html
 
 
-def test_watched_stock_page_links_to_notification_settings(
+def test_authenticated_stock_page_links_to_notification_settings_without_watchlist(
     app: Flask,
     client: FlaskClient,
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """Show the notification button on a watched stock's detail page.
+    """Show the notification button for every authenticated active stock.
 
     Args:
         app: Isolated Flask application using an in-memory database.
@@ -204,10 +208,7 @@ def test_watched_stock_page_links_to_notification_settings(
     Returns:
         None. The assertions verify the notification link for a favorite stock.
     """
-    user = create_user(app, "Alice")
-    with app.app_context():
-        db.session.add(Watchlist(user_id=user.id, stock_symbol="AAPL"))
-        db.session.commit()
+    create_user(app, "Alice")
     monkeypatch.setattr(
         stock_service,
         "build_stock_context",
@@ -231,7 +232,7 @@ def test_watched_stock_page_links_to_notification_settings(
     html = response.get_data(as_text=True)
 
     assert response.status_code == 404
-    assert 'href="/stocks/AAPL/notifications/new"' in html
+    assert 'href="/notifications/stocks/AAPL/new"' in html
     assert "הגדר התראה" in html
 
 

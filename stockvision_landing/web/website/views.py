@@ -199,6 +199,9 @@ def stock_detail(symbol):
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")
     symbol = stock_service.normalize_symbol(symbol)
+    managed = db.session.get(ManagedSymbol, symbol)
+    if managed is None or not managed.is_active:
+        abort(404, description="The stock is not active on this site.")
 
     selected_range = request.args.get("range", stock_service.DEFAULT_RANGE)
     stock = stock_service.build_stock_context(symbol, selected_range)
@@ -220,45 +223,6 @@ def stock_detail(symbol):
         status_code,
     )
 
-
-@views.route("/stocks/<symbol>/notifications/new")
-@login_required
-def new_stock_notification(symbol: str) -> str:
-    """Render notification settings only for a stock in the user's watchlist.
-
-    The symbol is validated and normalized before the current user's watchlist
-    is queried. A user cannot configure a notification for another stock, even
-    by opening the notification URL directly. This preview does not persist a
-    notification or send email.
-
-    Args:
-        symbol: Stock symbol supplied by the notification-settings route.
-
-    Returns:
-        Rendered HTML containing the non-persistent notification form.
-    """
-    if not symbol_service.is_valid_symbol(symbol):
-        abort(400, description="The stock symbol is invalid.")
-    symbol = stock_service.normalize_symbol(symbol)
-
-    watchlist_item = Watchlist.query.filter_by(
-        user_id=current_user.id,
-        stock_symbol=symbol,
-    ).first()
-    if watchlist_item is None:
-        abort(
-            404,
-            description="Notifications require the stock to be in the user's watchlist.",
-        )
-
-    return render_template(
-        "notification_settings.html",
-        active_page="stocks",
-        username=current_user.username,
-        symbol=watchlist_item.stock_symbol,
-    )
-
-
 @views.route("/watchlist/<symbol>/add", methods=["POST"])
 @login_required
 @limiter.limit("30 per minute")
@@ -274,6 +238,9 @@ def add_to_watchlist(symbol: str) -> Response:
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")
     symbol = stock_service.normalize_symbol(symbol)
+    managed = db.session.get(ManagedSymbol, symbol)
+    if managed is None or not managed.is_active:
+        abort(404, description="The stock is not active on this site.")
 
     existing_item = Watchlist.query.filter_by(
         user_id=current_user.id,
@@ -305,9 +272,7 @@ def add_to_watchlist(symbol: str) -> Response:
 def remove_from_watchlist(symbol: str) -> Response:
     """Remove a supported stock from the authenticated user's watchlist.
 
-    When notification persistence is implemented, this operation must also
-    remove every notification belonging to this user and symbol. An integration
-    test must verify that dependent notification records are removed.
+    Price rules are independent of watchlists and therefore remain active.
 
     Args:
         symbol: Stock symbol supplied by the watchlist route.
@@ -318,6 +283,9 @@ def remove_from_watchlist(symbol: str) -> Response:
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")
     symbol = stock_service.normalize_symbol(symbol)
+    managed = db.session.get(ManagedSymbol, symbol)
+    if managed is None or not managed.is_active:
+        return jsonify({"error": "inactive_symbol", "symbol": symbol}), 404
     item = Watchlist.query.filter_by(
         user_id=current_user.id,
         stock_symbol=symbol,
@@ -340,6 +308,9 @@ def stock_history_api(symbol):
     if not symbol_service.is_valid_symbol(symbol):
         return jsonify({"error": "invalid_symbol"}), 400
     symbol = stock_service.normalize_symbol(symbol)
+    managed = db.session.get(ManagedSymbol, symbol)
+    if managed is None or not managed.is_active:
+        return jsonify({"error": "inactive_symbol", "symbol": symbol}), 404
     if period not in stock_service.VALID_RANGES:
         return jsonify({"error": "invalid_range"}), 400
     if interval not in stock_service.VALID_INTERVALS:
@@ -372,6 +343,9 @@ def live_symbol_prediction_api(symbol):
     if not symbol_service.is_valid_symbol(symbol):
         return jsonify({"error": "invalid_symbol"}), 400
     symbol = stock_service.normalize_symbol(symbol)
+    managed = db.session.get(ManagedSymbol, symbol)
+    if managed is None or not managed.is_active:
+        return jsonify({"error": "inactive_symbol", "symbol": symbol}), 404
     service = live_prediction_service.get_live_prediction_service()
     return jsonify(
         {

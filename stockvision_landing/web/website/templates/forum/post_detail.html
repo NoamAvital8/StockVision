@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "forum/_comment.html" import render_comment with context %}
+
+{% block title %}StockVision | {{ post.subject }}{% endblock %}
+
+{% block content %}
+<main class="app-main forum-shell">
+  <a class="back-link" href="{{ url_for('forum.index') }}">חזרה לפורום</a>
+
+  <article class="forum-topic-card">
+    <header class="forum-topic-header">
+      <div>
+        <p class="section-kicker">Discussion</p>
+        <h1>{{ post.subject }}</h1>
+      </div>
+      <div class="forum-post-meta">
+        <strong>{{ post.author.username }}</strong>
+        <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at.strftime('%d/%m/%Y %H:%M') }}</time>
+      </div>
+    </header>
+    <p class="forum-topic-body">{{ post.body }}</p>
+    <footer class="forum-topic-actions">
+      <span>{{ post.likes|length }} לייקים</span>
+      <span>{{ comment_count }} תגובות</span>
+      {% if current_user.is_authenticated %}
+        <form action="{{ url_for('forum.toggle_post_like', post_id=post.id) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="forum-text-button" type="submit">{% if liked_post %}הסרת לייק{% else %}לייק{% endif %}</button>
+        </form>
+        {% if current_user.id == post.author_id %}
+          <form action="{{ url_for('forum.delete_post', post_id=post.id) }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="forum-text-button forum-danger-button" type="submit">מחיקת הדיון</button>
+          </form>
+        {% endif %}
+      {% endif %}
+    </footer>
+  </article>
+
+  <section class="forum-comments-panel" aria-labelledby="forum-comments-title">
+    <div class="forum-section-heading">
+      <h2 id="forum-comments-title">תגובות</h2>
+      <span>{{ comment_count }}</span>
+    </div>
+
+    {% if current_user.is_authenticated %}
+      <form action="{{ url_for('forum.create_comment', post_id=post.id) }}" method="post" class="forum-form forum-main-comment-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="forum-comment-body">תגובה ישירה לדיון</label>
+        <textarea
+          id="forum-comment-body"
+          name="body"
+          maxlength="{{ max_comment_body_length }}"
+          rows="5"
+          required
+        >{% if draft_parent_id is none %}{{ draft_comment }}{% endif %}</textarea>
+        <button class="cta-button cta-primary" type="submit">פרסום תגובה</button>
+      </form>
+    {% else %}
+      <p class="forum-login-notice"><a href="{{ url_for('auth.login', next=request.path) }}">התחברו</a> כדי להגיב או לסמן לייק.</p>
+    {% endif %}
+
+    {% if comment_tree %}
+      <div class="forum-comment-list">
+        {% for node in comment_tree %}
+          {{ render_comment(node, liked_comment_ids) }}
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="forum-empty-comments">עדיין אין תגובות. אפשר להיות הראשונים.</p>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

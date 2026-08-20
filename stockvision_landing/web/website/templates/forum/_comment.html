@@ -1,0 +1,52 @@
+{% macro render_comment(node, liked_comment_ids) %}
+  {% set comment = node.comment %}
+  <article class="forum-comment" id="comment-{{ comment.id }}">
+    <header class="forum-comment-header">
+      <strong>{{ comment.author.username }}</strong>
+      <time datetime="{{ comment.created_at.isoformat() }}">{{ comment.created_at.strftime('%d/%m/%Y %H:%M') }}</time>
+    </header>
+    <p class="forum-comment-body">{{ comment.body }}</p>
+
+    <div class="forum-comment-actions">
+      <span>{{ comment.likes|length }} לייקים</span>
+      {% if current_user.is_authenticated %}
+        <form action="{{ url_for('forum.toggle_comment_like', comment_id=comment.id) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="forum-text-button" type="submit">
+            {% if comment.id in liked_comment_ids %}הסרת לייק{% else %}לייק{% endif %}
+          </button>
+        </form>
+        <details class="forum-reply-box" {% if draft_parent_id == comment.id %}open{% endif %}>
+          <summary>תגובה</summary>
+          <form action="{{ url_for('forum.create_comment', post_id=comment.post_id) }}" method="post" class="forum-form forum-reply-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="parent_comment_id" value="{{ comment.id }}">
+            <label class="sr-only" for="reply-body-{{ comment.id }}">תגובה ל-{{ comment.author.username }}</label>
+            <textarea
+              id="reply-body-{{ comment.id }}"
+              name="body"
+              maxlength="{{ max_comment_body_length }}"
+              rows="4"
+              required
+            >{% if draft_parent_id == comment.id %}{{ draft_comment }}{% endif %}</textarea>
+            <button class="nav-button nav-button-primary" type="submit">פרסום תגובה</button>
+          </form>
+        </details>
+        {% if current_user.id == comment.author_id %}
+          <form action="{{ url_for('forum.delete_comment', comment_id=comment.id) }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="forum-text-button forum-danger-button" type="submit">מחיקה</button>
+          </form>
+        {% endif %}
+      {% endif %}
+    </div>
+
+    {% if node.children %}
+      <div class="forum-replies" aria-label="תגובות ל-{{ comment.author.username }}">
+        {% for child in node.children %}
+          {{ render_comment(child, liked_comment_ids) }}
+        {% endfor %}
+      </div>
+    {% endif %}
+  </article>
+{% endmacro %}

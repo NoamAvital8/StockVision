@@ -8,7 +8,7 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -182,6 +182,11 @@ class LivePredictionService:
         state_path: str | Path | None = None,
         logger: logging.Logger | None = None,
         symbols: list[str] | tuple[str, ...] | None = None,
+        publication_callback: Callable[
+            [dict[str, dict[str, object]], datetime],
+            None,
+        ]
+        | None = None,
     ) -> None:
         self.project_root = Path(project_root or resolve_project_root()).resolve()
         default_state_path = (
@@ -191,6 +196,7 @@ class LivePredictionService:
         )
         self.state_path = Path(state_path or default_state_path).resolve()
         self.logger = logger or logging.getLogger(__name__)
+        self.publication_callback = publication_callback
 
         self.interval_minutes = LIVE_PREDICTION_INTERVAL_MINUTES
         self.schedule_second = LIVE_PREDICTION_SECOND
@@ -243,6 +249,7 @@ class LivePredictionService:
             "nonfinite_fills": 0,
             "nonfinite_details": {},
         }
+        self._state_mtime_ns: int | None = None
         self._load_persisted_predictions()
 
     def _read_configured_symbols(self) -> list[str]:
@@ -296,6 +303,7 @@ class LivePredictionService:
             A deep copy of the service status with ``worker_alive`` calculated
             from the current background thread.
         """
+        self._refresh_external_snapshot()
         with self._lock:
             status = copy.deepcopy(self._status)
             status["worker_alive"] = bool(
@@ -305,11 +313,13 @@ class LivePredictionService:
 
     def symbol_snapshot(self, symbol: str) -> dict[str, object] | None:
         normalized = str(symbol or "").strip().upper()
+        self._refresh_external_snapshot()
         with self._lock:
             prediction = self._predictions.get(normalized)
             return self._prediction_with_display_scores(prediction)
 
     def all_predictions_snapshot(self) -> dict[str, object]:
+        self._refresh_external_snapshot()
         with self._lock:
             return {
                 "status": copy.deepcopy(self._status),
@@ -320,6 +330,7 @@ class LivePredictionService:
             }
 
     def prediction_summary_snapshot(self) -> dict[str, object]:
+        self._refresh_external_snapshot()
         with self._lock:
             meta_scores: dict[str, float] = {}
             display_scores: dict[str, float] = {}
@@ -745,6 +756,16 @@ class LivePredictionService:
                 }
             )
         self._persist()
+        if self.publication_callback is not None:
+            try:
+                self.publication_callback(
+                    copy.deepcopy(prediction_updates),
+                    datetime.fromisoformat(completed_at),
+                )
+            except Exception:
+                self.logger.exception(
+                    "Prediction publication callback failed; snapshot retained."
+                )
         self.logger.info(
             "Live prediction cycle produced %d rows in %.2fs",
             len(successful_symbols),
@@ -765,8 +786,41 @@ class LivePredictionService:
                 self._status["message"] = (
                     "Showing the last saved prediction snapshot while starting."
                 )
+                self._state_mtime_ns = self.state_path.stat().st_mtime_ns
         except (OSError, json.JSONDecodeError):
             self.logger.warning("Could not read saved live prediction snapshot")
+
+    def _refresh_external_snapshot(self) -> None:
+        """Reload a snapshot written by the separate prediction container.
+
+        Web processes do not run inference. They read the worker's atomically
+        replaced snapshot from a shared read-only volume, refreshing only when
+        its modification time changes.
+        """
+        thread = self._thread
+        if thread is not None and thread.is_alive():
+            return
+        try:
+            modified_at = self.state_path.stat().st_mtime_ns
+        except OSError:
+            return
+        if modified_at == self._state_mtime_ns:
+            return
+        try:
+            payload = json.loads(self.state_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            self.logger.warning("Could not refresh external prediction snapshot")
+            return
+        predictions = payload.get("predictions")
+        status = payload.get("status")
+        if not isinstance(predictions, dict) or not isinstance(status, dict):
+            self.logger.warning("External prediction snapshot has invalid shape")
+            return
+        with self._lock:
+            self._predictions = predictions
+            self._status.update(status)
+            self._status["symbols_predicted"] = len(predictions)
+            self._state_mtime_ns = modified_at
 
     def _persist(self) -> None:
         self.state_path.parent.mkdir(parents=True, exist_ok=True)
@@ -780,6 +834,10 @@ class LivePredictionService:
             serialized = json.dumps(payload, indent=2, ensure_ascii=True)
         temporary.write_text(serialized, encoding="utf-8")
         temporary.replace(self.state_path)
+        try:
+            self._state_mtime_ns = self.state_path.stat().st_mtime_ns
+        except OSError:  # pragma: no cover - persistence already succeeded
+            self._state_mtime_ns = None
 
 
 _service_lock = threading.Lock()
@@ -791,6 +849,11 @@ def get_live_prediction_service(
     state_path: str | Path | None = None,
     logger: logging.Logger | None = None,
     symbols: list[str] | tuple[str, ...] | None = None,
+    publication_callback: Callable[
+        [dict[str, dict[str, object]], datetime],
+        None,
+    ]
+    | None = None,
 ) -> LivePredictionService:
     global _service
     with _service_lock:
@@ -800,6 +863,7 @@ def get_live_prediction_service(
                 state_path=state_path,
                 logger=logger,
                 symbols=symbols,
+                publication_callback=publication_callback,
             )
             atexit.register(_service.stop)
         return _service

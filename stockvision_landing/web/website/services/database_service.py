@@ -5,6 +5,7 @@ import shutil
 import sqlite3
 import tempfile
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from filelock import FileLock
@@ -37,6 +38,28 @@ PRIVATE_SEED_TABLES = frozenset(
         "admin_user",
         "account_token",
         "account_email_throttle",
+        "push_subscription",
+        "notification_event",
+        "notification_delivery",
+        "stock_signal_state",
+        "forum_post",
+        "forum_comment",
+        "forum_post_like",
+        "forum_comment_like",
+    }
+)
+REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
+    {
+        "account_token",
+        "account_email_throttle",
+        "push_subscription",
+        "notification_event",
+        "notification_delivery",
+        "stock_signal_state",
+        "forum_post",
+        "forum_comment",
+        "forum_post_like",
+        "forum_comment_like",
     }
 )
 
@@ -84,11 +107,22 @@ def check_database_health() -> DatabaseHealth:
         at least one row; otherwise an unhealthy result without error details.
     """
     try:
+        # One read-only statement is safe under concurrent SQLite test traffic
+        # and avoids opening a metadata-inspection cursor for every readiness
+        # request. The zero-row scalar probes still fail if any required table
+        # is missing, while the first two expressions validate public data.
+        schema_probes = ", ".join(
+            f'(SELECT COUNT(*) FROM "{table_name}" WHERE 1 = 0) = 0'
+            for table_name in sorted(
+                REQUIRED_RUNTIME_TABLES - {"symbol_catalog", "managed_symbol"}
+            )
+        )
         row = db.session.execute(
             text(
                 "SELECT "
                 "EXISTS(SELECT 1 FROM symbol_catalog LIMIT 1), "
-                "EXISTS(SELECT 1 FROM managed_symbol LIMIT 1)"
+                "EXISTS(SELECT 1 FROM managed_symbol LIMIT 1), "
+                + schema_probes
             )
         ).one()
     except SQLAlchemyError:
@@ -148,6 +182,72 @@ def initialize_runtime_database(
         os.replace(temporary_path, target)
     finally:
         temporary_path.unlink(missing_ok=True)
+    return True
+
+
+def seed_public_data_from_sqlite(seed_path: str | Path) -> bool:
+    """Copy immutable public catalog data into an empty non-SQLite database.
+
+    The packaged SQLite file remains the reproducible source artifact while
+    PostgreSQL owns all runtime state. Private tables are validated as empty
+    before any rows are copied, so local accounts or notifications can never
+    leak into a newly initialized deployment.
+
+    Args:
+        seed_path: Packaged SQLite seed containing symbol catalog data.
+
+    Returns:
+        ``True`` when public rows were imported, otherwise ``False`` when the
+        configured database was already initialized.
+
+    Raises:
+        DatabaseInitializationError: If the distributable seed is invalid.
+        sqlalchemy.exc.SQLAlchemyError: If the destination insert fails.
+    """
+    if db.engine.dialect.name == "sqlite":
+        return False
+
+    from ..models import ManagedSymbol, SymbolCatalog
+
+    if db.session.query(SymbolCatalog.symbol).limit(1).first() is not None:
+        return False
+
+    source = Path(seed_path).expanduser().resolve()
+    validate_sqlite_database(source, require_private_tables_empty=True)
+    connection = sqlite3.connect(f"file:{source.as_posix()}?mode=ro", uri=True)
+    connection.row_factory = sqlite3.Row
+    try:
+        catalog_rows = []
+        for row in connection.execute(
+            "SELECT symbol, security_name, exchange, is_us_listed, "
+            "is_test_issue, verification_source, last_verified_at, "
+            "updated_at FROM symbol_catalog"
+        ):
+            record = dict(row)
+            for field in ("last_verified_at", "updated_at"):
+                if record[field]:
+                    record[field] = datetime.fromisoformat(record[field])
+            catalog_rows.append(record)
+        managed_rows = []
+        for row in connection.execute(
+            "SELECT symbol, is_active, added_by_user_id, created_at, "
+            "updated_at FROM managed_symbol"
+        ):
+            record = dict(row)
+            for field in ("created_at", "updated_at"):
+                if record[field]:
+                    record[field] = datetime.fromisoformat(record[field])
+            managed_rows.append(record)
+    finally:
+        connection.close()
+
+    try:
+        db.session.bulk_insert_mappings(SymbolCatalog, catalog_rows)
+        db.session.bulk_insert_mappings(ManagedSymbol, managed_rows)
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        raise
     return True
 
 
@@ -233,6 +333,187 @@ def validate_sqlite_database(
         raise DatabaseInitializationError(
             f"SQLite database could not be validated: {path}"
         ) from exc
+
+
+def ensure_notification_schema() -> None:
+    """Upgrade the original price-rule table without discarding user data.
+
+    ``create_all`` creates the current schema for fresh PostgreSQL databases,
+    but it deliberately does not alter an existing SQLite table. The original
+    project allowed several targets in one direction; the current invariant is
+    one row per user, symbol, and direction. During an upgrade the most recent
+    row in each now-conflicting group is retained and all rules default to
+    email delivery.
+    """
+
+    schema = inspect(db.engine)
+    if "stock_notification" not in schema.get_table_names():
+        return
+
+    columns = {column["name"] for column in schema.get_columns("stock_notification")}
+    dialect = db.engine.dialect.name
+    if "delivery_channel" not in columns:
+        db.session.execute(
+            text(
+                "ALTER TABLE stock_notification ADD COLUMN delivery_channel "
+                "VARCHAR(16) NOT NULL DEFAULT 'email'"
+            )
+        )
+    if "last_observed_at" not in columns:
+        timestamp_type = "DATETIME" if dialect == "sqlite" else "TIMESTAMP"
+        db.session.execute(
+            text(
+                "ALTER TABLE stock_notification ADD COLUMN last_observed_at "
+                f"{timestamp_type}"
+            )
+        )
+    db.session.commit()
+
+    schema = inspect(db.engine)
+    unique_constraints = schema.get_unique_constraints("stock_notification")
+    desired_columns = {"user_id", "stock_symbol", "condition_type"}
+    has_desired_constraint = any(
+        set(constraint.get("column_names") or ()) == desired_columns
+        for constraint in unique_constraints
+    )
+    if has_desired_constraint:
+        return
+
+    if dialect == "sqlite":
+        _rebuild_sqlite_stock_notification_table()
+        return
+
+    # PostgreSQL deployments created before this release can be upgraded in
+    # place. Keep the newest rule in each conflicting group before replacing
+    # the original four-column uniqueness constraint.
+    db.session.execute(
+        text(
+            "DELETE FROM stock_notification AS stale "
+            "USING stock_notification AS newer "
+            "WHERE stale.user_id = newer.user_id "
+            "AND stale.stock_symbol = newer.stock_symbol "
+            "AND stale.condition_type = newer.condition_type "
+            "AND stale.id < newer.id"
+        )
+    )
+    preparer = db.engine.dialect.identifier_preparer
+    for constraint in unique_constraints:
+        constraint_columns = set(constraint.get("column_names") or ())
+        constraint_name = constraint.get("name")
+        if desired_columns.issubset(constraint_columns) and constraint_name:
+            quoted_name = preparer.quote(str(constraint_name))
+            db.session.execute(
+                text(f"ALTER TABLE stock_notification DROP CONSTRAINT {quoted_name}")
+            )
+    db.session.execute(
+        text(
+            "ALTER TABLE stock_notification ADD CONSTRAINT "
+            "uq_stock_notification_user_symbol_condition "
+            "UNIQUE (user_id, stock_symbol, condition_type)"
+        )
+    )
+    check_names = {
+        constraint.get("name")
+        for constraint in inspect(db.engine).get_check_constraints("stock_notification")
+    }
+    if "ck_stock_notification_delivery_channel" not in check_names:
+        db.session.execute(
+            text(
+                "ALTER TABLE stock_notification ADD CONSTRAINT "
+                "ck_stock_notification_delivery_channel "
+                "CHECK (delivery_channel IN ('email', 'web_push'))"
+            )
+        )
+    db.session.commit()
+
+
+def _rebuild_sqlite_stock_notification_table() -> None:
+    """Rebuild one legacy SQLite table around the current invariant."""
+
+    db.session.execute(text("DROP TABLE IF EXISTS stock_notification_upgrade"))
+    db.session.execute(
+        text(
+            """
+            CREATE TABLE stock_notification_upgrade (
+                id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                stock_symbol VARCHAR(16) NOT NULL,
+                target_price NUMERIC(18, 4) NOT NULL,
+                condition_type VARCHAR(16) NOT NULL,
+                delivery_channel VARCHAR(16) NOT NULL DEFAULT 'email',
+                position_status VARCHAR(16) NOT NULL DEFAULT 'no_position',
+                last_observed_price NUMERIC(18, 4),
+                last_observed_at DATETIME,
+                triggered_at DATETIME,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                PRIMARY KEY (id),
+                CONSTRAINT uq_stock_notification_user_symbol_condition
+                    UNIQUE (user_id, stock_symbol, condition_type),
+                CONSTRAINT ck_stock_notification_condition_type
+                    CHECK (condition_type IN ('price_above', 'price_below')),
+                CONSTRAINT ck_stock_notification_delivery_channel
+                    CHECK (delivery_channel IN ('email', 'web_push')),
+                CONSTRAINT ck_stock_notification_position_status
+                    CHECK (position_status IN ('no_position', 'has_position')),
+                CONSTRAINT ck_stock_notification_target_price_positive
+                    CHECK (target_price > 0),
+                CONSTRAINT ck_stock_notification_last_price_positive
+                    CHECK (last_observed_price IS NULL OR last_observed_price > 0),
+                CONSTRAINT ck_stock_notification_symbol_length
+                    CHECK (length(trim(stock_symbol)) BETWEEN 1 AND 16),
+                FOREIGN KEY(user_id) REFERENCES user (id) ON DELETE CASCADE
+            )
+            """
+        )
+    )
+    db.session.execute(
+        text(
+            """
+            INSERT INTO stock_notification_upgrade (
+                id, user_id, stock_symbol, target_price, condition_type,
+                delivery_channel, position_status, last_observed_price,
+                last_observed_at, triggered_at, created_at, updated_at
+            )
+            SELECT
+                id, user_id, stock_symbol, target_price, condition_type,
+                CASE
+                    WHEN delivery_channel IN ('email', 'web_push')
+                    THEN delivery_channel ELSE 'email'
+                END,
+                position_status, last_observed_price, last_observed_at,
+                triggered_at, created_at, updated_at
+            FROM (
+                SELECT stock_notification.*,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY user_id, stock_symbol, condition_type
+                        ORDER BY updated_at DESC, id DESC
+                    ) AS row_rank
+                FROM stock_notification
+            ) AS ranked
+            WHERE row_rank = 1
+            """
+        )
+    )
+    db.session.execute(text("DROP TABLE stock_notification"))
+    db.session.execute(
+        text(
+            "ALTER TABLE stock_notification_upgrade RENAME TO stock_notification"
+        )
+    )
+    db.session.execute(
+        text(
+            "CREATE INDEX ix_stock_notification_user_id "
+            "ON stock_notification (user_id)"
+        )
+    )
+    db.session.execute(
+        text(
+            "CREATE INDEX ix_stock_notification_stock_symbol "
+            "ON stock_notification (stock_symbol)"
+        )
+    )
+    db.session.commit()
 
 
 def ensure_account_schema() -> None:

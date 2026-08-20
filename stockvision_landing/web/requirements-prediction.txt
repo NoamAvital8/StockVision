@@ -1,0 +1,22 @@
+exchange_calendars
+flask
+flask_sqlalchemy
+flask_login
+Flask-Limiter
+Flask-WTF
+pandas-market-calendars
+pandas
+numpy
+yfinance
+plotly
+joblib
+pyarrow
+scikit-learn
+tqdm
+# CPU-only wheel keeps the private model service small and avoids bundling
+# unused CUDA/NCCL libraries.
+xgboost-cpu==3.2.0
+python-dotenv
+filelock
+SQLAlchemy>=2,<3
+psycopg[binary]>=3.2,<4

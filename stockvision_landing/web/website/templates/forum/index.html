@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | פורום{% endblock %}
+
+{% block content %}
+<main class="app-main forum-shell">
+  <header class="forum-hero">
+    <div>
+      <p class="section-kicker">StockVision Community</p>
+      <h1>פורום המשקיעים</h1>
+      <p>שאלו שאלות, שתפו רעיונות והגיבו לדיונים של חברי הקהילה.</p>
+    </div>
+    <span class="forum-count">{{ posts|length }} דיונים בעמוד</span>
+  </header>
+
+  <div class="forum-layout">
+    <section class="forum-feed" aria-labelledby="forum-feed-title">
+      <div class="forum-section-heading">
+        <h2 id="forum-feed-title">דיונים אחרונים</h2>
+      </div>
+
+      {% if posts %}
+        <div class="forum-post-list">
+          {% for post in posts %}
+            <article class="forum-post-card">
+              <div class="forum-post-meta">
+                <strong>{{ post.author.username }}</strong>
+                <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at.strftime('%d/%m/%Y %H:%M') }}</time>
+              </div>
+              <h3><a href="{{ url_for('forum.post_detail', post_id=post.id) }}">{{ post.subject }}</a></h3>
+              <p class="forum-post-excerpt">{{ post.body }}</p>
+              <div class="forum-card-stats">
+                <span>{{ post.comments|length }} תגובות</span>
+                <span>{{ post.likes|length }} לייקים</span>
+                <a href="{{ url_for('forum.post_detail', post_id=post.id) }}">לדיון המלא</a>
+              </div>
+            </article>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="forum-empty-state">
+          <h3>עדיין אין דיונים</h3>
+          <p>הדיון הראשון יכול להתחיל ממש כאן.</p>
+        </div>
+      {% endif %}
+
+      {% if page > 1 or has_next %}
+        <nav class="forum-pagination" aria-label="עמודי פורום">
+          {% if page > 1 %}
+            <a href="{{ url_for('forum.index', page=page - 1) }}">העמוד הקודם</a>
+          {% endif %}
+          <span>עמוד {{ page }}</span>
+          {% if has_next %}
+            <a href="{{ url_for('forum.index', page=page + 1) }}">העמוד הבא</a>
+          {% endif %}
+        </nav>
+      {% endif %}
+    </section>
+
+    <aside class="forum-compose-card" aria-labelledby="forum-compose-title">
+      {% if current_user.is_authenticated %}
+        <h2 id="forum-compose-title">פתיחת דיון</h2>
+        <form action="{{ url_for('forum.create_post') }}" method="post" class="forum-form">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="forum-subject">נושא</label>
+          <input
+            id="forum-subject"
+            name="subject"
+            type="text"
+            minlength="3"
+            maxlength="{{ max_subject_length }}"
+            value="{{ draft_subject }}"
+            required
+          >
+          <label for="forum-body">תוכן הדיון</label>
+          <textarea
+            id="forum-body"
+            name="body"
+            maxlength="{{ max_post_body_length }}"
+            rows="9"
+            required
+          >{{ draft_body }}</textarea>
+          <button class="cta-button cta-primary" type="submit">פרסום הדיון</button>
+        </form>
+      {% else %}
+        <h2 id="forum-compose-title">רוצים להשתתף?</h2>
+        <p>יש להתחבר כדי לפתוח דיון, להגיב או לסמן לייק.</p>
+        <a class="cta-button cta-primary" href="{{ url_for('auth.login', next=request.path) }}">התחברות</a>
+      {% endif %}
+    </aside>
+  </div>
+</main>
+{% endblock %}

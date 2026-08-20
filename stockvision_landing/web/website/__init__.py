@@ -2,6 +2,7 @@ import os
 import secrets
 import sqlite3
 from contextlib import nullcontext
+from datetime import datetime
 from pathlib import Path
 
 import click
@@ -107,10 +108,23 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     instance_path.mkdir(parents=True, exist_ok=True)
 
     db_path = instance_path / "stockvision.db"
+    configured_database_url = os.environ.get("DATABASE_URL", "").strip()
+    service_role = os.environ.get(
+        "STOCKVISION_SERVICE_ROLE",
+        "combined",
+    ).strip().lower()
+    if service_role not in {"combined", "web", "prediction"}:
+        raise ValueError(
+            "STOCKVISION_SERVICE_ROLE must be combined, web, or prediction."
+        )
     configured_secret = os.environ.get("SECRET_KEY", "").strip()
     app.config["SECRET_KEY"] = configured_secret or secrets.token_urlsafe(32)
-    app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{db_path.as_posix()}"
+    app.config["SQLALCHEMY_DATABASE_URI"] = (
+        configured_database_url or f"sqlite:///{db_path.as_posix()}"
+    )
     app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+    app.config["STOCKVISION_SERVICE_ROLE"] = service_role
+    app.config["MAX_CONTENT_LENGTH"] = 1 * 1024 * 1024
     app.config["WTF_CSRF_ENABLED"] = True
     app.config["RATELIMIT_ENABLED"] = True
     app.config["RATELIMIT_STORAGE_URI"] = os.environ.get(
@@ -132,6 +146,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "LIVE_PREDICTIONS_ENABLED",
         "1",
     ).strip().lower() not in {"0", "false", "no", "off"}
+    app.config["LIVE_PREDICTION_STATE_PATH"] = os.environ.get(
+        "LIVE_PREDICTION_STATE_PATH",
+        str(instance_path / "live_predictions.json"),
+    )
     app.config["EMAIL_VERIFICATION_REQUIRED"] = environment_flag(
         "EMAIL_VERIFICATION_REQUIRED",
         True,
@@ -156,6 +174,18 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "SMTP_TIMEOUT_SECONDS",
         "20",
     ).strip()
+    app.config["VAPID_PUBLIC_KEY"] = os.environ.get(
+        "VAPID_PUBLIC_KEY",
+        "",
+    ).strip()
+    app.config["VAPID_PRIVATE_KEY"] = os.environ.get(
+        "VAPID_PRIVATE_KEY",
+        "",
+    ).strip()
+    app.config["VAPID_CLAIMS_SUBJECT"] = os.environ.get(
+        "VAPID_CLAIMS_SUBJECT",
+        "",
+    ).strip()
     app.config["ACCOUNT_EMAIL_QUEUE_CAPACITY"] = 256
     if test_config:
         app.config.update(test_config)
@@ -170,6 +200,11 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             app.config["RATELIMIT_ENABLED"] = False
         if not test_config or "EMAIL_VERIFICATION_REQUIRED" not in test_config:
             app.config["EMAIL_VERIFICATION_REQUIRED"] = False
+        if not test_config or "LIVE_PREDICTION_STATE_PATH" not in test_config:
+            app.config["LIVE_PREDICTION_STATE_PATH"] = str(
+                instance_path
+                / f"test-live-predictions-{secrets.token_hex(12)}.json"
+            )
 
     from .services import database_service, email_service
 
@@ -199,7 +234,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
 
     from .admin import admin
     from .auth import auth
+    from .forum import forum
+    from . import forum_models  # noqa: F401 - register forum tables in metadata
     from .models import AdminUser, User
+    from .notification_routes import notifications
     from .services import symbol_service
     from .views import views
 
@@ -222,6 +260,8 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     app.register_blueprint(views)
     app.register_blueprint(auth)
     app.register_blueprint(admin)
+    app.register_blueprint(notifications)
+    app.register_blueprint(forum)
 
     @app.cli.command("refresh-symbol-catalog")
     def refresh_symbol_catalog_command() -> None:
@@ -304,6 +344,8 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
                     "img-src 'self' data:",
                     "connect-src 'self'",
                     "font-src 'self'",
+                    "manifest-src 'self'",
+                    "worker-src 'self'",
                     "frame-ancestors 'none'",
                     "base-uri 'self'",
                     "form-action 'self'",
@@ -337,6 +379,12 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         )
         with startup_lock:
             db.create_all()
+            database_service.ensure_notification_schema()
+            database_service.seed_public_data_from_sqlite(
+                Path(__file__).resolve().parents[1]
+                / "seed"
+                / "stockvision_seed.db",
+            )
             database_service.ensure_account_schema()
             symbol_service.ensure_symbol_catalog_indexes()
             symbol_service.ensure_symbol_request_company_name_column()
@@ -362,6 +410,11 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     )
     app.extensions["account_email_dispatcher"] = account_email_dispatcher
 
+    from .services import notification_service
+    from .services.notification_dispatcher import NotificationDispatcher
+    notification_dispatcher = NotificationDispatcher(app)
+    app.extensions["notification_dispatcher"] = notification_dispatcher
+
     from .services.live_prediction_service import (
         get_live_prediction_service,
         reset_live_prediction_service,
@@ -369,15 +422,42 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
 
     if app.config["TESTING"]:
         reset_live_prediction_service()
+    prediction_state_path = Path(
+        str(app.config["LIVE_PREDICTION_STATE_PATH"])
+    ).expanduser().resolve()
+
+    def publish_prediction_notifications(
+        prediction_updates: dict[str, dict[str, object]],
+        observed_at: datetime,
+    ) -> None:
+        """Evaluate price rules and BUY transitions after one worker cycle."""
+        with app.app_context():
+            notification_service.evaluate_prediction_publication(
+                prediction_updates,
+                observed_at,
+            )
+
     prediction_service = get_live_prediction_service(
-        state_path=instance_path / "live_predictions.json",
+        state_path=prediction_state_path,
         logger=app.logger,
         symbols=active_symbols,
+        publication_callback=(
+            publish_prediction_notifications
+            if service_role in {"combined", "prediction"}
+            else None
+        ),
     )
     app.extensions["live_prediction_service"] = prediction_service
-    if app.config["LIVE_PREDICTIONS_ENABLED"]:
+    if (
+        app.config["LIVE_PREDICTIONS_ENABLED"]
+        and service_role in {"combined", "prediction"}
+    ):
         prediction_service.start()
-    if not app.config["TESTING"]:
+    if (
+        not app.config["TESTING"]
+        and service_role in {"combined", "web"}
+    ):
         account_email_dispatcher.start()
+        notification_dispatcher.start()
 
     return app

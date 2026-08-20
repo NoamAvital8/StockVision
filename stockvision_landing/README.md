@@ -1,441 +1,340 @@
 # StockVision
 
 StockVision is a Hebrew RTL stock-research web application built with Flask,
-SQLAlchemy, and a live intraday machine-learning ensemble. It provides
-authentication, personal watchlists, historical charts, technical indicators,
-live model scores, symbol requests, and administrator tools.
+PostgreSQL, and a live machine-learning prediction worker. It includes verified
+accounts, watchlists, price and BUY-signal notifications, a threaded forum,
+historical charts, technical indicators, and administrator-managed symbols.
 
-The application is intended for research and learning only. Its output is not
-investment advice.
+The project is for research and learning. Its output is not investment advice.
 
-## Implemented Features
+## What is implemented
 
-- Registration with verified email ownership, login, logout, and protected user pages.
-- One-use email-verification and forgot/reset-password links with defined expiry.
-- Werkzeug password hashing, password-reset session invalidation, and Flask-Login sessions.
-- Persistent personal watchlists and a watchlist dashboard.
-- Authenticated notification setup for stocks in the user's watchlist only,
-  plus a persistent one-shot price-notification data model. The form, observer,
-  and email delivery are not connected yet.
-- Case-insensitive stock search by company name or symbol, plus detailed stock pages.
-- Historical candlestick charts with selectable time ranges.
-- Technical indicators, including RSI, CCI, ATR, moving averages, volume
-  indicators, Fibonacci signals, and chart-pattern features.
-- Ten base-model predictions and two linear meta-model predictions.
-- Live BUY/WAIT scores for two take-profit/stop-loss configurations.
-- Five-minute live prediction refreshes aligned with the NYSE calendar.
-- Persistent last-known prediction snapshot.
-- User requests that require a verified company-name/symbol pair.
-- Administrator approval/removal of US catalog symbols, including recent Yahoo
-  history verification, and administrator promotion.
-- Authenticated bug reports delivered through SMTP when configured.
-- Database-backed bug-report idempotency and delivery-state tracking.
-- CSRF protection on every state-changing form and POST-only logout.
-- Per-IP and per-user rate limits for authentication, mutations, reports, and APIs.
-- Secure session-cookie settings and browser security headers.
-- Separate JSON readiness and process-liveness health endpoints.
-- A local official US symbol/name catalog refreshed from Nasdaq Trader.
+- Registration with email verification, login/logout, and forgot/reset password.
+- Hashed passwords, one-use expiring tokens, reset-session invalidation, CSRF
+  protection, secure cookies, browser security headers, and route rate limits.
+- Searchable administrator-managed US stock catalog and detailed stock pages.
+- Personal watchlists used specifically for BUY-signal notifications.
+- Up to 10 active price rules per user on any active supported stock.
+- At most one `above` and one `below` rule for the same user and stock.
+- Email or installed-web-app delivery for price rules; browser delivery is only
+  offered after a valid push subscription exists.
+- BUY-transition notifications for watchlisted stocks through Web Push when
+  subscribed, with email fallback.
+- Durable notification events and per-channel delivery outbox with idempotency,
+  retry/backoff, and stale-claim recovery.
+- Automatic rule cleanup and user notification when an administrator removes a
+  stock from the site.
+- Public threaded forum with authenticated posts, replies, likes, validation,
+  rate limiting, safe HTML rendering, and author-scoped deletion.
+- Forum notifications: a direct post comment notifies only the post author; a
+  reply notifies only the immediate parent-comment author. Self-notifications
+  are suppressed.
+- Ten base-model predictions and two meta-model scores, with a five-minute live
+  refresh aligned to the NYSE calendar.
+- Three-service Docker architecture: web, prediction worker, and PostgreSQL.
+- Readiness/liveness endpoints, deterministic tests, and GitHub Actions CI.
 
-## Current Architecture
+## Architecture
 
-The current local architecture uses one self-contained Docker image:
+| Service / image | Responsibility | Client exposure |
+|---|---|---|
+| `web` / `stockvision-web` | HTTP UI/API, authentication, forum, notification forms and dispatcher | Published on loopback port `5000` by default |
+| `prediction-worker` / `stockvision-prediction-worker` | Live market refresh, model scoring, price-rule crossing and BUY-transition evaluation | No published port |
+| `database` / `postgres:17-alpine` | Accounts, symbols, forum, rules, outbox and other persistent state | No published port |
 
-- A Flask/Jinja web application.
-- A background prediction thread inside the web process.
-- A bounded, event-driven account-email worker that sleeps until a verification
-  or password-recovery request is queued.
-- A writable SQLite database and prediction snapshot in `/app/instance`.
-- Model checkpoints, runtime Python modules, symbol data, and historical CSVs
-  packaged inside the image.
-- An immutable, sanitized catalog seed copied into a new runtime database only
-  on first startup.
-- Yahoo Finance for recent market data.
-
-Docker Compose binds the website only to `127.0.0.1:5000`. A named
-`stockvision-data` volume persists the SQLite database and prediction snapshot.
-The container does not depend on source-code or model bind mounts from the host.
-
-This is the current development architecture, not the planned final production
-architecture. Before final submission, the web server, model service, and
-database should be separated into internal services so that only the web
-container is exposed.
-
-## Prerequisites
-
-Recommended:
-
-- Docker Desktop with the Linux container engine running.
-
-For direct Python development:
-
-- Python 3.11.
-- A virtual environment.
-- Internet access for live Yahoo Finance data.
-
-The full live prediction startup loads the model artifacts and downloads
-five-minute data for the configured stocks. Initial startup can therefore take
-about one minute or longer depending on the computer and network.
-
-Both calendar packages in `web/requirements.txt` are intentional.
-`exchange_calendars` schedules the website's five-minute prediction cycles,
-while `pandas-market-calendars` is used by the feature-engineering pipeline to
-calculate future NYSE trading days. Installing the complete requirements file
-is therefore necessary even when only one package appears in a particular
-service module.
-
-## Environment Setup
-
-The committed `.env.example` documents every supported local setting. Create a
-private `.env` beside `docker-compose.yml`:
-
-```powershell
-cd .\stockvision_landing
-Copy-Item .env.example .env
-```
-
-Replace `SECRET_KEY` with a long random value. One way to generate a value is:
-
-```powershell
-python -c "import secrets; print(secrets.token_urlsafe(48))"
-```
-
-Paste the generated value into `.env`. Never commit the real `.env`; Git is
-configured to ignore `.env` and `.env.*` while retaining `.env.example`.
-
-StockVision loads `stockvision_landing/.env` for both Docker Compose and direct
-`python main.py` execution. Existing shell variables take precedence over
-values in the file.
-
-### Main settings
-
-| Variable | Purpose |
-|---|---|
-| `SECRET_KEY` | Signs Flask sessions. Required for stable sessions across restarts. |
-| `APP_BASE_URL` | Trusted public origin used in verification/reset links. Use HTTPS in production. |
-| `EMAIL_VERIFICATION_REQUIRED` | Require new registrations to verify email ownership; defaults to `1` and requires complete SMTP settings for readiness. |
-| `LIVE_PREDICTIONS_ENABLED` | Set to `0` to run the website without the background model service. |
-| `LIVE_PREDICTION_SYMBOLS` | Optional space- or comma-separated debugging subset, such as `AAPL MSFT`. |
-| `LIVE_PREDICTION_RUN_ON_START` | Set to `0` to wait for the next market schedule instead of immediately predicting. |
-| `LIVE_PREDICTION_TORCH_THREADS` | PyTorch inference thread count. |
-| `LIVE_PREDICTION_YAHOO_THREADS` | Yahoo download worker count. |
-| `LIVE_PREDICTION_YAHOO_CHUNK_SIZE` | Symbols downloaded in each Yahoo request group. |
-| `MASSIVE_API_KEY` | Optional credential for Massive data-building and backtesting scripts. |
-| `RATELIMIT_STORAGE_URI` | Rate-limit storage; use shared Redis instead of `memory://` for multi-instance production. |
-| `RATELIMIT_KEY_PREFIX` | Namespace used for StockVision rate-limit counters. |
-| `HTTPS_SECURITY_ENABLED` | Set to `1` behind production HTTPS to enable Secure cookies and HSTS. |
-
-### Account email
-
-Registration verification and password recovery use the shared SMTP settings
-below. Gmail normally requires an app password. A missing SMTP configuration
-does not expose a token: the account remains unverified and the user can retry
-from the resend page after configuration is corrected.
-
-| Variable | Purpose |
-|---|---|
-| `SMTP_HOST` | SMTP server, normally `smtp.gmail.com`. |
-| `SMTP_PORT` | STARTTLS port, normally `587`. |
-| `SMTP_USERNAME` | SMTP login username. |
-| `SMTP_PASSWORD` | SMTP password or app password. |
-| `SMTP_FROM_EMAIL` | Optional From address; an empty value uses the SMTP username. |
-| `SMTP_STARTTLS` | Enable certificate-verified STARTTLS; defaults to `1`. |
-| `SMTP_TIMEOUT_SECONDS` | SMTP connection timeout; defaults to `20`. |
-
-Account links are random 256-bit values. Only their SHA-256 digests are stored
-in SQLite. Verification links expire after 24 hours and password-reset links
-after one hour; both are single-use. POST limits are 3/hour for registration,
-5/minute for login, 3/15 minutes for forgot-password, 3/hour for verification
-resends, 5/15 minutes for password-reset attempts, and 10/minute for email
-verification attempts. Each account can receive at most one same-purpose email
-every five minutes even when requests arrive from different IP addresses.
-
-The public request routes enqueue the same token-free event for known and
-unknown email addresses and return immediately, so SMTP latency does not reveal
-whether an account exists. A bounded worker wakes only for queued events,
-atomically reserves the per-account cooldown, creates the raw token in worker
-memory, stores only its digest, and sends the message. This in-process queue is
-not crash-durable; if the process stops before delivery, retry the request after
-the five-minute cooldown.
-
-When `EMAIL_VERIFICATION_REQUIRED=1`, `/status` treats both complete secure SMTP
-configuration and the running account-email worker as required dependencies.
-Missing credentials or a stopped worker therefore returns HTTP 503 instead of a
-false healthy response.
-
-### Bug-report email
-
-Bug-report delivery is disabled when the SMTP username, password, or recipient
-is empty. Configure these values only in the private `.env`:
-
-| Variable | Purpose |
-|---|---|
-| `BUG_REPORT_EMAIL_TO` | Destination for submitted reports. |
-| `BUG_REPORT_SMTP_USERNAME` | SMTP login username. |
-| `BUG_REPORT_SMTP_PASSWORD` | SMTP password or app password. |
-| `BUG_REPORT_FROM_EMAIL` | Optional From address; defaults to the SMTP username. |
-| `BUG_REPORT_SMTP_HOST` | SMTP server, normally `smtp.gmail.com`. |
-| `BUG_REPORT_SMTP_PORT` | SMTP STARTTLS port, normally `587`. |
-
-## Run with Docker
-
-From the `stockvision_landing` directory:
-
-```powershell
-docker compose up --build
-```
-
-Open:
+The database and worker share an internal backend network with the web service.
+Only the worker also receives outbound prediction-provider connectivity. The
+PostgreSQL data and prediction snapshots use named volumes.
 
 ```text
-http://127.0.0.1:5000
+Browser / installed PWA
+          |
+          v
+       web:5000  ---- durable events/deliveries ----> PostgreSQL
+          ^                                           ^
+          | read-only prediction snapshot             |
+          +-------------- prediction-worker ----------+
 ```
 
-Stop the application with `Ctrl+C`, followed by:
+## Requirements
 
-```powershell
-docker compose down
-```
+- Docker Desktop with the Linux engine running.
+- PowerShell, with the repository root as the current directory.
+- SMTP credentials for real account/notification email.
+- A VAPID key pair for Web Push.
 
-This preserves accounts, watchlists, notifications, and prediction state in
-the named `stockvision-data` volume. The following command also deletes that
-volume and therefore permanently removes its local application data:
+Docker Desktop must be started before `docker compose`; otherwise PowerShell
+reports that `dockerDesktopLinuxEngine` cannot be found.
 
-```powershell
-docker compose down -v
-```
-
-Code, model, or seed changes require rebuilding the image. Live prediction
-still requires outbound Yahoo Finance access; “self-contained” means the image
-does not require repository folders mounted from the host. The image's Docker
-health check calls `/status`, so a required database, account-email, or
-prediction failure changes the container state to unhealthy.
-
-For a quick website-only startup without live predictions or outbound account
-email, set these values in `.env` before starting:
-
-```dotenv
-LIVE_PREDICTIONS_ENABLED=0
-EMAIL_VERIFICATION_REQUIRED=0
-```
-
-Keep email verification set to `1` for the real account flow and configure all
-of the `APP_BASE_URL` and `SMTP_*` values instead.
-
-## Run Directly with Python
+## Configure the environment
 
 From the repository root:
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r .\stockvision_landing\web\requirements.txt
-python .\stockvision_landing\web\main.py
+Copy-Item .\stockvision_landing\.env.example .\stockvision_landing\.env
 ```
 
-Open `http://127.0.0.1:5000`.
+Edit `stockvision_landing\.env` and set at least:
 
-## Refresh the Symbol Catalog
+```dotenv
+SECRET_KEY=replace-with-a-long-random-value
+POSTGRES_PASSWORD=replace-with-a-local-database-password
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USERNAME=testing-account@example.com
+SMTP_PASSWORD=replace-with-an-app-password
+SMTP_SENDER=testing-account@example.com
+SMTP_USE_TLS=true
+```
 
-The application validates every new company-name/symbol pair against the local
-catalog. Refresh it from Nasdaq Trader before accepting new symbol requests:
+For Gmail, `SMTP_PASSWORD` must be an app password, not the normal account
+password. Generate a valid local VAPID pair without printing private values:
 
 ```powershell
-cd .\stockvision_landing\web
-$env:LIVE_PREDICTIONS_ENABLED="0"
-python -m flask --app main:app refresh-symbol-catalog
+& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" .\stockvision_landing\scripts\configure_local_vapid.py .\stockvision_landing\.env
 ```
 
-Nasdaq occasionally publishes the same security name for multiple share
-classes. The importer excludes every row in those ambiguous name groups so the
-database can enforce a unique symbol and a unique company name without choosing
-one share class arbitrarily.
+The script fills these ignored local values:
 
-The distributable seed at `web/seed/stockvision_seed.db` contains the public
-catalog and 220 managed symbols only. It intentionally contains no users,
-password hashes, administrator grants, watchlists, notifications, symbol
-requests, or bug reports. The writable `web/instance/stockvision.db` used by
-direct Python execution is ignored by Git and must never be committed. Startup
-validates database integrity and catalog coverage, installs a missing seed with
-an atomic file replacement, and serializes copy, migration, and seeding work
-across application processes.
+```dotenv
+VAPID_PUBLIC_KEY=
+VAPID_PRIVATE_KEY=
+VAPID_CLAIMS_SUBJECT=mailto:testing-account@example.com
+```
 
-## Run the Tests
+`stockvision_landing/.env` is intentionally ignored by Git. Never commit real
+passwords, app passwords, VAPID private keys, database passwords, or Flask
+secrets. `.env.example` contains names and safe placeholders only.
 
-Install the Python requirements, then run this command from the repository
-root:
+Optional settings are documented in `.env.example`, including image tags, web
+port, prediction cadence, market-data timeout, and model paths.
+
+## Run and stop with PowerShell
+
+Run all three services from the repository root:
 
 ```powershell
-python -m pytest -q
+docker compose -f .\stockvision_landing\docker-compose.yml up --build
 ```
 
-The normal test fixtures set `TESTING=True`, use an in-memory SQLite database,
-and disable the live background service. The regular suite should not download
-Yahoo data.
+Open <http://localhost:5000>. Leave that terminal running to see logs.
 
-At the time this README was updated, the local baseline was:
-
-```text
-381 passed, 1 skipped
-```
-
-The skipped test is the opt-in real live-prediction cycle. It requires network
-access and the runtime model artifacts. Run it intentionally with:
+Stop from another PowerShell terminal in the same repository:
 
 ```powershell
-$env:RUN_LIVE_PREDICTION_TEST="1"
-python -m pytest -q tests\test_live_prediction_service.py
+docker compose -f .\stockvision_landing\docker-compose.yml down
 ```
 
-The test count will change as integration, security, stress, and end-to-end
-coverage is added.
+Or press `Ctrl+C` in the foreground terminal, then run `down` to remove the
+containers and networks. Normal `down` preserves named database/prediction
+volumes. Only use `down --volumes` when intentionally deleting local data.
 
-## Main Routes
-
-| Route | Access | Purpose |
-|---|---|---|
-| `/` | Public | Landing page. |
-| `/login` | Public | Email/password login. |
-| `/register` | Public | Create an account and request email verification. |
-| `/resend-verification` | Public | Request another verification link without exposing account existence. |
-| `/verify-email/<token>` | Public | Confirm a one-use verification link. |
-| `/forgot-password` | Public | Request password recovery with a generic response. |
-| `/reset-password/<token>` | Public | Set a new password through a valid one-use link. |
-| `/logout` | Signed in, POST | End the current session with CSRF protection. |
-| `/dashboard` | Signed in | Personal watchlist dashboard. |
-| `/stocks` | Public | Browse, search, and rank available stocks. |
-| `/stocks/<symbol>` | Public | Stock chart, indicators, and model predictions. |
-| `/stocks/<symbol>/notifications/new` | Signed in | Configure a notification preview for a stock in the user's watchlist only. |
-| `/stocks/search` | Public | Redirect a submitted symbol search. |
-| `/watchlist/<symbol>/add` | Signed in | Add a stock to the personal watchlist. |
-| `/watchlist/<symbol>/remove` | Signed in | Remove a stock from the watchlist. |
-| `/symbols/request` | Signed in | Request support for a new symbol. |
-| `/reports/bug` | Signed in | Submit an SMTP bug report. |
-| `/admin/` | Administrator | Manage symbols, requests, and administrators. |
-| `/api/stocks/<symbol>/history` | Public | Return chart candles as JSON. |
-| `/api/predictions` | Public | Return all current live predictions. |
-| `/api/predictions/summary` | Public | Return ranked live prediction summaries. |
-| `/api/predictions/<symbol>` | Public | Return one symbol's prediction state. |
-| `/status` | Public | Readiness; returns 503 for a broken database, required email dependency, or enabled predictor. |
-| `/health/live` | Public | Process liveness independent of prediction readiness. |
-
-## Authentication and Local Data
-
-Passwords are stored as Werkzeug hashes, never as plain text. New and reset
-passwords must contain 8-128 characters, including uppercase, lowercase, a
-digit, and a special character, with no whitespace. New registrations cannot
-log in until their email is verified. Existing accounts are marked verified
-when the legacy database schema is upgraded.
-
-Administrator authorization is bound to a verified user ID, never merely to an
-email string. No public default administrator is created. Bootstrap the first
-administrator from `stockvision_landing/web` after that account is registered
-and verified:
+Background mode:
 
 ```powershell
-$env:LIVE_PREDICTIONS_ENABLED="0"
-python -m flask --app main:app grant-admin verified-user@example.com
+docker compose -f .\stockvision_landing\docker-compose.yml up --build -d --wait
+docker compose -f .\stockvision_landing\docker-compose.yml logs -f
+docker compose -f .\stockvision_landing\docker-compose.yml down
 ```
 
-During the one-time legacy schema upgrade, all old email-only administrator
-rows are deliberately removed rather than guessed from email history. Run the
-command above to restore the intended verified administrator by user ID.
+Useful checks:
 
-An administrator can promote other verified users from `/admin/`. An
-administrator cannot remove their own grant.
-
-The direct-Python development database is:
-
-```text
-stockvision_landing/web/instance/stockvision.db
+```powershell
+docker compose -f .\stockvision_landing\docker-compose.yml ps
+Invoke-WebRequest http://localhost:5000/health/live
+Invoke-WebRequest http://localhost:5000/status
 ```
 
-Deleting that ignored runtime file removes local accounts, watchlists,
-notifications, symbol requests, and administrator changes. On the next start,
-StockVision recreates it from the sanitized public seed. Docker stores the same
-mutable state in its named volume instead.
+`/health/live` proves the web process is alive. `/status` is readiness: it also
+checks schema, email-dispatcher state, and configured prediction state.
 
-## Notification Rules
+## First database startup and upgrades
 
-- A user may open notification settings only for a stock already present in
-  that user's own watchlist. The server enforces this rule even when the route
-  is opened directly.
-- Notifications use an absolute target price, not a percentage change or a
-  BUY/WAIT model recommendation.
-- Each record stores whether the price must cross above or below its target,
-  the last observed price, and the time it was triggered.
-- Notifications are one-shot. After `triggered_at` is stored, the notification
-  must never trigger again. There is no `is_enabled` field.
-- Exact duplicates are rejected per user, symbol, direction, and target price.
-- Deleting a user through the application deletes that user's watchlist and
-  notification records.
-- The current notification page remains a non-persistent preview and does not
-  send email. Saving rules, the 10-notification-per-user limit, and deletion of
-  a stock's notifications when it leaves the watchlist are later service steps.
-- The watchlist-removal step must include an integration test proving that all
-  notifications for the removed user/symbol pair are deleted without affecting
-  another user.
+PostgreSQL starts with a health check. On an empty database the web process
+creates the schema and imports only public seed data from the bundled SQLite
+catalog. Accounts, tokens, notification events, subscriptions, posts, comments,
+and likes are never copied from seed data.
 
-### Planned Observer flow
+Startup includes the currently required notification schema upgrade. It adds
+delivery and observation fields and replaces the old duplicate constraint with
+one direction per user/stock. If duplicate legacy rules exist, the newest rule
+for each direction is retained.
 
-The notification evaluator will use the Observer Pattern rather than a polling
-worker. After the live-price service publishes a newly completed price, it will
-notify the evaluator about only the changed symbols. The evaluator will compare
-that price with pending notification records, create at most one delivery event
-for a target crossing, and ignore records that already have `triggered_at`.
-This observer connection is planned but is not implemented yet.
+For production, take a PostgreSQL backup before deployment and test restoration.
+The local Compose volume is persistence, not a backup.
 
-## Troubleshooting
+## Notification behavior
 
-### Docker cannot connect to its engine
+### Price rules
 
-Start Docker Desktop and wait until the Linux container engine reports that it
-is running, then retry `docker compose up --build`.
+On any active stock page, an authenticated user can create either:
 
-### Port 5000 is already in use
+- `המחיר עולה מעל ל-` (`above`)
+- `המחיר יורד מתחת ל-` (`below`)
 
-Stop the process currently using port 5000 before starting StockVision.
+Rules are not limited to the watchlist. A user can have at most 10 active rules,
+and only one rule of each direction for a given stock. Therefore AAPL above X
+and AAPL above Y conflict, while AAPL above X and AAPL below Y can coexist.
 
-### Startup appears stuck
+Evaluation uses crossings, not repeated level checks: an `above` event occurs
+when the prior observed price was at/below the target and the new price is
+above it; `below` is the inverse. Events and deliveries have stable idempotency
+keys, so repeated worker publications do not produce duplicate sends.
 
-The first live startup loads twelve model artifacts and downloads market data.
-For UI-only development, set `LIVE_PREDICTIONS_ENABLED=0`.
+### Delivery choice
 
-### Predictions show PENDING
+- Email is available when SMTP is configured.
+- Web-app delivery is available only to an installed/standalone app with a
+  valid Web Push subscription.
+- Forum and BUY notifications prefer Web Push for subscribed users and fall
+  back to email when no active subscription exists.
 
-Check `/status`. It probes the public database tables and, when verified-email
-registration is required, secure SMTP configuration plus the dispatcher thread.
-Intentional web-only operation returns HTTP 200 with prediction
-`health="disabled"`; model loading/warmup returns HTTP 503 with `STARTING`; a
-failed database, email dependency, or enabled prediction worker returns HTTP
-503 with `ERROR`. `/health/live` continues returning HTTP 200 as long as Flask
-itself can answer requests.
+The dispatcher stores delivery attempts, claims work safely across processes,
+retries temporary failures with bounded exponential backoff, and revokes an
+expired push endpoint.
 
-### Verification or password-reset email is not sent
+### BUY signals
 
-Confirm `APP_BASE_URL` and every required `SMTP_*` value in the private `.env`.
-Gmail normally requires an app password. The raw account token is not stored or
-shown when delivery fails; use the resend/forgot page again after correcting
-the configuration and waiting for the five-minute account cooldown.
+The watchlist controls BUY notifications only. The worker sends a notification
+when a watched stock transitions from a non-BUY state to BUY; publishing the
+same BUY state again does not create another event. Removing a stock from the
+watchlist stops future BUY events but does not affect independent price rules.
 
-### Bug reports are not sent
+### Removed stocks
 
-Confirm all SMTP values are present in the private `.env`. Gmail accounts
-normally require an app password rather than the account's regular password.
+Administrative removal is transactional. Stock price rules and watchlist rows
+are removed, signal state is reset, and one durable explanatory event is queued
+per affected owner. If any part fails, the removal rolls back.
 
-## Known Gaps Before Final Submission
+## Install as a web app and enable push
 
-- Split the backend into at least two Docker images; the planned design should
-  use separate web, model API, and database services.
-- Replace SQLite with a production database such as PostgreSQL.
-- Configure shared Redis rate-limit storage and HTTPS security in Azure, and
-  add a production WSGI server.
-- Implement the required online forum, media posts/comments, reactions,
-  direct messaging, persistent chat history, and live notifications.
-- Add email/web alerts for significant watchlist recommendations.
-- Schedule the existing Nasdaq symbol-directory refresh and complete
-  feature/model onboarding for newly requested stocks.
-- Add large production stress and multi-service failure tests.
-- Add public Azure deployment and automatic deployment after successful CI.
-- Publish model/benchmark comparisons and complete the final risk assessment,
-  feature-test report, demonstration video, and presentation.
+1. Open StockVision in Chrome/Edge on the phone.
+2. Install/Add to Home Screen.
+3. Open the installed app, sign in, and grant notification permission.
+4. The browser registers the root-scoped service worker and sends a VAPID-backed
+   subscription to the authenticated endpoint.
+
+Service workers and Push require a secure context. `localhost` is allowed for
+local desktop development; a phone accessing another computer by LAN IP needs
+HTTPS with a trusted certificate. A valid public VAPID key must be present in
+both the rendered page and server configuration.
+
+## Forum behavior
+
+- Everyone can read posts and comment threads.
+- Signed-in users can create a subject/body post, comment on a post, reply to
+  any comment, and toggle one like on a post or comment.
+- Content length validation, global request-size limits, CSRF, escaping, and
+  per-user/IP rate limits reduce spam and malicious input.
+- A post author may delete their post. A comment author may delete only a leaf
+  comment, which prevents silently deleting other users' replies.
+- Direct comments notify only the post author. Replies notify only the author
+  of the immediate parent comment. The post author is not notified merely
+  because someone replies inside another participant's thread.
+
+Media uploads, dislikes, direct messaging, and real-time chat are outside the
+current requested forum scope and are listed as future course-rubric work.
+
+## Email flows
+
+Registration queues a verification message after the database transaction
+commits. Forgot-password always returns a generic response, preventing account
+enumeration, and queues mail only for a matching eligible account. Tokens are
+hashed in the database, expire, and are single use. Password reset invalidates
+existing sessions.
+
+If email does not arrive:
+
+1. Check `docker compose ... ps` and `/status`.
+2. Check web logs for a sanitized delivery category.
+3. Confirm Gmail 2-Step Verification and an app password.
+4. Confirm `SMTP_SENDER` is accepted by the provider.
+5. Check spam, then retry only after the resend cooldown.
+
+The application never logs SMTP credentials or raw account tokens.
+
+## Run without Docker (development only)
+
+Direct mode is useful for fast tests but does not reproduce the service/network
+boundary. From `stockvision_landing\web`:
+
+```powershell
+& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" -m pip install -r .\requirements.txt
+$env:STOCKVISION_SERVICE_ROLE = "web"
+$env:LIVE_PREDICTIONS_ENABLED = "0"
+& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" .\main.py
+```
+
+Stop with `Ctrl+C`. SQLite remains supported for isolated development/tests;
+the Compose deployment uses PostgreSQL.
+
+## Tests
+
+Run the deterministic full suite from the repository root:
+
+```powershell
+& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" -m pytest -q
+```
+
+The suite covers unit, integration, real-HTTP system/E2E, concurrency/load,
+security, account email, schema migration, notification delivery/retry,
+crossings and BUY transitions, stock-removal rollback, threaded forum behavior,
+and container architecture. Market data, SMTP, and Web Push are mocked unless a
+test is explicitly an operational smoke check.
+
+Build and inspect the three-image architecture locally:
+
+```powershell
+docker compose -f .\stockvision_landing\docker-compose.yml build
+& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" .\stockvision_landing\scripts\verify_compose_architecture.py
+```
+
+See `tests/TEST_PLAN.md`, `tests/SMOKE_TESTS.md`, and
+`stockvision_landing/docs/TEST_REPORT.md` for the feature-to-test map.
+
+## CI
+
+GitHub Actions runs on pushes and pull requests. The pipeline:
+
+1. installs dependencies and runs the full pytest suite;
+2. builds all three Compose images;
+3. validates role separation, private backend networking, and published ports;
+4. runs dependency checks, non-root checks, and prediction-model loading;
+5. starts PostgreSQL, web, and worker with health checks;
+6. checks status, public pages, registration, and PostgreSQL persistence after a
+   database-container replacement; and
+7. tears the test stack down even after a failure.
+
+Deployment is deliberately not automated yet. A production Azure job should be
+added only after repository secrets, TLS, a managed database/backup plan, and
+central monitoring are configured; it must depend on every test/build job.
+
+## Main routes
+
+| Route | Purpose |
+|---|---|
+| `/` | Landing page |
+| `/register`, `/login`, `/logout` | Account lifecycle |
+| `/verify-email/<token>` | Email ownership confirmation |
+| `/forgot-password`, `/reset-password/<token>` | Account recovery |
+| `/stocks`, `/stocks/<symbol>` | Catalog and stock detail |
+| `/watchlist` | Watched stocks and BUY-notification scope |
+| `/notifications`, `/notifications/stocks/<symbol>/new` | Manage/create price rules |
+| `/forum`, `/forum/posts/<id>` | Forum index and threaded post |
+| `/admin` | Symbol/user administration |
+| `/health/live`, `/status` | Liveness and readiness |
+
+## Operational notes
+
+- Only the web port should be published. Do not expose PostgreSQL or the worker.
+- Rotate testing credentials before any public deployment.
+- Use a persistent shared rate-limit store (for example Redis) when horizontally
+  scaling; the local default is process-local.
+- Run the worker as a single logical publisher or retain event idempotency when
+  adding replicas.
+- Add metrics/alerts for outbox backlog, failed mail/push deliveries, worker
+  snapshot age, PostgreSQL capacity, HTTP errors, and rate-limit spikes.
+- Back up and restore-test PostgreSQL on a defined schedule.
+
+The detailed risk register and recovery recommendations are in
+`docs/StockVision_Risk_Management.docx`.

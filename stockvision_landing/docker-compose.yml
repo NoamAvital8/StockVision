@@ -1,13 +1,52 @@
+name: stockvision
+
+x-database-environment: &database-environment
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-stockvision}:${POSTGRES_PASSWORD:-stockvision-local-only}@database:5432/${POSTGRES_DB:-stockvision}
+
+x-service-security: &service-security
+  init: true
+  restart: unless-stopped
+  security_opt:
+    - no-new-privileges:true
+
 services:
+  database:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-stockvision}
+      POSTGRES_USER: ${POSTGRES_USER:-stockvision}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-stockvision-local-only}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - backend
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+
   web:
+    <<: *service-security
+    image: stockvision-web:${STOCKVISION_IMAGE_TAG:-local}
     build:
       context: ..
-      dockerfile: stockvision_landing/web/Dockerfile
-    container_name: stockvision-web
+      dockerfile: stockvision_landing/web/Dockerfile.web
+    depends_on:
+      database:
+        condition: service_healthy
     ports:
-      - "127.0.0.1:5000:5000"
+      - "127.0.0.1:${WEB_PORT:-5000}:5000"
     environment:
-      SECRET_KEY: ${SECRET_KEY:-}
+      <<: *database-environment
+      STOCKVISION_SERVICE_ROLE: web
+      SECRET_KEY: ${SECRET_KEY:-development-only-change-me}
       RATELIMIT_STORAGE_URI: ${RATELIMIT_STORAGE_URI:-memory://}
       RATELIMIT_KEY_PREFIX: ${RATELIMIT_KEY_PREFIX:-stockvision}
       HTTPS_SECURITY_ENABLED: ${HTTPS_SECURITY_ENABLED:-0}
@@ -22,12 +61,11 @@ services:
       SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-20}
       STOCKDATA_DIR: /workspace/stockdata
       STOCKVISION_PROJECT_ROOT: /workspace
-      LIVE_PREDICTIONS_ENABLED: ${LIVE_PREDICTIONS_ENABLED:-1}
-      LIVE_PREDICTION_SYMBOLS: ${LIVE_PREDICTION_SYMBOLS:-}
-      LIVE_PREDICTION_RUN_ON_START: ${LIVE_PREDICTION_RUN_ON_START:-1}
-      LIVE_PREDICTION_TORCH_THREADS: ${LIVE_PREDICTION_TORCH_THREADS:-6}
-      LIVE_PREDICTION_YAHOO_THREADS: ${LIVE_PREDICTION_YAHOO_THREADS:-8}
-      LIVE_PREDICTION_YAHOO_CHUNK_SIZE: ${LIVE_PREDICTION_YAHOO_CHUNK_SIZE:-50}
+      LIVE_PREDICTIONS_ENABLED: "0"
+      LIVE_PREDICTION_STATE_PATH: /app/prediction-state/live_predictions.json
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_CLAIMS_SUBJECT: ${VAPID_CLAIMS_SUBJECT:-}
       BUG_REPORT_EMAIL_TO: ${BUG_REPORT_EMAIL_TO:-}
       BUG_REPORT_SMTP_PASSWORD: ${BUG_REPORT_SMTP_PASSWORD:-}
       BUG_REPORT_SMTP_USERNAME: ${BUG_REPORT_SMTP_USERNAME:-}
@@ -35,7 +73,54 @@ services:
       BUG_REPORT_SMTP_HOST: ${BUG_REPORT_SMTP_HOST:-smtp.gmail.com}
       BUG_REPORT_SMTP_PORT: ${BUG_REPORT_SMTP_PORT:-587}
     volumes:
-      - stockvision-data:/app/instance
+      - type: volume
+        source: prediction-state
+        target: /app/prediction-state
+        read_only: true
+    networks:
+      - frontend
+      - backend
+
+  prediction-worker:
+    <<: *service-security
+    image: stockvision-prediction-worker:${STOCKVISION_IMAGE_TAG:-local}
+    build:
+      context: ..
+      dockerfile: stockvision_landing/web/Dockerfile.prediction
+    depends_on:
+      database:
+        condition: service_healthy
+      web:
+        condition: service_healthy
+    environment:
+      <<: *database-environment
+      STOCKVISION_SERVICE_ROLE: prediction
+      PREDICTION_WORKER_ENABLED: ${PREDICTION_WORKER_ENABLED:-1}
+      PREDICTION_STATE_PATH: /app/prediction-state/live_predictions.json
+      PREDICTION_WORKER_HEALTH_PATH: /app/prediction-state/worker_health.json
+      PREDICTION_WORKER_HEARTBEAT_SECONDS: ${PREDICTION_WORKER_HEARTBEAT_SECONDS:-5}
+      PREDICTION_DATABASE_WAIT_SECONDS: ${PREDICTION_DATABASE_WAIT_SECONDS:-180}
+      STOCKDATA_DIR: /workspace/stockdata
+      STOCKVISION_PROJECT_ROOT: /workspace
+      LIVE_PREDICTION_SYMBOLS: ${LIVE_PREDICTION_SYMBOLS:-}
+      LIVE_PREDICTION_RUN_ON_START: ${LIVE_PREDICTION_RUN_ON_START:-1}
+      LIVE_PREDICTION_TORCH_THREADS: ${LIVE_PREDICTION_TORCH_THREADS:-6}
+      LIVE_PREDICTION_YAHOO_THREADS: ${LIVE_PREDICTION_YAHOO_THREADS:-8}
+      LIVE_PREDICTION_YAHOO_CHUNK_SIZE: ${LIVE_PREDICTION_YAHOO_CHUNK_SIZE:-50}
+    volumes:
+      - type: volume
+        source: prediction-state
+        target: /app/prediction-state
+    networks:
+      - backend
+      - prediction-egress
+
+networks:
+  frontend:
+  backend:
+    internal: true
+  prediction-egress:
 
 volumes:
-  stockvision-data:
+  postgres-data:
+  prediction-state:

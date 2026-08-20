@@ -1,0 +1,177 @@
+"""Persistent forum discussions, threaded comments, and likes.
+
+The forum models live outside :mod:`website.models` so the feature can be
+integrated without expanding that already busy module.  Importing the forum
+blueprint imports this module before ``db.create_all()`` and therefore
+registers every table with the shared SQLAlchemy metadata.
+"""
+
+from __future__ import annotations
+
+from . import db
+from .models import utc_now
+
+
+class ForumPost(db.Model):
+    """Store one discussion created by an authenticated user."""
+
+    __tablename__ = "forum_post"
+    __table_args__ = (
+        db.CheckConstraint(
+            "length(trim(subject)) BETWEEN 3 AND 160",
+            name="ck_forum_post_subject_length",
+        ),
+        db.CheckConstraint(
+            "length(trim(body)) BETWEEN 1 AND 10000",
+            name="ck_forum_post_body_length",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    author_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    subject = db.Column(db.String(160), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+    updated_at = db.Column(
+        db.DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+    author = db.relationship("User", foreign_keys=[author_id], lazy="joined")
+    comments = db.relationship(
+        "ForumComment",
+        back_populates="post",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+        order_by="ForumComment.created_at.asc()",
+    )
+    likes = db.relationship(
+        "ForumPostLike",
+        back_populates="post",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+    )
+
+
+class ForumComment(db.Model):
+    """Store either a direct post comment or a reply to another comment."""
+
+    __tablename__ = "forum_comment"
+    __table_args__ = (
+        db.CheckConstraint(
+            "length(trim(body)) BETWEEN 1 AND 5000",
+            name="ck_forum_comment_body_length",
+        ),
+        db.CheckConstraint(
+            "parent_comment_id IS NULL OR parent_comment_id <> id",
+            name="ck_forum_comment_not_own_parent",
+        ),
+        db.Index(
+            "ix_forum_comment_post_parent_created",
+            "post_id",
+            "parent_comment_id",
+            "created_at",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    post_id = db.Column(
+        db.Integer,
+        db.ForeignKey("forum_post.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    author_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    parent_comment_id = db.Column(
+        db.Integer,
+        db.ForeignKey("forum_comment.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    body = db.Column(db.Text, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+    updated_at = db.Column(
+        db.DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+    post = db.relationship("ForumPost", back_populates="comments")
+    author = db.relationship("User", foreign_keys=[author_id], lazy="joined")
+    parent = db.relationship(
+        "ForumComment",
+        back_populates="replies",
+        foreign_keys=[parent_comment_id],
+        remote_side=[id],
+    )
+    replies = db.relationship(
+        "ForumComment",
+        back_populates="parent",
+        passive_deletes=True,
+        lazy="selectin",
+        order_by="ForumComment.created_at.asc()",
+    )
+    likes = db.relationship(
+        "ForumCommentLike",
+        back_populates="comment",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+    )
+
+
+class ForumPostLike(db.Model):
+    """Represent one user's like on one discussion."""
+
+    __tablename__ = "forum_post_like"
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    post_id = db.Column(
+        db.Integer,
+        db.ForeignKey("forum_post.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    user = db.relationship("User", foreign_keys=[user_id], lazy="joined")
+    post = db.relationship("ForumPost", back_populates="likes")
+
+
+class ForumCommentLike(db.Model):
+    """Represent one user's like on one forum comment."""
+
+    __tablename__ = "forum_comment_like"
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    comment_id = db.Column(
+        db.Integer,
+        db.ForeignKey("forum_comment.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    user = db.relationship("User", foreign_keys=[user_id], lazy="joined")
+    comment = db.relationship("ForumComment", back_populates="likes")

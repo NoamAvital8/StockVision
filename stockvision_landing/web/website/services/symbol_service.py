@@ -9,11 +9,13 @@ from typing import TypedDict
 from sqlalchemy import func, inspect, or_, text
 
 from . import live_prediction_service
+from . import notification_service
 from .. import db
 from ..models import (
     ManagedSymbol,
     SymbolCatalog,
     SymbolRequest,
+    Watchlist,
     utc_now,
 )
 
@@ -662,6 +664,20 @@ def deactivate_symbol(symbol: object) -> bool:
     managed = db.session.get(ManagedSymbol, symbol)
     if managed is None or not managed.is_active:
         return False
-    managed.is_active = False
-    db.session.commit()
+    removed_at = utc_now()
+    try:
+        managed.is_active = False
+        notification_service.queue_stock_removed_events_and_delete_rules(
+            symbol,
+            operation_key=f"deactivate:{symbol}:{removed_at.isoformat()}",
+            removed_at=removed_at,
+            commit=False,
+        )
+        Watchlist.query.filter_by(stock_symbol=symbol).delete(
+            synchronize_session=False
+        )
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+        raise
     return True

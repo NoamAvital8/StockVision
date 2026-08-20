@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">StockVision</title>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#071221"/>
+      <stop offset="1" stop-color="#10223f"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000814" flood-opacity=".5"/>
+    </filter>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#background)"/>
+  <g filter="url(#shadow)">
+    <rect x="104" y="292" width="58" height="92" rx="18" fill="#ff556f"/>
+    <rect x="195" y="235" width="58" height="149" rx="18" fill="#f5c451"/>
+    <rect x="286" y="166" width="58" height="218" rx="18" fill="#21dc8b"/>
+    <path d="M112 278l99-86 63 38 108-112" fill="none" stroke="#f5f7fb" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M321 118h61v61" fill="none" stroke="#f5f7fb" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

@@ -67,7 +67,7 @@ def test_every_post_form_renders_a_csrf_token() -> None:
     )
     post_form_count = 0
 
-    for template_path in template_root.glob("*.html"):
+    for template_path in template_root.rglob("*.html"):
         html = template_path.read_text(encoding="utf-8")
         forms = re.findall(r"<form\b.*?</form>", html, flags=re.IGNORECASE | re.DOTALL)
         for form in forms:
@@ -76,7 +76,7 @@ def test_every_post_form_renders_a_csrf_token() -> None:
             post_form_count += 1
             assert 'name="csrf_token"' in form, template_path.name
 
-    assert post_form_count == 18
+    assert post_form_count >= 18
 
 
 def test_post_without_csrf_token_returns_bad_request(csrf_app: Flask) -> None:

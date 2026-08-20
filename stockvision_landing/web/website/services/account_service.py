@@ -8,7 +8,7 @@ import secrets
 from datetime import datetime, timedelta
 from urllib.parse import urljoin
 
-from flask import current_app, url_for
+from flask import current_app
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 
@@ -391,7 +391,13 @@ def _public_account_url(endpoint: str, raw_token: str) -> str:
         email_service.EmailConfigurationError: If APP_BASE_URL is absent outside
             the isolated test environment.
     """
-    relative_path = url_for(endpoint, token=raw_token)
+    # Account emails are dispatched by a background thread, so there is no
+    # active request context for Flask's url_for(). Build only the route path
+    # from the application's URL map and combine it with the trusted base URL.
+    relative_path = current_app.url_map.bind("localhost").build(
+        endpoint,
+        {"token": raw_token},
+    )
     configured_base = str(current_app.config.get("APP_BASE_URL", "")).strip()
     if not configured_base:
         if not current_app.testing:

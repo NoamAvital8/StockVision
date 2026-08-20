@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -74,3 +75,43 @@ def test_live_pair_spec_is_immutable():
 def test_pair_spec_by_name_matches_live_pair_specs():
     for spec in svc.LIVE_PAIR_SPECS:
         assert svc.PAIR_SPEC_BY_NAME[spec.name] is spec
+
+
+def test_web_service_reloads_snapshot_written_by_external_worker(tmp_path):
+    state_path = tmp_path / "live_predictions.json"
+    state_path.write_text(
+        json.dumps(
+            {
+                "created_at": "2026-08-19T10:00:00+00:00",
+                "status": {"phase": "ready", "initialized": True},
+                "predictions": {"AAPL": {"symbol": "AAPL", "pairs": {}}},
+            }
+        ),
+        encoding="utf-8",
+    )
+    service = svc.LivePredictionService(
+        project_root=tmp_path,
+        state_path=state_path,
+        symbols=[],
+    )
+
+    state_path.write_text(
+        json.dumps(
+            {
+                "created_at": "2026-08-19T10:05:00+00:00",
+                "status": {"phase": "ready", "initialized": True},
+                "predictions": {
+                    "MSFT": {
+                        "symbol": "MSFT",
+                        "close": 421.5,
+                        "pairs": {},
+                    }
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    service._state_mtime_ns = None
+
+    assert service.symbol_snapshot("AAPL") is None
+    assert service.symbol_snapshot("MSFT")["close"] == pytest.approx(421.5)

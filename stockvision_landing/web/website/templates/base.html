@@ -3,8 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10223f">
     <title>{% block title %}StockVision{% endblock %}</title>
+    <link rel="manifest" href="{{ url_for('notifications.web_app_manifest') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='images/app-icon-192.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/forum.css') }}">
   </head>
   <body class="{{ body_class|default('') }}">
     <header class="site-header">
@@ -23,6 +27,7 @@
           <a class="{% if active_page == 'home' %}active{% endif %}" href="{{ url_for('views.home') }}">דף הבית</a>
           <a href="{{ url_for('views.home') }}#how-it-works">איך זה עובד</a>
           <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
+          <a class="{% if active_page == 'forum' %}active{% endif %}" href="{{ url_for('forum.index') }}">פורום</a>
           {% if current_user.is_authenticated %}
           <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
             {% if current_user.is_admin %}

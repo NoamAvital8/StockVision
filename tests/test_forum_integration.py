@@ -1,0 +1,445 @@
+"""End-to-end route coverage for discussions, replies, likes, and events."""
+
+from __future__ import annotations
+
+from uuid import uuid4
+
+import pytest
+from flask import Flask
+from flask.testing import FlaskClient
+
+from website import create_app, db
+from website.forum import forum
+from website.forum_models import (
+    ForumComment,
+    ForumCommentLike,
+    ForumPost,
+    ForumPostLike,
+)
+from website.models import NotificationDelivery, NotificationEvent, User
+from website.services import forum_notification_service, notification_service
+
+from .helpers import create_user, login_as
+
+
+@pytest.fixture
+def forum_app(app: Flask) -> Flask:
+    """Register the isolated forum blueprint on the standard test app."""
+    if forum.name not in app.blueprints:
+        app.register_blueprint(forum)
+    with app.app_context():
+        db.create_all()
+    return app
+
+
+@pytest.fixture
+def forum_client(forum_app: Flask) -> FlaskClient:
+    """Return a client whose application exposes forum routes."""
+    return forum_app.test_client()
+
+
+def _post_id(app: Flask, author_id: int, *, subject: str = "Market outlook") -> int:
+    """Persist one discussion and return its identifier."""
+    with app.app_context():
+        post = ForumPost(author_id=author_id, subject=subject, body="Discussion body")
+        db.session.add(post)
+        db.session.commit()
+        return post.id
+
+
+def _comment_id(
+    app: Flask,
+    post_id: int,
+    author_id: int,
+    *,
+    body: str = "Direct comment",
+    parent_comment_id: int | None = None,
+) -> int:
+    """Persist one comment or reply without producing a route notification."""
+    with app.app_context():
+        comment = ForumComment(
+            post_id=post_id,
+            author_id=author_id,
+            parent_comment_id=parent_comment_id,
+            body=body,
+        )
+        db.session.add(comment)
+        db.session.commit()
+        return comment.id
+
+
+def _switch_user(client: FlaskClient, name: str) -> None:
+    """Replace the active test session with the named user."""
+    client.post("/logout")
+    response = login_as(client, name)
+    assert response.status_code == 302
+
+
+def test_forum_write_routes_require_authentication(
+    forum_client: FlaskClient,
+) -> None:
+    """Redirect anonymous discussion, comment, and like submissions."""
+    assert forum_client.post(
+        "/forum/posts",
+        data={"subject": "Anonymous post", "body": "Body"},
+    ).status_code == 302
+    assert forum_client.post(
+        "/forum/posts/1/comments",
+        data={"body": "Anonymous comment"},
+    ).status_code == 302
+    assert forum_client.post("/forum/posts/1/like").status_code == 302
+
+
+def test_authenticated_user_creates_validated_discussion(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Normalize a valid post and reject missing or oversized content."""
+    create_user(forum_app, "ForumWriter")
+    login_as(forum_client, "ForumWriter")
+
+    response = forum_client.post(
+        "/forum/posts",
+        data={
+            "subject": "  Weekly   market outlook  ",
+            "body": "  First line\r\nSecond line  ",
+        },
+    )
+    assert response.status_code == 302
+    assert "/forum/posts/" in response.headers["Location"]
+
+    with forum_app.app_context():
+        stored = ForumPost.query.one()
+        assert stored.subject == "Weekly market outlook"
+        assert stored.body == "First line\nSecond line"
+
+    invalid = forum_client.post(
+        "/forum/posts",
+        data={"subject": "", "body": "Body"},
+    )
+    assert invalid.status_code == 400
+    oversized = forum_client.post(
+        "/forum/posts",
+        data={"subject": "Valid title", "body": "x" * 10_001},
+    )
+    assert oversized.status_code == 400
+    with forum_app.app_context():
+        assert ForumPost.query.count() == 1
+
+
+def test_rendered_forum_content_is_html_escaped(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Render user text as text rather than executable HTML."""
+    author = create_user(forum_app, "EscapeAuthor")
+    with forum_app.app_context():
+        post = ForumPost(
+            author_id=author.id,
+            subject="<script>alert(1)</script>",
+            body='<img src=x onerror="alert(2)">',
+        )
+        db.session.add(post)
+        db.session.commit()
+        post_id = post.id
+
+    response = forum_client.get(f"/forum/posts/{post_id}")
+    html = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "<script>alert(1)</script>" not in html
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in html
+    assert "<img src=x" not in html
+    assert "&lt;img src=x" in html
+
+
+def test_direct_post_comment_notifies_only_post_author(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Create one durable event for a direct comment and suppress extras."""
+    author = create_user(forum_app, "PostOwner")
+    create_user(forum_app, "DirectCommenter")
+    post_id = _post_id(forum_app, author.id)
+    login_as(forum_client, "DirectCommenter")
+
+    response = forum_client.post(
+        f"/forum/posts/{post_id}/comments",
+        data={"body": "My direct answer"},
+    )
+    assert response.status_code == 302
+
+    with forum_app.app_context():
+        comment = ForumComment.query.one()
+        event = NotificationEvent.query.one()
+        assert event.user_id == author.id
+        assert event.payload["actor_user_id"] == comment.author_id
+        assert event.event_type == forum_notification_service.POST_COMMENT_KIND
+        assert event.source_id == str(comment.id)
+        assert event.target_url.endswith(f"#comment-{comment.id}")
+        delivery = NotificationDelivery.query.one()
+        assert delivery.event_id == event.id
+        assert delivery.channel == notification_service.EMAIL_CHANNEL
+
+
+def test_forum_notification_adapter_is_idempotent(forum_app: Flask) -> None:
+    """Do not duplicate an event or delivery when one comment is replayed."""
+    author = create_user(forum_app, "ReplayAuthor")
+    actor = create_user(forum_app, "ReplayActor")
+    post_id = _post_id(forum_app, author.id)
+
+    with forum_app.app_context():
+        post = db.session.get(ForumPost, post_id)
+        actor_record = db.session.get(User, actor.id)
+        assert post is not None
+        assert actor_record is not None
+        comment = ForumComment(
+            post_id=post_id,
+            author_id=actor.id,
+            body="One persisted comment",
+        )
+        db.session.add(comment)
+        db.session.flush()
+
+        first = forum_notification_service.record_comment_notification(
+            post,
+            comment,
+            actor_record,
+        )
+        second = forum_notification_service.record_comment_notification(
+            post,
+            comment,
+            actor_record,
+        )
+        db.session.commit()
+
+        assert first is not None
+        assert second is not None
+        assert first.id == second.id
+        assert NotificationEvent.query.count() == 1
+        assert NotificationDelivery.query.count() == 1
+
+
+def test_comment_validation_does_not_create_content_or_event(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Reject empty and oversized comments before touching the durable outbox."""
+    author = create_user(forum_app, "CommentValidationAuthor")
+    create_user(forum_app, "CommentValidationActor")
+    post_id = _post_id(forum_app, author.id)
+    login_as(forum_client, "CommentValidationActor")
+
+    empty = forum_client.post(
+        f"/forum/posts/{post_id}/comments",
+        data={"body": "   "},
+    )
+    oversized = forum_client.post(
+        f"/forum/posts/{post_id}/comments",
+        data={"body": "x" * 5_001},
+    )
+
+    assert empty.status_code == 400
+    assert oversized.status_code == 400
+    with forum_app.app_context():
+        assert ForumComment.query.count() == 0
+        assert NotificationEvent.query.count() == 0
+
+
+def test_reply_notifies_immediate_comment_author_not_post_author(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Apply the requested direct-recipient rule to a threaded reply."""
+    post_author = create_user(forum_app, "ThreadOwner")
+    comment_author = create_user(forum_app, "ThreadCommenter")
+    create_user(forum_app, "ThreadReplier")
+    post_id = _post_id(forum_app, post_author.id)
+    parent_id = _comment_id(forum_app, post_id, comment_author.id)
+    login_as(forum_client, "ThreadReplier")
+
+    response = forum_client.post(
+        f"/forum/posts/{post_id}/comments",
+        data={"body": "Reply to the commenter", "parent_comment_id": str(parent_id)},
+    )
+    assert response.status_code == 302
+
+    with forum_app.app_context():
+        events = NotificationEvent.query.all()
+        assert len(events) == 1
+        assert events[0].user_id == comment_author.id
+        assert events[0].user_id != post_author.id
+        assert events[0].event_type == forum_notification_service.COMMENT_REPLY_KIND
+
+    html = forum_client.get(f"/forum/posts/{post_id}").get_data(as_text=True)
+    assert "Direct comment" in html
+    assert "Reply to the commenter" in html
+    assert html.index("Direct comment") < html.index("Reply to the commenter")
+
+
+def test_forum_suppresses_self_notifications(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Do not create an event when a user comments on their own content."""
+    author = create_user(forum_app, "SelfAuthor")
+    post_id = _post_id(forum_app, author.id)
+    login_as(forum_client, "SelfAuthor")
+
+    direct = forum_client.post(
+        f"/forum/posts/{post_id}/comments",
+        data={"body": "Adding context to my own post"},
+    )
+    assert direct.status_code == 302
+    with forum_app.app_context():
+        parent_id = ForumComment.query.one().id
+
+    reply = forum_client.post(
+        f"/forum/posts/{post_id}/comments",
+        data={"body": "Replying to myself", "parent_comment_id": str(parent_id)},
+    )
+    assert reply.status_code == 302
+    with forum_app.app_context():
+        assert NotificationEvent.query.count() == 0
+
+
+def test_reply_cannot_reference_comment_from_another_post(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Reject cross-thread parent identifiers without creating an event."""
+    author = create_user(forum_app, "CrossAuthor")
+    create_user(forum_app, "CrossReplier")
+    first_post_id = _post_id(forum_app, author.id, subject="First discussion")
+    second_post_id = _post_id(forum_app, author.id, subject="Second discussion")
+    foreign_comment_id = _comment_id(forum_app, second_post_id, author.id)
+    login_as(forum_client, "CrossReplier")
+
+    response = forum_client.post(
+        f"/forum/posts/{first_post_id}/comments",
+        data={"body": "Wrong thread", "parent_comment_id": str(foreign_comment_id)},
+    )
+    assert response.status_code == 400
+    with forum_app.app_context():
+        assert ForumComment.query.count() == 1
+        assert NotificationEvent.query.count() == 0
+
+
+def test_post_and_comment_likes_toggle_without_duplicates(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Use one row as toggled like state for each user-target pair."""
+    author = create_user(forum_app, "LikeAuthor")
+    create_user(forum_app, "LikeReader")
+    post_id = _post_id(forum_app, author.id)
+    comment_id = _comment_id(forum_app, post_id, author.id)
+    login_as(forum_client, "LikeReader")
+
+    assert forum_client.post(f"/forum/posts/{post_id}/like").status_code == 302
+    assert forum_client.post(f"/forum/comments/{comment_id}/like").status_code == 302
+    with forum_app.app_context():
+        assert ForumPostLike.query.count() == 1
+        assert ForumCommentLike.query.count() == 1
+
+    forum_client.post(f"/forum/posts/{post_id}/like")
+    forum_client.post(f"/forum/comments/{comment_id}/like")
+    with forum_app.app_context():
+        assert ForumPostLike.query.count() == 0
+        assert ForumCommentLike.query.count() == 0
+
+
+def test_only_authors_can_delete_forum_content(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Reject non-authors and preserve replies until their authors remove them."""
+    post_author = create_user(forum_app, "DeletePostAuthor")
+    comment_author = create_user(forum_app, "DeleteCommentAuthor")
+    create_user(forum_app, "DeleteOther")
+    post_id = _post_id(forum_app, post_author.id)
+    comment_id = _comment_id(forum_app, post_id, comment_author.id)
+    reply_id = _comment_id(
+        forum_app,
+        post_id,
+        post_author.id,
+        parent_comment_id=comment_id,
+    )
+    login_as(forum_client, "DeleteOther")
+
+    assert forum_client.post(f"/forum/posts/{post_id}/delete").status_code == 403
+    assert forum_client.post(f"/forum/comments/{comment_id}/delete").status_code == 403
+
+    _switch_user(forum_client, "DeleteCommentAuthor")
+    assert forum_client.post(f"/forum/comments/{comment_id}/delete").status_code == 409
+    with forum_app.app_context():
+        assert db.session.get(ForumComment, comment_id) is not None
+        assert db.session.get(ForumComment, reply_id) is not None
+        assert db.session.get(ForumPost, post_id) is not None
+
+    _switch_user(forum_client, "DeletePostAuthor")
+    assert forum_client.post(f"/forum/comments/{reply_id}/delete").status_code == 302
+    _switch_user(forum_client, "DeleteCommentAuthor")
+    assert forum_client.post(f"/forum/comments/{comment_id}/delete").status_code == 302
+    _switch_user(forum_client, "DeletePostAuthor")
+    assert forum_client.post(f"/forum/posts/{post_id}/delete").status_code == 302
+    with forum_app.app_context():
+        assert db.session.get(ForumPost, post_id) is None
+
+
+def test_forum_event_uses_web_push_for_subscribed_recipient(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Create a shared Web Push outbox delivery for an opted-in recipient."""
+    author = create_user(forum_app, "SinkAuthor")
+    create_user(forum_app, "SinkActor")
+    post_id = _post_id(forum_app, author.id)
+    with forum_app.app_context():
+        notification_service.register_push_subscription(
+            author.id,
+            "https://push.example.test/forum-author",
+            "abcdefgh",
+            "ijklmnop",
+        )
+    login_as(forum_client, "SinkActor")
+
+    response = forum_client.post(
+        f"/forum/posts/{post_id}/comments",
+        data={"body": "Use the shared sink"},
+    )
+    assert response.status_code == 302
+    with forum_app.app_context():
+        event = NotificationEvent.query.one()
+        delivery = NotificationDelivery.query.one()
+        assert event.user_id == author.id
+        assert delivery.event_id == event.id
+        assert delivery.channel == notification_service.WEB_PUSH_CHANNEL
+
+
+def test_forum_post_creation_is_rate_limited() -> None:
+    """Enforce the per-user discussion creation budget at the route boundary."""
+    application = create_app(
+        {
+            "TESTING": True,
+            "LIVE_PREDICTIONS_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": "sqlite://",
+            "RATELIMIT_ENABLED": True,
+            "RATELIMIT_KEY_PREFIX": f"forum-{uuid4().hex}",
+        }
+    )
+    if forum.name not in application.blueprints:
+        application.register_blueprint(forum)
+    client = application.test_client()
+    create_user(application, "RateWriter")
+    login_as(client, "RateWriter")
+
+    responses = [
+        client.post(
+            "/forum/posts",
+            data={"subject": f"Rate limited post {index}", "body": "Body"},
+        )
+        for index in range(7)
+    ]
+
+    assert [response.status_code for response in responses[:6]] == [302] * 6
+    assert responses[6].status_code == 429

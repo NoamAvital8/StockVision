@@ -1,36 +1,66 @@
 # StockVision Test Plan
 
-The normal suite is deterministic: live predictions are disabled, market data
-and SMTP are mocked where needed, and each application fixture uses an isolated
-in-memory SQLite database.
+The default suite is deterministic: each application fixture uses an isolated
+database, live market access is disabled, and SMTP/Web Push/provider calls are
+mocked at their service boundaries. Tests cover normal flows, ownership and
+authorization failures, validation edges, retries, rollback, concurrency, and
+container architecture.
 
-Run every test from the repository root:
+Run all tests from the repository root:
 
 ```powershell
-python -m pytest -q
+& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" -m pytest -q
 ```
 
-## Implemented sections
+## Feature-to-test map
 
-| Section | File | Positive coverage | Negative/error coverage |
-|---:|---|---|---|
-| 1 | `test_auth_integration.py` | Hashed registration, login, logout, verified session | `400` invalid input, `401` bad credentials, `403` unverified login, `409` duplicate account |
-| 2 | `test_watchlist_integration.py` | Add, remove, idempotency, persistence, dashboard display | `400` malformed symbol, `404` missing/not-owned item, `302` anonymous redirect |
-| 3 | `test_stock_routes_and_apis.py` | History, prediction, detail, and search responses | `400` invalid API input, `404` unavailable stock, `503` data-service failure |
-| 4 | `test_admin_security_integration.py` | US-catalog symbol management, Yahoo verification, and user promotion | `400` invalid input, `403` forbidden action, `404` missing resource, `409` conflict, `422` unsupported/unverifiable symbol, `503` provider outage |
-| 5 | `test_bug_report_integration.py` | Authenticated mocked report delivery and safe redirect | `400` short report, `413` oversized report, `502` SMTP failure, `503` missing configuration |
-| 6 | `test_system_e2e.py` | Full user journey over a real local HTTP server | Real HTTP `400` for malformed API input and protected redirect after logout |
-| 7 | `test_baseline_load.py` | Concurrent health and prediction reads | Concurrent malformed requests remain controlled `400` responses |
-| 8 | `test_existing_security_regressions.py` | Password secrecy, valid sessions, safe API errors | `401` injection-style login, `302` forged session, `405` wrong method, sanitized `503` |
-| 9 | `test_web_security_controls.py` | Valid CSRF sessions, per-user limits, secure cookies and headers | `400` missing/stolen CSRF token, `405` GET logout, `429` rate limits |
-| 10 | `test_account_recovery_integration.py`, `test_account_email_dispatcher.py` | Verification, resend, reset, new hash, session invalidation, event-driven delivery | Empty/weak passwords, expired/reused tokens, generic and asynchronous unknown-email response, bounded queue, atomic cooldown race, SMTP failure, and `429` limits |
-| 11 | `test_unit_account_email_service.py` | Trusted link origin, certificate-verified STARTTLS, SMTP message construction | Invalid SMTP values map to defined configuration errors |
-| 12 | `test_admin_identity_security.py` | Verified user-ID grants and CLI bootstrap | Unverified/unknown users rejected; unclaimed legacy email grants removed |
-| 13 | `test_health_endpoints.py` | Database, account-email worker, disabled/starting/healthy prediction, and independent liveness states | Missing schema/SMTP, stopped required worker, or failed enabled predictor returns readiness `503` |
-| 14 | `test_database_seed.py`, `test_database_service.py` | Catalog/foreign-key integrity, atomic first-run copying, and four-process serialized startup | Corrupt/incomplete databases and private token/throttle rows are rejected; runtime user data is never overwritten |
+| Area | Main files | Positive coverage | Negative/error coverage |
+|---|---|---|---|
+| Account lifecycle | `test_auth_integration.py`, `test_account_recovery_integration.py`, `test_account_email_dispatcher.py` | Hashed registration, verification, login/logout, resend, reset and committed-event delivery | Invalid/duplicate input, unverified login, expired/reused token, enumeration resistance, SMTP failures, cooldown races and queue bounds |
+| Account-email security | `test_unit_account_email_service.py`, `test_admin_identity_security.py` | Trusted links, certificate-verified STARTTLS, verified-ID administration | Invalid SMTP config, legacy email grant rejection, unknown/unverified users |
+| Watchlist | `test_watchlist_integration.py` | Add/remove/idempotency/persistence and BUY scope | Invalid symbol, missing/not-owned item, anonymous access |
+| Stocks and predictions | `test_stock_routes_and_apis.py`, `test_live_prediction_service.py`, `test_unit_live_prediction_service.py` | Search, history, detail, prediction state/publication | Invalid input, unavailable data, provider failures, stale/corrupt snapshots |
+| Price notification rules | `test_notification_service.py`, `test_notification_routes.py` | Any active stock, Hebrew directions, one-per-direction uniqueness, 10-rule cap, email/push choice, crossings | Duplicate direction, inactive stock, bad target, missing/foreign subscription, unauthorized deletion, unsafe endpoint |
+| Durable notification delivery | `test_notification_dispatcher.py` | Email/push delivery, completion and stale-claim recovery | Transient retry/backoff, permanent expired-push revocation |
+| Lifecycle and BUY events | `test_notification_lifecycle.py`, `test_notification_service.py` | Publication evaluates price and BUY transitions; stock removal queues per-owner events | Repeat BUY/idempotency, out-of-order price, transactional removal rollback, legacy-schema migration |
+| Forum | `test_forum_models.py`, `test_forum_integration.py` | Discussions, nested replies, likes, scoped notifications, Web Push selection, persistence | Auth, validation, XSS escaping, cross-post parent, ownership/deletion, self-notification, duplicate likes, rate limit |
+| Admin and symbol requests | `test_admin_security_integration.py`, `test_admin_and_symbol_requests.py` | Catalog management, provider verification, promotion, requests | Forbidden actions, invalid/unverifiable/duplicate symbol and provider outage |
+| Bug reports | `test_bug_report_integration.py`, `test_unit_report_service.py` | Authenticated delivery and idempotency | Short/oversized report, unsafe redirect, SMTP/configuration failure |
+| Database bootstrap | `test_database_seed.py`, `test_database_service.py` | Public-only seed import, foreign keys, serialized multiprocess startup | Corrupt/incomplete seed, private-row rejection, no runtime overwrite |
+| Health and startup | `test_smoke.py`, `test_health_endpoints.py` | App creation, all tables/pages/assets, liveness/readiness component states | Missing schema/SMTP, stopped required worker, failed predictor |
+| Web security | `test_existing_security_regressions.py`, `test_web_security_controls.py` | Sessions, headers, cookie flags, CSRF and rate limits | Injection-style login, forged session, missing/stolen CSRF, wrong methods, sanitized errors, request flood |
+| System/E2E and load | `test_system_e2e.py`, `test_baseline_load.py` | Full journey over a real local HTTP server and concurrent reads | Malformed concurrent requests stay controlled; post-logout protection |
+| Three-image architecture | `test_container_architecture.py` | Web/worker/PostgreSQL separation, worker entrypoint and single-writer snapshot | Web image forbidden inference artifacts; only one published port |
 
-## Deferred until the controls exist
+## Test levels required by the course
 
-- Request/upload size limits outside the current bug-report field.
-- Multi-container model/database failure tests.
-- Large production stress tests against Gunicorn and PostgreSQL.
+- Unit: services, models, validation, mail construction, prediction utilities.
+- Integration: Flask routes plus database transactions, authorization and
+  notification/forum outboxes.
+- System/E2E: real local HTTP server user journey and Docker startup smoke in CI.
+- Stress/baseline load: concurrent readiness/prediction/invalid requests and
+  atomic throttling/startup tests.
+- Security: authentication gates, CSRF, rate limits, cookies/headers, XSS,
+  ownership/IDOR, token secrecy, request-size limits and sanitized failures.
+
+## Docker/CI operational tests
+
+GitHub Actions also performs checks that are intentionally outside ordinary
+pytest fixtures:
+
+1. build `web`, `prediction-worker`, and PostgreSQL images;
+2. validate Compose role/network/port constraints;
+3. run dependency and non-root image checks;
+4. load the bundled model inside the prediction image;
+5. start the stack and wait for health/readiness;
+6. request public/auth pages and submit a registration smoke flow; and
+7. replace the PostgreSQL container and prove named-volume persistence.
+
+## Production-only tests still required before public deployment
+
+- Sustained load and soak testing at the intended user count against the chosen
+  production web server and managed PostgreSQL plan.
+- Mobile Web Push acceptance on each supported browser/OS over trusted HTTPS.
+- SMTP deliverability, bounce, quota and provider-failover exercises.
+- PostgreSQL backup restoration and worker/web restart drills.
+- Deployment rollback, TLS, monitoring and alert-routing exercises in Azure.

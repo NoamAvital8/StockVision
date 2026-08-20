@@ -205,7 +205,9 @@ def test_verification_email_uses_configured_public_base_url(
     )
     user = SimpleNamespace(username="Alice", email="alice@example.com")
 
-    with app.test_request_context("/", base_url="https://attacker.invalid"):
+    # The production dispatcher runs with an application context only; this
+    # regression check ensures link generation does not require a request.
+    with app.app_context():
         account_service.send_verification_email(user, "raw-token")
 
     assert observed["recipient"] == "alice@example.com"

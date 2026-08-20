@@ -44,6 +44,18 @@ class User(UserMixin, db.Model):
         cascade="all, delete-orphan",
         lazy=True,
     )
+    push_subscriptions = db.relationship(
+        "PushSubscription",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        lazy=True,
+    )
+    notification_events = db.relationship(
+        "NotificationEvent",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        lazy=True,
+    )
     symbol_requests = db.relationship(
         "SymbolRequest",
         back_populates="user",
@@ -173,13 +185,12 @@ class Watchlist(db.Model):
 
 
 class StockNotification(db.Model):
-    """Store one user's one-shot notification for a stock-price crossing.
+    """Store one active one-shot stock-price rule.
 
-    The record stores an absolute target price and whether that price must be
-    crossed upward or downward. ``last_observed_price`` supports transition
-    detection, while a non-null ``triggered_at`` permanently marks the one-shot
-    notification as completed. Notification creation and price observation are
-    implemented by later service-layer steps.
+    At most one rule in each direction may exist for a user and symbol. A
+    triggered rule is converted atomically into a durable ``NotificationEvent``
+    and then removed; delivery history therefore does not weaken this table's
+    simple cross-database uniqueness guarantee.
     """
 
     __table_args__ = (
@@ -187,12 +198,15 @@ class StockNotification(db.Model):
             "user_id",
             "stock_symbol",
             "condition_type",
-            "target_price",
-            name="uq_stock_notification_user_symbol_condition_price",
+            name="uq_stock_notification_user_symbol_condition",
         ),
         db.CheckConstraint(
             "condition_type IN ('price_above', 'price_below')",
             name="ck_stock_notification_condition_type",
+        ),
+        db.CheckConstraint(
+            "delivery_channel IN ('email', 'web_push')",
+            name="ck_stock_notification_delivery_channel",
         ),
         db.CheckConstraint(
             "position_status IN ('no_position', 'has_position')",
@@ -215,15 +229,31 @@ class StockNotification(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(
         db.Integer,
-        db.ForeignKey("user.id"),
+        db.ForeignKey("user.id", ondelete="CASCADE"),
         nullable=False,
         index=True,
     )
     stock_symbol = db.Column(db.String(16), nullable=False, index=True)
     target_price = db.Column(db.Numeric(18, 4), nullable=False)
     condition_type = db.Column(db.String(16), nullable=False)
-    position_status = db.Column(db.String(16), nullable=False)
+    delivery_channel = db.Column(
+        db.String(16),
+        default="email",
+        server_default="email",
+        nullable=False,
+    )
+    # Retained as a compatibility-only field for older local databases. New
+    # forms and notification logic deliberately do not use position status.
+    position_status = db.Column(
+        db.String(16),
+        default="no_position",
+        server_default="no_position",
+        nullable=False,
+    )
     last_observed_price = db.Column(db.Numeric(18, 4), nullable=True)
+    last_observed_at = db.Column(db.DateTime, nullable=True)
+    # A service sets this immediately before deleting a triggered active rule.
+    # Keeping the column makes in-place migration from the original model safe.
     triggered_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
     updated_at = db.Column(
@@ -234,6 +264,180 @@ class StockNotification(db.Model):
     )
 
     user = db.relationship("User", back_populates="stock_notifications")
+
+
+class PushSubscription(db.Model):
+    """Store one authenticated browser Push API subscription.
+
+    ``endpoint_hash`` provides a bounded unique key even though browser push
+    endpoints can be long. Revoked rows are retained so delivery history keeps
+    its foreign-key target and stale devices cannot be selected again.
+    """
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "endpoint_hash",
+            name="uq_push_subscription_endpoint_hash",
+        ),
+        db.CheckConstraint(
+            "length(endpoint_hash) = 64",
+            name="ck_push_subscription_endpoint_hash_length",
+        ),
+        db.CheckConstraint(
+            "length(trim(endpoint)) BETWEEN 1 AND 2048",
+            name="ck_push_subscription_endpoint_length",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    endpoint = db.Column(db.String(2048), nullable=False)
+    endpoint_hash = db.Column(db.String(64), nullable=False)
+    p256dh = db.Column(db.String(512), nullable=False)
+    auth = db.Column(db.String(512), nullable=False)
+    user_agent = db.Column(db.String(512), nullable=False, default="")
+    revoked_at = db.Column(db.DateTime, nullable=True, index=True)
+    last_seen_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+    user = db.relationship("User", back_populates="push_subscriptions")
+
+
+class NotificationEvent(db.Model):
+    """Describe one immutable user-visible event independent of transport."""
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "idempotency_key",
+            name="uq_notification_event_idempotency_key",
+        ),
+        db.CheckConstraint(
+            "length(trim(event_type)) BETWEEN 1 AND 64",
+            name="ck_notification_event_type_length",
+        ),
+        db.CheckConstraint(
+            "length(idempotency_key) BETWEEN 1 AND 191",
+            name="ck_notification_event_idempotency_key_length",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    event_type = db.Column(db.String(64), nullable=False, index=True)
+    idempotency_key = db.Column(db.String(191), nullable=False)
+    stock_symbol = db.Column(db.String(16), nullable=True, index=True)
+    source_type = db.Column(db.String(64), nullable=True)
+    source_id = db.Column(db.String(64), nullable=True)
+    title = db.Column(db.String(255), nullable=False)
+    body = db.Column(db.Text, nullable=False)
+    target_url = db.Column(db.String(2048), nullable=False, default="/")
+    payload = db.Column(db.JSON, nullable=False, default=dict)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+
+    user = db.relationship("User", back_populates="notification_events")
+    deliveries = db.relationship(
+        "NotificationDelivery",
+        back_populates="event",
+        cascade="all, delete-orphan",
+        lazy=True,
+    )
+
+
+class NotificationDelivery(db.Model):
+    """Durable outbox delivery for one event and transport destination."""
+
+    __table_args__ = (
+        db.UniqueConstraint(
+            "event_id",
+            "channel",
+            "destination_key",
+            name="uq_notification_delivery_event_channel_destination",
+        ),
+        db.CheckConstraint(
+            "channel IN ('email', 'web_push')",
+            name="ck_notification_delivery_channel",
+        ),
+        db.CheckConstraint(
+            "status IN ('pending', 'processing', 'retry', 'delivered', "
+            "'permanent_failure')",
+            name="ck_notification_delivery_status",
+        ),
+        db.CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_notification_delivery_attempt_count",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(
+        db.Integer,
+        db.ForeignKey("notification_event.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    push_subscription_id = db.Column(
+        db.Integer,
+        db.ForeignKey("push_subscription.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    channel = db.Column(db.String(16), nullable=False)
+    destination_key = db.Column(db.String(191), nullable=False)
+    # A destination snapshot keeps retries durable even after an email change
+    # or browser subscription revocation.
+    destination = db.Column(db.JSON, nullable=False)
+    status = db.Column(
+        db.String(24),
+        default="pending",
+        server_default="pending",
+        nullable=False,
+        index=True,
+    )
+    attempt_count = db.Column(db.Integer, default=0, server_default="0", nullable=False)
+    next_attempt_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+    claimed_at = db.Column(db.DateTime, nullable=True)
+    delivered_at = db.Column(db.DateTime, nullable=True)
+    last_error = db.Column(db.String(1000), nullable=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+    event = db.relationship("NotificationEvent", back_populates="deliveries")
+    push_subscription = db.relationship("PushSubscription")
+
+
+class StockSignalState(db.Model):
+    """Persist the last aggregate BUY state for restart-safe transitions."""
+
+    symbol = db.Column(db.String(16), primary_key=True)
+    is_buy = db.Column(db.Boolean, nullable=False)
+    observed_at = db.Column(db.DateTime, nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
 
 
 class AdminUser(db.Model):

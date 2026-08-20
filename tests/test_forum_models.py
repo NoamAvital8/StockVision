@@ -1,0 +1,144 @@
+"""Model-level coverage for forum persistence and integrity constraints."""
+
+from __future__ import annotations
+
+import pytest
+from flask import Flask
+from sqlalchemy import inspect
+from sqlalchemy.exc import IntegrityError
+
+from website import db
+from website.forum_models import (
+    ForumComment,
+    ForumCommentLike,
+    ForumPost,
+    ForumPostLike,
+)
+from website.models import NotificationEvent, User, utc_now
+
+
+def _user(name: str) -> User:
+    """Return a valid transient user for an isolated model test."""
+    user = User(
+        username=name,
+        email=f"{name.lower()}@example.com",
+        email_verified_at=utc_now(),
+    )
+    user.set_password("StrongPass123!")
+    return user
+
+
+def test_forum_tables_are_registered_with_shared_metadata(app: Flask) -> None:
+    """Create every isolated forum table through the normal application DB."""
+    with app.app_context():
+        table_names = set(inspect(db.engine).get_table_names())
+
+    assert {
+        "forum_post",
+        "forum_comment",
+        "forum_post_like",
+        "forum_comment_like",
+    } <= table_names
+
+
+def test_forum_models_persist_thread_and_unique_likes(app: Flask) -> None:
+    """Persist a reply tree and enforce one like per user and target."""
+    with app.app_context():
+        author = _user("ForumAuthor")
+        reader = _user("ForumReader")
+        db.session.add_all([author, reader])
+        db.session.flush()
+
+        post = ForumPost(author_id=author.id, subject="A valid subject", body="Body")
+        db.session.add(post)
+        db.session.flush()
+        direct = ForumComment(post_id=post.id, author_id=reader.id, body="Direct")
+        db.session.add(direct)
+        db.session.flush()
+        reply = ForumComment(
+            post_id=post.id,
+            author_id=author.id,
+            parent_comment_id=direct.id,
+            body="Reply",
+        )
+        db.session.add_all(
+            [
+                reply,
+                ForumPostLike(user_id=reader.id, post_id=post.id),
+                ForumCommentLike(user_id=author.id, comment_id=direct.id),
+            ]
+        )
+        db.session.commit()
+
+        assert reply.parent_comment_id == direct.id
+        assert ForumPostLike.query.count() == 1
+        assert ForumCommentLike.query.count() == 1
+
+        db.session.add(ForumPostLike(user_id=reader.id, post_id=post.id))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+
+@pytest.mark.parametrize(
+    ("subject", "body"),
+    [
+        ("x", "valid body"),
+        ("valid subject", "   "),
+        ("s" * 161, "valid body"),
+    ],
+)
+def test_forum_post_database_constraints_reject_invalid_text(
+    app: Flask,
+    subject: str,
+    body: str,
+) -> None:
+    """Protect content invariants even when a caller bypasses route validation."""
+    with app.app_context():
+        author = _user("ConstraintAuthor")
+        db.session.add(author)
+        db.session.flush()
+        db.session.add(ForumPost(author_id=author.id, subject=subject, body=body))
+
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+
+def test_fallback_notification_survives_source_post_deletion(app: Flask) -> None:
+    """Keep a delivered forum event after its discussion is deleted."""
+    with app.app_context():
+        author = _user("DurableAuthor")
+        actor = _user("DurableActor")
+        db.session.add_all([author, actor])
+        db.session.flush()
+        post = ForumPost(author_id=author.id, subject="Durable event", body="Body")
+        db.session.add(post)
+        db.session.flush()
+        comment = ForumComment(post_id=post.id, author_id=actor.id, body="Comment")
+        db.session.add(comment)
+        db.session.flush()
+        event = NotificationEvent(
+            user_id=author.id,
+            event_type="forum_post_comment",
+            idempotency_key=f"forum:forum_post_comment:{comment.id}:{author.id}",
+            title="Title",
+            body="Message",
+            target_url=f"/forum/posts/{post.id}#comment-{comment.id}",
+            source_type="forum_comment",
+            source_id=str(comment.id),
+            payload={"actor_user_id": actor.id, "post_id": post.id},
+        )
+        db.session.add(event)
+        db.session.commit()
+        event_id = event.id
+        post_id = post.id
+        comment_id = comment.id
+
+        db.session.delete(post)
+        db.session.commit()
+
+        stored = db.session.get(NotificationEvent, event_id)
+        assert stored is not None
+        assert stored.payload["post_id"] == post_id
+        assert stored.source_id == str(comment_id)

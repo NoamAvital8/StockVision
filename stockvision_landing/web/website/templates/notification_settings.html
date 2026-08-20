@@ -3,88 +3,125 @@
 {% block title %}StockVision | הגדרת התראה ל-{{ symbol }}{% endblock %}
 
 {% block content %}
+{% set existing_rules = rules|default([]) %}
 <main class="app-main notification-settings-shell">
   <section class="content-panel notification-settings-card">
     <div class="notification-settings-heading">
       <div>
         <p class="section-kicker">Stock Notifications</p>
         <h1>הגדרת התראה ל-{{ symbol }}</h1>
-        <p>בחר מתי תרצה לקבל התראה על שינוי בהמלצת המניה.</p>
+        <p>ניתן להגדיר התראה אחת לכל כיוון, גם אם המניה אינה ברשימת המעקב.</p>
       </div>
       <a class="back-link" href="{{ url_for('views.stock_detail', symbol=symbol) }}">חזרה למניה</a>
     </div>
 
-    <div class="notification-preview-notice" role="note">
-      ההגדרות עדיין אינן נשמרות ולא נשלח אימייל. השמירה תתווסף בשלב הבא.
-    </div>
+    {% if error %}
+    <div class="inline-notice" role="alert">{{ error }}</div>
+    {% endif %}
 
-    <form class="notification-settings-form" aria-describedby="notification-preview-help">
+    <p class="notification-form-help">
+      {{ notification_count|default(0) }} מתוך {{ notification_limit|default(10) }} התראות פעילות.
+    </p>
+
+    <form class="notification-settings-form" method="post" action="{{ request.path }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="notification-form-grid">
-        <label class="notification-field" for="notification-username">
-          <span>שם משתמש</span>
-          <input id="notification-username" name="username" type="text" value="{{ username }}" readonly>
-          <small>נלקח מהמשתמש המחובר ואינו ניתן לשינוי.</small>
-        </label>
-
         <label class="notification-field" for="notification-symbol">
           <span>סימול מניה</span>
           <input id="notification-symbol" name="symbol" type="text" value="{{ symbol }}" readonly>
-          <small>ניתן להגדיר התראה רק למניה שכבר נמצאת במועדפים.</small>
+          <small>ניתן להגדיר התראה לכל מניה פעילה באתר.</small>
         </label>
 
-        <label class="notification-field" for="notification-position">
-          <span>האם יש לך פוזיציה במניה?</span>
-          <select id="notification-position" name="position_status" required>
-            <option value="no_position" selected>אין לי פוזיציה במניה</option>
-            <option value="has_position">יש לי פוזיציה במניה</option>
+        <label class="notification-field" for="notification-condition">
+          <span>סוג התראה</span>
+          <select id="notification-condition" name="condition_type" required>
+            <option value="price_above">המחיר עולה מעל ל-</option>
+            <option value="price_below">המחיר יורד מתחת ל-</option>
           </select>
-          <small>ללא פוזיציה ברירת המחדל היא BUY; עם פוזיציה ברירת המחדל היא WAIT.</small>
+          <small>ניתן לשמור לכל מניה התראה אחת מעל והתראה אחת מתחת.</small>
         </label>
 
-        <label class="notification-field" for="notification-rule-type">
-          <span>סוג ההתראה</span>
-          <select id="notification-rule-type" name="rule_type" required>
-            <option value="buy_signal" selected>ההמלצה משתנה ל-BUY</option>
-            <option value="wait_signal">ההמלצה משתנה ל-WAIT</option>
-          </select>
-          <small>סף מספרי יתווסף רק לאחר שנגדיר ערכים משמעותיים.</small>
+        <label class="notification-field" for="notification-target-price">
+          <span>מחיר יעד</span>
+          <input
+            id="notification-target-price"
+            name="target_price"
+            type="number"
+            min="0.0001"
+            max="99999999999999.9999"
+            step="0.0001"
+            inputmode="decimal"
+            required
+          >
         </label>
       </div>
 
-      <label class="notification-enabled-option" for="notification-enabled">
-        <input id="notification-enabled" name="is_enabled" type="checkbox" checked>
-        <span>ההתראה פעילה</span>
-      </label>
+      <fieldset class="notification-channel-options">
+        <legend>איך לשלוח את ההתראה?</legend>
+        <label>
+          <input type="radio" name="delivery_channel" value="email" checked>
+          <span>דוא״ל</span>
+        </label>
+        {% if web_push_available|default(false) %}
+        <label>
+          <input type="radio" name="delivery_channel" value="web_push">
+          <span>התראת Web App</span>
+        </label>
+        {% else %}
+        <p class="notification-form-help">
+          התראת Web App זמינה רק לאחר התקנת האפליקציה ואישור ההתראות במכשיר.
+        </p>
+        {% if vapid_public_key|default('') %}
+        <button
+          class="nav-button nav-button-ghost"
+          type="button"
+          data-enable-web-push
+          data-vapid-public-key="{{ vapid_public_key }}"
+          data-subscription-url="/api/notifications/push-subscriptions"
+          data-service-worker-url="/service-worker.js"
+        >
+          הפעל התראות Web App
+        </button>
+        <p class="notification-form-help" data-web-push-status aria-live="polite"></p>
+        {% endif %}
+        {% endif %}
+      </fieldset>
 
-      <p id="notification-preview-help" class="notification-form-help">
-        בעתיד כל משתמש יוכל להחזיק כלל יחיד מכל סוג עבור אותה מניה, ולהשהות אותו בלי למחוק.
-      </p>
-
-      <button class="cta-button cta-primary notification-save-button" type="button" disabled>
-        שמירת התראה תופעל בשלב הבא
+      <button class="cta-button cta-primary notification-save-button" type="submit">
+        שמירת התראה
       </button>
     </form>
   </section>
 
-  <script>
-    /**
-     * Select the suggested alert rule for the user's position status.
-     *
-     * @param {Event} event - Change event emitted by the position selector.
-     * @returns {void} The function updates the rule selector in place.
-     */
-    function updateSuggestedNotificationRule(event) {
-      const ruleType = document.getElementById("notification-rule-type");
-      if (!ruleType) {
-        return;
-      }
-      ruleType.value = event.target.value === "has_position" ? "wait_signal" : "buy_signal";
-    }
+  {% if existing_rules %}
+  <section class="content-panel notification-settings-card">
+    <div class="panel-heading">
+      <h2>התראות פעילות עבור {{ symbol }}</h2>
+    </div>
+    <div class="watchlist-grid">
+      {% for rule in existing_rules %}
+      <article class="watchlist-card">
+        <div>
+          <strong>
+            {% if rule.condition_type == 'price_above' %}
+            המחיר עולה מעל ל-
+            {% else %}
+            המחיר יורד מתחת ל-
+            {% endif %}
+            {{ '%.4f'|format(rule.target_price) }}
+          </strong>
+          <span>{{ 'דוא״ל' if rule.delivery_channel == 'email' else 'Web App' }}</span>
+        </div>
+        <form action="{{ url_for('notifications.delete_stock_notification', notification_id=rule.id) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="icon-text-button danger-button" type="submit">מחק התראה</button>
+        </form>
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+  {% endif %}
 
-    const position = document.getElementById("notification-position");
-    if (position) {
-      position.addEventListener("change", updateSuggestedNotificationRule);
-    }
-  </script>
+  <script src="{{ url_for('static', filename='js/notification_push.js') }}" defer></script>
 </main>
 {% endblock %}

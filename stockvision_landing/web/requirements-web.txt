@@ -1,0 +1,15 @@
+flask
+flask_sqlalchemy
+flask_login
+Flask-Limiter
+Flask-WTF
+exchange_calendars
+pandas
+numpy
+yfinance
+plotly
+pywebpush
+python-dotenv
+filelock
+gunicorn>=23,<24
+psycopg[binary]>=3.2,<4
