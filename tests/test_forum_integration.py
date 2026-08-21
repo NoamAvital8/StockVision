@@ -135,6 +135,86 @@ def test_authenticated_user_creates_validated_discussion(
         assert ForumPost.query.count() == 1
 
 
+def test_a_post_created_by_one_user_is_visible_to_another_user(
+    forum_app: Flask,
+) -> None:
+    """A post one user creates is publicly visible - on the forum index
+    and its own page - to a second, independently logged-in user, not just
+    to its own author. Uses two separate clients against the same app,
+    each with its own login session, to genuinely simulate two different
+    people rather than one client acting twice.
+    """
+    create_user(forum_app, "PostingUser")
+    create_user(forum_app, "ViewingUser")
+
+    author_client = forum_app.test_client()
+    login_as(author_client, "PostingUser")
+    create_response = author_client.post(
+        "/forum/posts",
+        data={"subject": "Shared with everyone", "body": "Visible to all users"},
+    )
+    assert create_response.status_code == 302
+    post_url = create_response.headers["Location"]
+
+    viewer_client = forum_app.test_client()
+    login_as(viewer_client, "ViewingUser")
+
+    index_page = viewer_client.get("/forum/")
+    index_html = index_page.get_data(as_text=True)
+    assert index_page.status_code == 200
+    assert "Shared with everyone" in index_html
+
+    detail_page = viewer_client.get(post_url)
+    detail_html = detail_page.get_data(as_text=True)
+    assert detail_page.status_code == 200
+    assert "Shared with everyone" in detail_html
+    assert "Visible to all users" in detail_html
+    assert "PostingUser" in detail_html
+
+
+def test_a_reaction_by_one_user_is_visible_to_another_user(
+    forum_app: Flask,
+) -> None:
+    """A like (and, after switching to a dislike, the dislike) that one
+    user adds is visible - as an updated count - to a second, independent
+    user viewing the same post or comment, using two separate client
+    sessions the same way as the post-visibility test above.
+    """
+    author = create_user(forum_app, "ReactedPostAuthor")
+    create_user(forum_app, "ReactingUser")
+    create_user(forum_app, "SecondViewer")
+    post_id = _post_id(forum_app, author.id)
+    comment_id = _comment_id(forum_app, post_id, author.id)
+
+    reactor_client = forum_app.test_client()
+    login_as(reactor_client, "ReactingUser")
+    assert reactor_client.post(f"/forum/posts/{post_id}/like").status_code == 302
+    assert reactor_client.post(
+        f"/forum/comments/{comment_id}/like"
+    ).status_code == 302
+
+    viewer_client = forum_app.test_client()
+    login_as(viewer_client, "SecondViewer")
+    post_page = viewer_client.get(f"/forum/posts/{post_id}")
+    post_html = post_page.get_data(as_text=True)
+    assert "1 לייקים" in post_html
+    assert "0 דיסלייקים" in post_html
+
+    # The reactor switches their post reaction to a dislike; the second
+    # viewer must see that change too, not the stale like count.
+    assert reactor_client.post(f"/forum/posts/{post_id}/dislike").status_code == 302
+
+    updated_post_page = viewer_client.get(f"/forum/posts/{post_id}")
+    updated_post_html = updated_post_page.get_data(as_text=True)
+    assert "0 לייקים" in updated_post_html
+    assert "1 דיסלייקים" in updated_post_html
+    with forum_app.app_context():
+        assert ForumPostLike.query.count() == 0
+        assert ForumPostDislike.query.count() == 1
+        assert ForumCommentLike.query.count() == 1
+        assert ForumCommentDislike.query.count() == 0
+
+
 def test_rendered_forum_content_is_html_escaped(
     forum_app: Flask,
     forum_client: FlaskClient,
