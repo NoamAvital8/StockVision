@@ -20,3 +20,9 @@ python-dotenv
 filelock
 SQLAlchemy>=2,<3
 psycopg[binary]>=3.2,<4
+# The prediction worker imports website.forum (every service role does,
+# via create_app()'s unconditional blueprint registration), and forum.py
+# imports Pillow at module level for post-image validation - without this,
+# the worker crashes on startup with ModuleNotFoundError: No module named
+# 'PIL', even though it never actually handles an image upload itself.
+Pillow>=10,<12

@@ -118,6 +118,27 @@ jobs:
       - name: Start PostgreSQL, web, and prediction worker
         run: docker compose up --detach --no-build --wait --wait-timeout 240
 
+      - name: Verify the prediction worker's real startup path did not crash
+        run: |
+          set -euo pipefail
+
+          # The container's own HEALTHCHECK (and "python prediction_worker.py
+          # --healthcheck" below) only reads a heartbeat file's age - it never
+          # calls create_app(), so it cannot detect a crash in that startup
+          # path (for example a missing dependency only website.forum needs,
+          # which import-chains through every service role's create_app()).
+          # RestartCount catches that: it is 0 only if the main process has
+          # never exited since the container started.
+          restart_count="$(docker inspect --format='{{.RestartCount}}' \
+            "$(docker compose ps -q prediction-worker)")"
+          test "$restart_count" -eq 0
+
+          # Directly exercise the exact import chain a missing dependency
+          # broke once already (create_app -> forum -> Pillow), inside the
+          # worker's own installed environment, not just the web image's.
+          docker compose exec -T prediction-worker python -c \
+            "from website import create_app; create_app({'TESTING': True, 'LIVE_PREDICTIONS_ENABLED': False, 'SQLALCHEMY_DATABASE_URI': 'sqlite://'})"
+
       - name: Verify readiness, PostgreSQL use, and HTTP startup
         run: |
           set -euo pipefail
