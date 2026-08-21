@@ -659,3 +659,119 @@ def test_forum_post_creation_is_rate_limited() -> None:
 
     assert [response.status_code for response in responses[:6]] == [302] * 6
     assert responses[6].status_code == 429
+
+
+def _rate_limited_app(prefix: str) -> Flask:
+    """Build one isolated app with real rate limiting enabled for a test.
+    :param prefix: Unique RATELIMIT_KEY_PREFIX so parallel tests never
+        share a limiter counter.
+    :return: A Flask app with the forum blueprint registered and tables
+        created, ready for a fresh test client.
+    """
+    application = create_app(
+        {
+            "TESTING": True,
+            "LIVE_PREDICTIONS_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": "sqlite://",
+            "RATELIMIT_ENABLED": True,
+            "RATELIMIT_KEY_PREFIX": f"forum-{prefix}-{uuid4().hex}",
+        }
+    )
+    if forum.name not in application.blueprints:
+        application.register_blueprint(forum)
+    return application
+
+
+def test_forum_comment_creation_is_rate_limited() -> None:
+    """Enforce the per-user comment/reply budget (30 per hour) at the
+    route boundary, the same way post creation is already proven to be.
+    """
+    application = _rate_limited_app("comments")
+    author = create_user(application, "CommentRateAuthor")
+    post_id = _post_id(application, author.id)
+    client = application.test_client()
+    create_user(application, "CommentRateWriter")
+    login_as(client, "CommentRateWriter")
+
+    responses = [
+        client.post(
+            f"/forum/posts/{post_id}/comments",
+            data={"body": f"Comment {index}"},
+        )
+        for index in range(31)
+    ]
+
+    assert [response.status_code for response in responses[:30]] == [302] * 30
+    assert responses[30].status_code == 429
+
+
+def test_forum_reaction_toggles_are_rate_limited() -> None:
+    """Enforce the per-user reaction budget (30 per minute) on all four
+    toggle routes: post like, post dislike, comment like, comment dislike.
+    Each route carries its own independent Flask-Limiter counter (the
+    limit key combines identity with the specific endpoint), so the same
+    logged-in user tripping one route's limit does not affect the others
+    - each is checked in turn without needing a fresh account. Repeatedly
+    toggling the same target is fine for this check - the limiter counts
+    requests, not distinct end states.
+    """
+    application = _rate_limited_app("reactions")
+    author = create_user(application, "ReactionRateAuthor")
+    post_id = _post_id(application, author.id)
+    comment_id = _comment_id(application, post_id, author.id)
+    client = application.test_client()
+    create_user(application, "ReactionRateUser")
+    login_as(client, "ReactionRateUser")
+
+    routes = {
+        "post like": f"/forum/posts/{post_id}/like",
+        "post dislike": f"/forum/posts/{post_id}/dislike",
+        "comment like": f"/forum/comments/{comment_id}/like",
+        "comment dislike": f"/forum/comments/{comment_id}/dislike",
+    }
+    for label, route in routes.items():
+        responses = [client.post(route) for _ in range(31)]
+        assert [response.status_code for response in responses[:30]] == [302] * 30, label
+        assert responses[30].status_code == 429, label
+
+
+def test_forum_deletion_routes_are_rate_limited() -> None:
+    """Enforce the per-user deletion budget (20 per hour) on both
+    delete_post and delete_comment, each needing a fresh target per
+    request since a deleted post or comment cannot be deleted again.
+    """
+    application = _rate_limited_app("deletion")
+    client = application.test_client()
+    create_user(application, "DeletionRateAuthor")
+    login_as(client, "DeletionRateAuthor")
+
+    with application.app_context():
+        author = User.query.filter_by(username="DeletionRateAuthor").one()
+    post_ids = [_post_id(application, author.id, subject=f"Doomed post {i}") for i in range(21)]
+    responses = [
+        client.post(f"/forum/posts/{post_id}/delete") for post_id in post_ids
+    ]
+    assert [response.status_code for response in responses[:20]] == [302] * 20
+    assert responses[20].status_code == 429
+
+
+def test_forum_comment_deletion_is_rate_limited() -> None:
+    """The comment side of the same 20-per-hour deletion budget."""
+    application = _rate_limited_app("comment-deletion")
+    client = application.test_client()
+    create_user(application, "CommentDeletionRateAuthor")
+    login_as(client, "CommentDeletionRateAuthor")
+
+    with application.app_context():
+        author = User.query.filter_by(username="CommentDeletionRateAuthor").one()
+    post_id = _post_id(application, author.id)
+    comment_ids = [
+        _comment_id(application, post_id, author.id, body=f"Doomed comment {i}")
+        for i in range(21)
+    ]
+    responses = [
+        client.post(f"/forum/comments/{comment_id}/delete")
+        for comment_id in comment_ids
+    ]
+    assert [response.status_code for response in responses[:20]] == [302] * 20
+    assert responses[20].status_code == 429
