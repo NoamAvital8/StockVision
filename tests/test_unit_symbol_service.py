@@ -89,7 +89,16 @@ def test_search_symbol_catalog_is_case_insensitive(
 
         matches = svc.search_symbol_catalog(query)
 
-        assert [record.symbol for record in matches] == expected_symbols
+        # PostgreSQL (unlike the SQLite default used elsewhere in this
+        # suite) also loads the real public seed catalog at startup, since
+        # seed_public_data_from_sqlite() is a deliberate no-op for the
+        # sqlite dialect. "alpha" is a common finance/ETF-naming word, so
+        # asserting an exact result set would be fragile against whatever
+        # real symbols happen to also contain it (for example "Alpha
+        # Architect US Equity ETF"). What this test actually verifies is
+        # case-insensitivity: the synthetic row must be found regardless.
+        matched_symbols = {record.symbol for record in matches}
+        assert set(expected_symbols) <= matched_symbols
 
 
 def test_search_symbol_catalog_returns_empty_for_blank_input(app: Flask) -> None:

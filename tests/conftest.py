@@ -63,21 +63,36 @@ def app() -> Iterator[Flask]:
     set (CI points it at a throwaway PostgreSQL service container so the
     same suite also exercises the real production database engine), every
     table is dropped after the test so the next one starts from a clean
-    schema on that shared server.
+    schema on that shared server, and the connection pool is capped at one
+    connection and explicitly disposed afterward. Hundreds of tests each
+    creating a full default pool (5 + 10 overflow) and relying on garbage
+    collection to eventually close it exhausts PostgreSQL's max_connections
+    well before the suite finishes ("FATAL: sorry, too many clients
+    already"). The pool is 2, not 1: create_app() briefly needs two
+    connections at once during startup (the ORM session used by
+    db.create_all()/seeding is not always released before a separate
+    schema-inspection call opens its own), and a pool of exactly 1 with no
+    overflow room turned that race into a 30-second timeout instead of a
+    normal, fast sequential handoff.
     :return: A configured Flask application, torn down after the test.
     """
     database_uri = os.environ.get("TEST_DATABASE_URL", "sqlite://")
-    application = create_app(
-        {
-            "TESTING": True,
-            "LIVE_PREDICTIONS_ENABLED": False,
-            "SQLALCHEMY_DATABASE_URI": database_uri,
+    test_config: dict[str, object] = {
+        "TESTING": True,
+        "LIVE_PREDICTIONS_ENABLED": False,
+        "SQLALCHEMY_DATABASE_URI": database_uri,
+    }
+    if database_uri != "sqlite://":
+        test_config["SQLALCHEMY_ENGINE_OPTIONS"] = {
+            "pool_size": 2,
+            "max_overflow": 0,
         }
-    )
+    application = create_app(test_config)
     yield application
     if database_uri != "sqlite://":
         with application.app_context():
             db.drop_all()
+            db.engine.dispose()
 
 
 @pytest.fixture

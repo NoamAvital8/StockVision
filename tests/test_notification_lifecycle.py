@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import IntegrityError
 
-from website import db
+from website import create_app, db
 from website.models import (
     ManagedSymbol,
     NotificationDelivery,
@@ -152,9 +152,22 @@ def test_prediction_publication_drives_price_and_watchlist_buy_events(app) -> No
         assert StockNotification.query.filter_by(user_id=rule_owner.id).count() == 0
 
 
-def test_legacy_sqlite_notification_schema_is_rebuilt_without_duplicates(app) -> None:
-    """An old four-column unique rule table upgrades while retaining newest data."""
-
+def test_legacy_sqlite_notification_schema_is_rebuilt_without_duplicates() -> None:
+    """An old four-column unique rule table upgrades while retaining newest data.
+    This exercises _rebuild_sqlite_stock_notification_table(), which only
+    runs for the sqlite dialect (PostgreSQL takes a separate ALTER/DROP
+    CONSTRAINT path in ensure_notification_schema()), and the raw legacy
+    DDL below (INTEGER PRIMARY KEY, DATETIME columns) is SQLite syntax. So
+    this always builds its own SQLite app instead of using the shared app
+    fixture, which in CI may point at a real PostgreSQL service container.
+    """
+    app = create_app(
+        {
+            "TESTING": True,
+            "LIVE_PREDICTIONS_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": "sqlite://",
+        }
+    )
     owner = create_user(app, "MigrationOwner")
     with app.app_context():
         db.session.execute(text("DROP TABLE stock_notification"))
