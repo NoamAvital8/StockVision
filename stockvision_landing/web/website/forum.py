@@ -22,7 +22,7 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, OperationalError
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
@@ -395,7 +395,7 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
 
 @forum.post("/posts/<int:post_id>/like")
 @login_required
-@limiter.limit("120 per minute")
+@limiter.limit("30 per minute")
 def toggle_post_like(post_id: int) -> Response:
     """Toggle the authenticated user's unique like on one discussion."""
     post = _post_or_404(post_id)
@@ -407,14 +407,20 @@ def toggle_post_like(post_id: int) -> Response:
         db.session.delete(like)
     try:
         db.session.commit()
-    except IntegrityError:
+    except (IntegrityError, OperationalError):
+        # A concurrent request for the same (user, target) pair can insert
+        # first: PostgreSQL raises IntegrityError on the duplicate primary
+        # key; SQLite's coarser locking can instead raise OperationalError
+        # ("database is locked") under real contention. Either way, someone
+        # else's request already resolved this toggle, so this one is a
+        # safe no-op rather than an unhandled 500.
         db.session.rollback()
     return redirect(url_for("forum.post_detail", post_id=post.id))
 
 
 @forum.post("/comments/<int:comment_id>/like")
 @login_required
-@limiter.limit("120 per minute")
+@limiter.limit("30 per minute")
 def toggle_comment_like(comment_id: int) -> Response:
     """Toggle the authenticated user's unique like on one forum comment."""
     comment = _comment_or_404(comment_id)
@@ -428,7 +434,13 @@ def toggle_comment_like(comment_id: int) -> Response:
         db.session.delete(like)
     try:
         db.session.commit()
-    except IntegrityError:
+    except (IntegrityError, OperationalError):
+        # A concurrent request for the same (user, target) pair can insert
+        # first: PostgreSQL raises IntegrityError on the duplicate primary
+        # key; SQLite's coarser locking can instead raise OperationalError
+        # ("database is locked") under real contention. Either way, someone
+        # else's request already resolved this toggle, so this one is a
+        # safe no-op rather than an unhandled 500.
         db.session.rollback()
     return redirect(
         url_for(

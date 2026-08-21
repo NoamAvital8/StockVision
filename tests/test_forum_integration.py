@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from uuid import uuid4
 
 import pytest
@@ -118,6 +119,11 @@ def test_authenticated_user_creates_validated_discussion(
         data={"subject": "", "body": "Body"},
     )
     assert invalid.status_code == 400
+    empty_body = forum_client.post(
+        "/forum/posts",
+        data={"subject": "Valid title", "body": "   "},
+    )
+    assert empty_body.status_code == 400
     oversized = forum_client.post(
         "/forum/posts",
         data={"subject": "Valid title", "body": "x" * 10_001},
@@ -346,6 +352,78 @@ def test_post_and_comment_likes_toggle_without_duplicates(
     with forum_app.app_context():
         assert ForumPostLike.query.count() == 0
         assert ForumCommentLike.query.count() == 0
+
+
+def test_concurrent_likes_on_the_same_post_never_create_duplicate_rows(
+    tmp_path,
+) -> None:
+    """Fire many real, simultaneous like requests for the same user and
+    post from separate threads and prove the result is never more than one
+    row. Production runs this route across multiple gunicorn threads
+    sharing one process, so a Python-level lock could not protect this
+    even if one existed; the composite primary key on forum_post_like is
+    what actually has to hold, and this proves it does under a genuine
+    race, not just sequential toggling.
+
+    This builds its own file-backed SQLite database instead of using the
+    shared app fixture's in-memory default. In-memory sqlite:// uses a
+    single shared StaticPool connection for the whole process, and real
+    concurrent threads issuing statements against that one connection
+    corrupt its cursor state (sqlite3.DatabaseError: another row
+    available) - a SQLite in-memory testing artifact, not an application
+    bug. A real file, like PostgreSQL, supports genuine separate
+    connections per thread, which is what this test needs to mean anything.
+    """
+    database_path = tmp_path / "concurrency-test.db"
+    forum_app = create_app(
+        {
+            "TESTING": True,
+            "LIVE_PREDICTIONS_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": f"sqlite:///{database_path}",
+        }
+    )
+    if forum.name not in forum_app.blueprints:
+        forum_app.register_blueprint(forum)
+    with forum_app.app_context():
+        db.create_all()
+
+    author = create_user(forum_app, "ConcurrentAuthor")
+    liker = create_user(forum_app, "ConcurrentLiker")
+    post_id = _post_id(forum_app, author.id)
+
+    thread_count = 8
+    clients = [forum_app.test_client() for _ in range(thread_count)]
+    for client in clients:
+        assert login_as(client, "ConcurrentLiker").status_code == 302
+
+    statuses: list[int] = []
+    errors: list[BaseException] = []
+    barrier = threading.Barrier(thread_count)
+
+    def _fire(client: FlaskClient) -> None:
+        try:
+            barrier.wait(timeout=5)
+            response = client.post(f"/forum/posts/{post_id}/like")
+            statuses.append(response.status_code)
+        except BaseException as exc:  # noqa: BLE001 - surfaced by the assertion below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=_fire, args=(client,)) for client in clients]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=10)
+
+    assert not errors, f"unhandled exceptions during concurrent likes: {errors!r}"
+    assert len(statuses) == thread_count
+    assert all(status == 302 for status in statuses)
+    with forum_app.app_context():
+        row_count = ForumPostLike.query.filter_by(
+            user_id=liker.id, post_id=post_id
+        ).count()
+        assert row_count <= 1, (
+            f"expected at most one like row after a real race, found {row_count}"
+        )
 
 
 def test_only_authors_can_delete_forum_content(
