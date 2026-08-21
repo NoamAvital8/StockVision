@@ -274,6 +274,13 @@ enumeration, and queues mail only for a matching eligible account. Tokens are
 hashed in the database, expire, and are single use. Password reset invalidates
 existing sessions.
 
+Every screen that reports an account email as sent (registration's success
+message, and the shared resend-verification/forgot-password confirmation
+page) also tells the user to check their spam folder if it does not appear —
+this matters in practice, since a receiving mail provider (a university mail
+system, for example) can accept and then silently filter or quarantine a
+message from an unfamiliar sender with no error ever visible to this app.
+
 `/register`, `/resend-verification`, and `/forgot-password` all refuse
 outright (HTTP 503) when email verification is required but SMTP is not
 fully configured, instead of pretending to succeed. This matters because the
