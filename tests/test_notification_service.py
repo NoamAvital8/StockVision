@@ -155,15 +155,54 @@ def test_web_push_rule_requires_live_owned_subscription(app) -> None:
 
 @pytest.mark.parametrize(
     "target",
-    ["", "zero", "0", "-1", "0.00001", "NaN", "Infinity", True],
+    [
+        "",
+        "zero",
+        "0",
+        "-1",
+        "0.00001",
+        "NaN",
+        "Infinity",
+        True,
+        "123.456",
+        "99.999",
+        "100.12345",
+    ],
 )
 def test_invalid_target_prices_are_rejected(app, target) -> None:
+    """A price with more than two digits after the decimal point is
+    rejected outright, the same as any other invalid price - not silently
+    rounded down to two digits, which would quietly set the rule at a
+    price the user never actually typed.
+    """
     user = create_user(app, f"BadPrice{str(target)[:5]}")
     seed_symbols(app, "AAPL")
     with app.app_context(), pytest.raises(service.NotificationValidationError):
         service.create_stock_notification(
             user.id, "AAPL", target, "price_above", "email"
         )
+
+
+@pytest.mark.parametrize(
+    ("target", "expected"),
+    [
+        ("100", Decimal("100.00")),
+        ("100.5", Decimal("100.50")),
+        ("100.55", Decimal("100.55")),
+        ("100.5000", Decimal("100.50")),  # trailing zeros are not "extra" precision
+    ],
+)
+def test_target_price_accepts_up_to_two_decimal_places(app, target, expected) -> None:
+    """A price with zero, one, or exactly two significant decimal digits
+    is accepted and stored as the value the user asked for.
+    """
+    user = create_user(app, f"GoodPrice{target.replace('.', '')}")
+    seed_symbols(app, "AAPL")
+    with app.app_context():
+        rule = service.create_stock_notification(
+            user.id, "AAPL", target, "price_above", "email"
+        )
+        assert rule.target_price == expected
 
 
 def test_price_crossing_creates_one_durable_event_and_consumes_rule(app) -> None:

@@ -5,8 +5,15 @@ from __future__ import annotations
 import pytest
 
 from website import db
-from website.models import ManagedSymbol, PushSubscription, StockNotification, Watchlist
+from website.models import (
+    ManagedSymbol,
+    PushSubscription,
+    StockNotification,
+    User,
+    Watchlist,
+)
 from website.notification_routes import notifications
+from website.services import notification_service as service
 
 from .helpers import create_user, login_as
 
@@ -40,6 +47,66 @@ def test_notification_form_requires_authentication(notification_client) -> None:
     response = notification_client.get("/notifications/stocks/AAPL/new")
     assert response.status_code == 302
     assert "/login" in response.headers["Location"]
+
+
+def test_notifications_overview_requires_authentication(notification_client) -> None:
+    """The consolidated list requires login, same as any per-stock rule."""
+    response = notification_client.get("/notifications")
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+
+
+def test_notifications_overview_lists_rules_across_every_stock(
+    notification_app,
+    notification_client,
+) -> None:
+    """Before this route existed, seeing "my notifications" meant visiting
+    each stock's own page individually - there was no single place a user
+    could see everything they had configured. This proves rules on two
+    different stocks both show up together in one response, and that
+    another user's rule never leaks into the list.
+    """
+    owner = create_user(notification_app, "OverviewOwner")
+    create_user(notification_app, "OverviewOther")
+    activate(notification_app, "AAPL")
+    activate(notification_app, "MSFT")
+    login_as(notification_client, "OverviewOwner")
+
+    notification_client.post(
+        "/notifications/stocks/AAPL/new",
+        data={
+            "condition_type": "price_above",
+            "target_price": "150.50",
+            "delivery_channel": "email",
+        },
+    )
+    notification_client.post(
+        "/notifications/stocks/MSFT/new",
+        data={
+            "condition_type": "price_below",
+            "target_price": "300",
+            "delivery_channel": "email",
+        },
+    )
+    with notification_app.app_context():
+        other = User.query.filter_by(username="OverviewOther").one()
+        service.create_stock_notification(
+            other.id, "AAPL", "999", "price_above", "email"
+        )
+
+    response = notification_client.get("/notifications")
+    html = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "AAPL" in html
+    assert "MSFT" in html
+    assert "150.50" in html
+    assert "300.00" in html
+    assert "999.00" not in html
+    with notification_app.app_context():
+        assert (
+            StockNotification.query.filter_by(user_id=owner.id).count() == 2
+        )
 
 
 def test_form_allows_active_stock_outside_watchlist_and_uses_hebrew_price_labels(
@@ -90,6 +157,32 @@ def test_email_rule_post_persists_and_duplicate_direction_returns_conflict(
     with notification_app.app_context():
         rule = StockNotification.query.filter_by(user_id=user.id).one()
         assert str(rule.target_price) == "200.2500"
+
+
+def test_target_price_with_more_than_two_decimals_is_rejected_at_the_route(
+    notification_app,
+    notification_client,
+) -> None:
+    """Submitting a price with more than two digits after the decimal
+    point through the real form is rejected (400) and creates no rule,
+    instead of silently rounding it to whatever the user did not type.
+    """
+    create_user(notification_app, "RoutePrecision")
+    activate(notification_app)
+    login_as(notification_client, "RoutePrecision")
+
+    response = notification_client.post(
+        "/notifications/stocks/AAPL/new",
+        data={
+            "condition_type": "price_above",
+            "target_price": "200.123456",
+            "delivery_channel": "email",
+        },
+    )
+
+    assert response.status_code == 400
+    with notification_app.app_context():
+        assert StockNotification.query.count() == 0
 
 
 def test_web_channel_is_rejected_until_push_endpoint_is_registered(

@@ -47,12 +47,13 @@
             id="notification-target-price"
             name="target_price"
             type="number"
-            min="0.0001"
-            max="99999999999999.9999"
-            step="0.0001"
+            min="0.01"
+            max="99999999999999.99"
+            step="0.01"
             inputmode="decimal"
             required
           >
+          <small>עד שתי ספרות אחרי הנקודה העשרונית.</small>
         </label>
       </div>
 
@@ -108,7 +109,7 @@
             {% else %}
             המחיר יורד מתחת ל-
             {% endif %}
-            {{ '%.4f'|format(rule.target_price) }}
+            {{ '%.2f'|format(rule.target_price) }}
           </strong>
           <span>{{ 'דוא״ל' if rule.delivery_channel == 'email' else 'Web App' }}</span>
         </div>

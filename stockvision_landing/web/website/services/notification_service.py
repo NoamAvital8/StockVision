@@ -29,6 +29,7 @@ from ..models import (
 
 MAX_STOCK_NOTIFICATIONS = 10
 PRICE_QUANTUM = Decimal("0.0001")
+TARGET_PRICE_QUANTUM = Decimal("0.01")
 MAX_PRICE = Decimal("99999999999999.9999")
 STOCK_SYMBOL_PATTERN = re.compile(r"^[A-Z][A-Z0-9.-]{0,15}$")
 PUSH_KEY_PATTERN = re.compile(r"^[A-Za-z0-9_-]+={0,2}$")
@@ -103,6 +104,15 @@ def _normalize_symbol(value: object) -> str:
 
 
 def _normalize_price(value: object) -> Decimal:
+    """Parse one observed market price to the internal four-decimal
+    precision used for crossing comparisons. Not for user-submitted rule
+    targets - see _normalize_target_price for the stricter, rejecting
+    validation a person's own typed-in price goes through instead.
+    :param value: Raw observed price from a live prediction publication.
+    :return: A positive Decimal quantized to PRICE_QUANTUM.
+    :raises NotificationValidationError: If value is not a finite,
+        positive number within the supported range.
+    """
     if isinstance(value, bool):
         raise NotificationValidationError("Target price must be numeric.")
     try:
@@ -112,6 +122,41 @@ def _normalize_price(value: object) -> Decimal:
     if not price.is_finite() or price <= 0 or price > MAX_PRICE:
         raise NotificationValidationError("Target price must be positive.")
     normalized = price.quantize(PRICE_QUANTUM, rounding=ROUND_HALF_UP)
+    if normalized <= 0:
+        raise NotificationValidationError("Target price is below supported precision.")
+    return normalized
+
+
+def _normalize_target_price(value: object) -> Decimal:
+    """Parse and validate one user-submitted price-rule target.
+    Unlike _normalize_price (used for live market observations, which are
+    always well-formed numbers from the prediction feed), this rejects a
+    value with more than two digits after the decimal point outright
+    instead of silently rounding it away - a typed-in "123.456789" is
+    almost always a mistake, and silently keeping only "123.46" of it
+    would set a rule at a price the user never actually asked for.
+    :param value: Raw target_price form field submitted by the user.
+    :return: A positive Decimal quantized to TARGET_PRICE_QUANTUM.
+    :raises NotificationValidationError: If value is not a finite,
+        positive number within the supported range, or has more than two
+        digits after the decimal point.
+    """
+    if isinstance(value, bool):
+        raise NotificationValidationError("Target price must be numeric.")
+    try:
+        price = Decimal(str(value).strip())
+    except (InvalidOperation, ValueError, AttributeError):
+        raise NotificationValidationError("Target price must be numeric.") from None
+    if not price.is_finite() or price <= 0 or price > MAX_PRICE:
+        raise NotificationValidationError("Target price must be positive.")
+    # normalize() strips insignificant trailing zeros first, so a pasted
+    # "123.4500" is treated as two decimal digits, not four; only a value
+    # with genuine extra precision like "123.456" is rejected.
+    if price.normalize().as_tuple().exponent < -2:
+        raise NotificationValidationError(
+            "Target price supports at most 2 digits after the decimal point."
+        )
+    normalized = price.quantize(TARGET_PRICE_QUANTUM, rounding=ROUND_HALF_UP)
     if normalized <= 0:
         raise NotificationValidationError("Target price is below supported precision.")
     return normalized
@@ -277,7 +322,7 @@ def create_stock_notification(
     """Persist one active rule while enforcing uniqueness and the ten-rule cap."""
 
     normalized_symbol = _normalize_symbol(symbol)
-    normalized_price = _normalize_price(target_price)
+    normalized_price = _normalize_target_price(target_price)
     normalized_condition = _validate_condition(condition_type)
     normalized_channel = _validate_channel(delivery_channel)
     user = _lock_user(user_id)

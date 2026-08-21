@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | ההתראות שלי{% endblock %}
+
+{% block content %}
+<main class="app-main notification-settings-shell">
+  <section class="content-panel notification-settings-card">
+    <div class="notification-settings-heading">
+      <div>
+        <p class="section-kicker">Stock Notifications</p>
+        <h1>ההתראות שלי</h1>
+        <p>כל התראות המחיר הפעילות שלך, בכל המניות, במקום אחד.</p>
+      </div>
+      <a class="back-link" href="{{ url_for('views.stocks') }}">חיפוש מניה להוספת התראה</a>
+    </div>
+
+    <p class="notification-form-help">
+      {{ notification_count|default(0) }} מתוך {{ notification_limit|default(10) }} התראות פעילות.
+    </p>
+
+    {% if rules %}
+    <div class="watchlist-grid">
+      {% for rule in rules %}
+      <article class="watchlist-card">
+        <div>
+          <strong>
+            <a href="{{ url_for('views.stock_detail', symbol=rule.stock_symbol) }}">{{ rule.stock_symbol }}</a>
+            —
+            {% if rule.condition_type == 'price_above' %}
+            המחיר עולה מעל ל-
+            {% else %}
+            המחיר יורד מתחת ל-
+            {% endif %}
+            {{ '%.2f'|format(rule.target_price) }}
+          </strong>
+          <span>{{ 'דוא״ל' if rule.delivery_channel == 'email' else 'Web App' }}</span>
+        </div>
+        <form action="{{ url_for('notifications.delete_stock_notification', notification_id=rule.id) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="icon-text-button danger-button" type="submit">מחק התראה</button>
+        </form>
+      </article>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="forum-empty-state">
+      <h3>אין עדיין התראות</h3>
+      <p>חפשו מניה ולחצו על "הגדר התראה" כדי להתחיל.</p>
+    </div>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

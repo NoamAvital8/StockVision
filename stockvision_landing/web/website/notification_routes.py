@@ -90,6 +90,34 @@ def _render_stock_notification_form(
     )
 
 
+@notifications.route("/notifications", methods=["GET"])
+@login_required
+@limiter.limit("60 per minute")
+def notifications_overview() -> str:
+    """List every one of the signed-in user's active price rules, across
+    all stocks, in one place. Before this route existed, seeing "my
+    notifications" required visiting each stock's own page individually
+    and checking the per-stock rule list there - there was no single view
+    of everything a user had configured.
+    :return: The rendered overview page.
+    """
+    rules = (
+        StockNotification.query.filter_by(
+            user_id=current_user.id,
+            triggered_at=None,
+        )
+        .order_by(StockNotification.stock_symbol.asc(), StockNotification.condition_type.asc())
+        .all()
+    )
+    return render_template(
+        "notifications_overview.html",
+        active_page="notifications",
+        rules=rules,
+        notification_count=len(rules),
+        notification_limit=notification_service.MAX_STOCK_NOTIFICATIONS,
+    )
+
+
 @notifications.route("/notifications/stocks/<symbol>/new", methods=["GET", "POST"])
 @login_required
 @limiter.limit("30 per minute")

@@ -186,11 +186,21 @@ On any active stock page, an authenticated user can create either:
 Rules are not limited to the watchlist. A user can have at most 10 active rules,
 and only one rule of each direction for a given stock. Therefore AAPL above X
 and AAPL above Y conflict, while AAPL above X and AAPL below Y can coexist.
+A target price supports at most two digits after the decimal point; more than
+that is rejected outright rather than silently rounded away, since keeping
+only part of a mistyped price would set the rule somewhere the user never
+actually asked for.
 
 Evaluation uses crossings, not repeated level checks: an `above` event occurs
 when the prior observed price was at/below the target and the new price is
 above it; `below` is the inverse. Events and deliveries have stable idempotency
 keys, so repeated worker publications do not produce duplicate sends.
+
+`/notifications` lists every active rule a user has across every stock in one
+place, each linking back to its stock and deletable from there directly.
+Creating and managing a rule for one specific stock still happens on that
+stock's own page (`/notifications/stocks/<symbol>/new`), which also shows
+just that stock's existing rules.
 
 ### Delivery choice
 
