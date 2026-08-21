@@ -22,7 +22,7 @@ from sqlalchemy.exc import IntegrityError
 
 from . import db, limiter
 from .models import User, utc_now
-from .services import account_service
+from .services import account_service, email_service
 from .services.account_email_dispatcher import AccountEmailDispatcher
 
 
@@ -108,6 +108,18 @@ def register() -> Response:
     if current_user.is_authenticated:
         return redirect(url_for("views.home"))
 
+    if request.method == "POST" and _email_delivery_unavailable():
+        flash(
+            "לא ניתן להשלים הרשמה כרגע: שירות שליחת האימיילים אינו זמין. "
+            "נסו שוב מאוחר יותר.",
+            "error",
+        )
+        return _render_auth_template(
+            "register.html",
+            503,
+            active_page="register",
+        )
+
     if request.method == "POST":
         username = request.form.get("username", "").strip()
         email = request.form.get("email", "").strip().lower()
@@ -190,6 +202,13 @@ def resend_verification() -> Response:
     if request.method == "GET":
         return _render_auth_template("resend_verification.html", 200)
 
+    if not email_service.smtp_configuration_is_ready():
+        flash(
+            "לא ניתן לשלוח אימיילים כרגע. נסו שוב מאוחר יותר.",
+            "error",
+        )
+        return _render_auth_template("resend_verification.html", 503)
+
     _enqueue_account_email(
         request.form.get("email", ""),
         account_service.VERIFY_EMAIL_PURPOSE,
@@ -267,6 +286,13 @@ def forgot_password() -> Response:
     """
     if request.method == "GET":
         return _render_auth_template("forgot_password.html", 200)
+
+    if not email_service.smtp_configuration_is_ready():
+        flash(
+            "לא ניתן לשלוח אימיילים כרגע. נסו שוב מאוחר יותר.",
+            "error",
+        )
+        return _render_auth_template("forgot_password.html", 503)
 
     _enqueue_account_email(
         request.form.get("email", ""),
@@ -428,6 +454,23 @@ def _email_verification_required() -> bool:
     if isinstance(configured, str):
         return configured.strip().lower() in {"1", "true", "yes", "on"}
     return bool(configured)
+
+
+def _email_delivery_unavailable() -> bool:
+    """Return whether registration would need to send email it cannot
+    deliver. Checked before creating an account, so a broken SMTP
+    configuration refuses registration outright instead of creating an
+    account nobody can ever verify: the dispatcher deletes the
+    verification token and only logs a warning on a failed send, so
+    without this check nothing visible would ever tell the new user why,
+    and no resend attempt could succeed either. Whether SMTP is configured
+    is a server-wide fact, not tied to any one email address, so refusing
+    here does not leak whether a specific account exists.
+    :return: True when EMAIL_VERIFICATION_REQUIRED is on but SMTP is not
+        fully configured. Registration does not need this when
+        verification is off, since it never queues an email in that case.
+    """
+    return _email_verification_required() and not email_service.smtp_configuration_is_ready()
 
 
 def _enqueue_account_email(

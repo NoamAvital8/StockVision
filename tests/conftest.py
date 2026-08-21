@@ -81,6 +81,18 @@ def app() -> Iterator[Flask]:
         "TESTING": True,
         "LIVE_PREDICTIONS_ENABLED": False,
         "SQLALCHEMY_DATABASE_URI": database_uri,
+        # Present so smtp_configuration_is_ready() is True by default for
+        # any test that turns EMAIL_VERIFICATION_REQUIRED on: auth.py now
+        # refuses registration/resend/forgot-password up front when SMTP
+        # is not configured, so a test exercising those flows needs this
+        # even though it always mocks the real send function and never
+        # opens a real connection. A test that wants the "SMTP is not
+        # configured" case can still set SMTP_PASSWORD (or another field)
+        # back to "" on its own app after creation.
+        "SMTP_HOST": "smtp.example.test",
+        "SMTP_USERNAME": "mailer@example.test",
+        "SMTP_PASSWORD": "test-only-password",
+        "SMTP_FROM_EMAIL": "mailer@example.test",
     }
     if database_uri != "sqlite://":
         test_config["SQLALCHEMY_ENGINE_OPTIONS"] = {

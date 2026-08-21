@@ -75,6 +75,13 @@ From the repository root:
 Copy-Item .\stockvision_landing\.env.example .\stockvision_landing\.env
 ```
 
+Only do this once, for a machine that has no `.env` yet. Re-running it later
+overwrites the real values already in `.env` with `.env.example`'s blank
+placeholders — most importantly `SMTP_USERNAME`/`SMTP_PASSWORD` — silently
+breaking verification and password-reset email on a machine that was already
+working. If you need `.env.example`'s newer optional keys after an update,
+add just those lines by hand instead of copying the whole file over `.env`.
+
 Edit `stockvision_landing\.env` and set at least:
 
 ```dotenv
@@ -267,13 +274,28 @@ enumeration, and queues mail only for a matching eligible account. Tokens are
 hashed in the database, expire, and are single use. Password reset invalidates
 existing sessions.
 
+`/register`, `/resend-verification`, and `/forgot-password` all refuse
+outright (HTTP 503) when email verification is required but SMTP is not
+fully configured, instead of pretending to succeed. This matters because the
+dispatcher deletes a token on a failed send and only logs a warning — without
+this check, a user could register (or request a reset) while SMTP was broken
+and be left permanently unverified with no visible error and no working
+resend, until an administrator fixed the configuration. Refusing here is safe
+against account enumeration: whether SMTP is configured is a server-wide
+fact, unrelated to any specific email address.
+
 If email does not arrive:
 
-1. Check `docker compose ... ps` and `/status`.
+1. Check `docker compose ... ps` and `/status`; `account_email.configured`
+   must be `true`, and `EMAIL_VERIFICATION_REQUIRED` with incomplete SMTP
+   settings logs a startup warning.
 2. Check web logs for a sanitized delivery category.
 3. Confirm Gmail 2-Step Verification and an app password.
 4. Confirm `SMTP_SENDER` is accepted by the provider.
 5. Check spam, then retry only after the resend cooldown.
+6. If an account already exists with no working token (SMTP was broken when
+   it registered), fixing SMTP does not retroactively deliver anything —
+   use `/resend-verification` once the server reports healthy again.
 
 The application never logs SMTP credentials or raw account tokens.
 

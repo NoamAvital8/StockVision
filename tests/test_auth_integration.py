@@ -66,6 +66,27 @@ def test_registration_creates_hashed_unverified_user_and_sends_token(
     assert client.get("/dashboard").status_code == 302
 
 
+def test_registration_is_refused_when_smtp_is_not_configured(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Refuse registration outright when verification is required but SMTP
+    is not configured, instead of creating an account nobody can ever
+    verify. Before this guard existed, the account was created, the
+    dispatcher's send attempt failed and silently deleted the just-issued
+    token, and the user was left permanently unverified with no visible
+    error and nothing a resend could fix.
+    """
+    app.config["EMAIL_VERIFICATION_REQUIRED"] = True
+    app.config["SMTP_PASSWORD"] = ""
+
+    response = client.post("/register", data=registration_data("Alice"))
+
+    assert response.status_code == 503
+    with app.app_context():
+        assert User.query.filter_by(email=email_for("Alice")).count() == 0
+
+
 def test_duplicate_registration_returns_conflict(
     app: Flask,
     client: FlaskClient,

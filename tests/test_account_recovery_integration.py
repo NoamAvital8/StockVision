@@ -169,6 +169,48 @@ def test_forgot_password_returns_same_response_for_known_and_unknown_email(
         assert delivered["token"] not in token.token_digest
 
 
+def test_resend_verification_is_refused_when_smtp_is_not_configured(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Refuse a resend outright when SMTP is not configured, rather than
+    returning the normal generic "check your email" response for a
+    message that can never arrive. This is safe against account
+    enumeration: whether SMTP is configured is a server-wide fact with no
+    relationship to any particular email address.
+    """
+    create_user(app, "Alice", verified=False)
+    app.config["SMTP_PASSWORD"] = ""
+
+    response = client.post(
+        "/resend-verification",
+        data={"email": email_for("Alice")},
+    )
+
+    assert response.status_code == 503
+    assert dispatcher_for(app).drain() == 0
+
+
+def test_forgot_password_is_refused_when_smtp_is_not_configured(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Refuse a reset request outright when SMTP is not configured, for
+    the same reason as resend-verification: the normal generic response
+    would promise an email that can never be delivered.
+    """
+    create_user(app, "Alice")
+    app.config["SMTP_PASSWORD"] = ""
+
+    response = client.post(
+        "/forgot-password",
+        data={"email": email_for("Alice")},
+    )
+
+    assert response.status_code == 503
+    assert dispatcher_for(app).drain() == 0
+
+
 def test_verification_resend_is_generic_and_obeys_account_cooldown(
     app: Flask,
     client: FlaskClient,
@@ -421,6 +463,10 @@ def test_account_recovery_routes_enforce_their_defined_rate_limits() -> None:
             "RATELIMIT_ENABLED": True,
             "RATELIMIT_STORAGE_URI": "memory://",
             "RATELIMIT_KEY_PREFIX": "account-recovery-limit-tests",
+            "SMTP_HOST": "smtp.example.test",
+            "SMTP_USERNAME": "mailer@example.test",
+            "SMTP_PASSWORD": "test-only-password",
+            "SMTP_FROM_EMAIL": "mailer@example.test",
         }
     )
     rate_client = application.test_client()
@@ -480,6 +526,10 @@ def test_forgot_limit_stops_requests_without_email_spam_and_isolates_ips(
             "RATELIMIT_ENABLED": True,
             "RATELIMIT_STORAGE_URI": "memory://",
             "RATELIMIT_KEY_PREFIX": "forgot-ip-and-email-cooldown-test",
+            "SMTP_HOST": "smtp.example.test",
+            "SMTP_USERNAME": "mailer@example.test",
+            "SMTP_PASSWORD": "test-only-password",
+            "SMTP_FROM_EMAIL": "mailer@example.test",
         }
     )
     create_user(application, "Alice")
