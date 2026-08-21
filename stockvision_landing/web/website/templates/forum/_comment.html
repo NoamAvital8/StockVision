@@ -1,4 +1,4 @@
-{% macro render_comment(node, liked_comment_ids) %}
+{% macro render_comment(node, liked_comment_ids, disliked_comment_ids) %}
   {% set comment = node.comment %}
   <article class="forum-comment" id="comment-{{ comment.id }}">
     <header class="forum-comment-header">
@@ -9,11 +9,18 @@
 
     <div class="forum-comment-actions">
       <span>{{ comment.likes|length }} לייקים</span>
+      <span>{{ comment.dislikes|length }} דיסלייקים</span>
       {% if current_user.is_authenticated %}
         <form action="{{ url_for('forum.toggle_comment_like', comment_id=comment.id) }}" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="forum-text-button" type="submit">
             {% if comment.id in liked_comment_ids %}הסרת לייק{% else %}לייק{% endif %}
+          </button>
+        </form>
+        <form action="{{ url_for('forum.toggle_comment_dislike', comment_id=comment.id) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="forum-text-button" type="submit">
+            {% if comment.id in disliked_comment_ids %}הסרת דיסלייק{% else %}דיסלייק{% endif %}
           </button>
         </form>
         <details class="forum-reply-box" {% if draft_parent_id == comment.id %}open{% endif %}>
@@ -44,7 +51,7 @@
     {% if node.children %}
       <div class="forum-replies" aria-label="תגובות ל-{{ comment.author.username }}">
         {% for child in node.children %}
-          {{ render_comment(child, liked_comment_ids) }}
+          {{ render_comment(child, liked_comment_ids, disliked_comment_ids) }}
         {% endfor %}
       </div>
     {% endif %}

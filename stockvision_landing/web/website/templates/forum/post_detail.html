@@ -28,11 +28,16 @@
     <p class="forum-topic-body">{{ post.body }}</p>
     <footer class="forum-topic-actions">
       <span>{{ post.likes|length }} לייקים</span>
+      <span>{{ post.dislikes|length }} דיסלייקים</span>
       <span>{{ comment_count }} תגובות</span>
       {% if current_user.is_authenticated %}
         <form action="{{ url_for('forum.toggle_post_like', post_id=post.id) }}" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="forum-text-button" type="submit">{% if liked_post %}הסרת לייק{% else %}לייק{% endif %}</button>
+        </form>
+        <form action="{{ url_for('forum.toggle_post_dislike', post_id=post.id) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="forum-text-button" type="submit">{% if disliked_post %}הסרת דיסלייק{% else %}דיסלייק{% endif %}</button>
         </form>
         {% if current_user.id == post.author_id %}
           <form action="{{ url_for('forum.delete_post', post_id=post.id) }}" method="post">
@@ -70,7 +75,7 @@
     {% if comment_tree %}
       <div class="forum-comment-list">
         {% for node in comment_tree %}
-          {{ render_comment(node, liked_comment_ids) }}
+          {{ render_comment(node, liked_comment_ids, disliked_comment_ids) }}
         {% endfor %}
       </div>
     {% else %}

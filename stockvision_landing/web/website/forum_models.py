@@ -61,6 +61,13 @@ class ForumPost(db.Model):
         passive_deletes=True,
         lazy="selectin",
     )
+    dislikes = db.relationship(
+        "ForumPostDislike",
+        back_populates="post",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+    )
 
 
 class ForumComment(db.Model):
@@ -134,6 +141,13 @@ class ForumComment(db.Model):
         passive_deletes=True,
         lazy="selectin",
     )
+    dislikes = db.relationship(
+        "ForumCommentDislike",
+        back_populates="comment",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+        lazy="selectin",
+    )
 
 
 class ForumPostLike(db.Model):
@@ -176,3 +190,54 @@ class ForumCommentLike(db.Model):
 
     user = db.relationship("User", foreign_keys=[user_id], lazy="joined")
     comment = db.relationship("ForumComment", back_populates="likes")
+
+
+class ForumPostDislike(db.Model):
+    """Represent one user's dislike on one discussion.
+    Mirrors ForumPostLike exactly: the composite primary key is the same
+    concurrency guard proven under real simultaneous requests for likes.
+    A user can never hold both a like and a dislike on the same post - the
+    routes that write these rows enforce that by deleting the opposite
+    reaction first, not this table alone.
+    """
+
+    __tablename__ = "forum_post_dislike"
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    post_id = db.Column(
+        db.Integer,
+        db.ForeignKey("forum_post.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    user = db.relationship("User", foreign_keys=[user_id], lazy="joined")
+    post = db.relationship("ForumPost", back_populates="dislikes")
+
+
+class ForumCommentDislike(db.Model):
+    """Represent one user's dislike on one forum comment.
+    Mirrors ForumCommentLike exactly; see ForumPostDislike for the
+    like/dislike mutual-exclusivity note.
+    """
+
+    __tablename__ = "forum_comment_dislike"
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    comment_id = db.Column(
+        db.Integer,
+        db.ForeignKey("forum_comment.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    user = db.relationship("User", foreign_keys=[user_id], lazy="joined")
+    comment = db.relationship("ForumComment", back_populates="dislikes")

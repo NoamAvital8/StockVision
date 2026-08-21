@@ -24,9 +24,9 @@ The project is for research and learning. Its output is not investment advice.
   retry/backoff, and stale-claim recovery.
 - Automatic rule cleanup and user notification when an administrator removes a
   stock from the site.
-- Public threaded forum with authenticated posts, replies, likes, an optional
-  post image attachment, validation, rate limiting, safe HTML rendering, and
-  author-scoped deletion.
+- Public threaded forum with authenticated posts, replies, mutually exclusive
+  likes/dislikes, an optional post image attachment, validation, rate
+  limiting, safe HTML rendering, and author-scoped deletion.
 - Forum notifications: a direct post comment notifies only the post author; a
   reply notifies only the immediate parent-comment author. Self-notifications
   are suppressed.
@@ -234,8 +234,12 @@ both the rendered page and server configuration.
 
 - Everyone can read posts and comment threads.
 - Signed-in users can create a subject/body post, optionally with one image
-  attachment, comment on a post, reply to any comment, and toggle one like on
-  a post or comment.
+  attachment, comment on a post, reply to any comment, and toggle one like or
+  one dislike on a post or comment. Setting one clears the other, so a user
+  can never hold both at once on the same target; the database's composite
+  primary key (the same design proven safe under real concurrent requests
+  for likes) makes each of the four reaction tables enforce "one row per
+  user and target" on its own.
 - Content length validation, global request-size limits, CSRF, escaping, and
   per-user/IP rate limits reduce spam and malicious input.
 - A post author may delete their post. A comment author may delete only a leaf
@@ -244,8 +248,9 @@ both the rendered page and server configuration.
   of the immediate parent comment. The post author is not notified merely
   because someone replies inside another participant's thread.
 
-Dislikes, comment images, direct messaging, and real-time chat are outside
-the current requested forum scope and are listed as future course-rubric work.
+Comment images, direct messaging, live in-app reaction notifications, and a
+personal likes/dislikes rollup are outside the current requested forum scope
+and are listed as future course-rubric work.
 
 ### Post image uploads
 

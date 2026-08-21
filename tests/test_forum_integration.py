@@ -13,8 +13,10 @@ from website import create_app, db
 from website.forum import forum
 from website.forum_models import (
     ForumComment,
+    ForumCommentDislike,
     ForumCommentLike,
     ForumPost,
+    ForumPostDislike,
     ForumPostLike,
 )
 from website.models import NotificationDelivery, NotificationEvent, User
@@ -352,6 +354,62 @@ def test_post_and_comment_likes_toggle_without_duplicates(
     with forum_app.app_context():
         assert ForumPostLike.query.count() == 0
         assert ForumCommentLike.query.count() == 0
+
+
+def test_post_and_comment_dislikes_toggle_without_duplicates(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Dislikes toggle the same way likes do: one row per user/target,
+    removed by a second click.
+    """
+    author = create_user(forum_app, "DislikeAuthor")
+    create_user(forum_app, "DislikeReader")
+    post_id = _post_id(forum_app, author.id)
+    comment_id = _comment_id(forum_app, post_id, author.id)
+    login_as(forum_client, "DislikeReader")
+
+    assert forum_client.post(f"/forum/posts/{post_id}/dislike").status_code == 302
+    assert forum_client.post(
+        f"/forum/comments/{comment_id}/dislike"
+    ).status_code == 302
+    with forum_app.app_context():
+        assert ForumPostDislike.query.count() == 1
+        assert ForumCommentDislike.query.count() == 1
+
+    forum_client.post(f"/forum/posts/{post_id}/dislike")
+    forum_client.post(f"/forum/comments/{comment_id}/dislike")
+    with forum_app.app_context():
+        assert ForumPostDislike.query.count() == 0
+        assert ForumCommentDislike.query.count() == 0
+
+
+def test_like_and_dislike_on_the_same_target_are_mutually_exclusive(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """A user can never hold both a like and a dislike on the same post or
+    comment: setting one clears the other, in either direction.
+    """
+    author = create_user(forum_app, "ReactionAuthor")
+    create_user(forum_app, "ReactionUser")
+    post_id = _post_id(forum_app, author.id)
+    comment_id = _comment_id(forum_app, post_id, author.id)
+    login_as(forum_client, "ReactionUser")
+
+    # Like, then dislike: the like must disappear.
+    forum_client.post(f"/forum/posts/{post_id}/like")
+    forum_client.post(f"/forum/posts/{post_id}/dislike")
+    with forum_app.app_context():
+        assert ForumPostLike.query.count() == 0
+        assert ForumPostDislike.query.count() == 1
+
+    # Dislike, then like: the dislike must disappear, for comments too.
+    forum_client.post(f"/forum/comments/{comment_id}/dislike")
+    forum_client.post(f"/forum/comments/{comment_id}/like")
+    with forum_app.app_context():
+        assert ForumCommentDislike.query.count() == 0
+        assert ForumCommentLike.query.count() == 1
 
 
 def test_concurrent_likes_on_the_same_post_never_create_duplicate_rows(

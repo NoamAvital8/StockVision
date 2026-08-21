@@ -42,6 +42,7 @@
               <div class="forum-card-stats">
                 <span>{{ post.comments|length }} תגובות</span>
                 <span>{{ post.likes|length }} לייקים</span>
+                <span>{{ post.dislikes|length }} דיסלייקים</span>
                 <a href="{{ url_for('forum.post_detail', post_id=post.id) }}">לדיון המלא</a>
               </div>
             </article>

@@ -10,8 +10,10 @@ from sqlalchemy.exc import DataError, IntegrityError
 from website import db
 from website.forum_models import (
     ForumComment,
+    ForumCommentDislike,
     ForumCommentLike,
     ForumPost,
+    ForumPostDislike,
     ForumPostLike,
 )
 from website.models import NotificationEvent, User, utc_now
@@ -38,6 +40,8 @@ def test_forum_tables_are_registered_with_shared_metadata(app: Flask) -> None:
         "forum_comment",
         "forum_post_like",
         "forum_comment_like",
+        "forum_post_dislike",
+        "forum_comment_dislike",
     } <= table_names
 
 
@@ -75,6 +79,37 @@ def test_forum_models_persist_thread_and_unique_likes(app: Flask) -> None:
         assert ForumCommentLike.query.count() == 1
 
         db.session.add(ForumPostLike(user_id=reader.id, post_id=post.id))
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+
+def test_forum_models_enforce_unique_dislikes(app: Flask) -> None:
+    """Enforce one dislike per user and target, the same way likes are."""
+    with app.app_context():
+        author = _user("DislikeModelAuthor")
+        reader = _user("DislikeModelReader")
+        db.session.add_all([author, reader])
+        db.session.flush()
+
+        post = ForumPost(author_id=author.id, subject="A valid subject", body="Body")
+        db.session.add(post)
+        db.session.flush()
+        comment = ForumComment(post_id=post.id, author_id=reader.id, body="Direct")
+        db.session.add(comment)
+        db.session.flush()
+        db.session.add_all(
+            [
+                ForumPostDislike(user_id=reader.id, post_id=post.id),
+                ForumCommentDislike(user_id=author.id, comment_id=comment.id),
+            ]
+        )
+        db.session.commit()
+
+        assert ForumPostDislike.query.count() == 1
+        assert ForumCommentDislike.query.count() == 1
+
+        db.session.add(ForumPostDislike(user_id=reader.id, post_id=post.id))
         with pytest.raises(IntegrityError):
             db.session.commit()
         db.session.rollback()

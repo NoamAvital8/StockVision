@@ -29,8 +29,10 @@ from werkzeug.utils import secure_filename
 from . import db, limiter
 from .forum_models import (
     ForumComment,
+    ForumCommentDislike,
     ForumCommentLike,
     ForumPost,
+    ForumPostDislike,
     ForumPostLike,
 )
 from .services import forum_notification_service
@@ -244,16 +246,29 @@ def _render_post(
         .all()
     )
     liked_post = False
+    disliked_post = False
     liked_comment_ids: set[int] = set()
+    disliked_comment_ids: set[int] = set()
     if current_user.is_authenticated:
         liked_post = (
             db.session.get(ForumPostLike, (current_user.id, post.id)) is not None
         )
+        disliked_post = (
+            db.session.get(ForumPostDislike, (current_user.id, post.id)) is not None
+        )
+        comment_ids = [comment.id for comment in comments]
         liked_comment_ids = {
             row.comment_id
             for row in ForumCommentLike.query.filter(
                 ForumCommentLike.user_id == current_user.id,
-                ForumCommentLike.comment_id.in_([comment.id for comment in comments]),
+                ForumCommentLike.comment_id.in_(comment_ids),
+            ).all()
+        }
+        disliked_comment_ids = {
+            row.comment_id
+            for row in ForumCommentDislike.query.filter(
+                ForumCommentDislike.user_id == current_user.id,
+                ForumCommentDislike.comment_id.in_(comment_ids),
             ).all()
         }
 
@@ -264,7 +279,9 @@ def _render_post(
         comment_tree=_comment_tree(comments),
         comment_count=len(comments),
         liked_post=liked_post,
+        disliked_post=disliked_post,
         liked_comment_ids=liked_comment_ids,
+        disliked_comment_ids=disliked_comment_ids,
         draft_comment=draft_comment,
         draft_parent_id=draft_parent_id,
         max_comment_body_length=MAX_COMMENT_BODY_LENGTH,
@@ -397,11 +414,17 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
 @login_required
 @limiter.limit("30 per minute")
 def toggle_post_like(post_id: int) -> Response:
-    """Toggle the authenticated user's unique like on one discussion."""
+    """Toggle the authenticated user's unique like on one discussion.
+    Adding a like clears any existing dislike from the same user on the
+    same post first, so a user can never hold both at once.
+    """
     post = _post_or_404(post_id)
     identity = (current_user.id, post.id)
     like = db.session.get(ForumPostLike, identity)
     if like is None:
+        opposite = db.session.get(ForumPostDislike, identity)
+        if opposite is not None:
+            db.session.delete(opposite)
         db.session.add(ForumPostLike(user_id=current_user.id, post_id=post.id))
     else:
         db.session.delete(like)
@@ -418,15 +441,46 @@ def toggle_post_like(post_id: int) -> Response:
     return redirect(url_for("forum.post_detail", post_id=post.id))
 
 
+@forum.post("/posts/<int:post_id>/dislike")
+@login_required
+@limiter.limit("30 per minute")
+def toggle_post_dislike(post_id: int) -> Response:
+    """Toggle the authenticated user's unique dislike on one discussion.
+    Adding a dislike clears any existing like the same way toggle_post_like
+    clears a dislike, so the two stay mutually exclusive either direction.
+    """
+    post = _post_or_404(post_id)
+    identity = (current_user.id, post.id)
+    dislike = db.session.get(ForumPostDislike, identity)
+    if dislike is None:
+        opposite = db.session.get(ForumPostLike, identity)
+        if opposite is not None:
+            db.session.delete(opposite)
+        db.session.add(ForumPostDislike(user_id=current_user.id, post_id=post.id))
+    else:
+        db.session.delete(dislike)
+    try:
+        db.session.commit()
+    except (IntegrityError, OperationalError):
+        db.session.rollback()
+    return redirect(url_for("forum.post_detail", post_id=post.id))
+
+
 @forum.post("/comments/<int:comment_id>/like")
 @login_required
 @limiter.limit("30 per minute")
 def toggle_comment_like(comment_id: int) -> Response:
-    """Toggle the authenticated user's unique like on one forum comment."""
+    """Toggle the authenticated user's unique like on one forum comment.
+    Adding a like clears any existing dislike the same way toggle_post_like
+    does for posts.
+    """
     comment = _comment_or_404(comment_id)
     identity = (current_user.id, comment.id)
     like = db.session.get(ForumCommentLike, identity)
     if like is None:
+        opposite = db.session.get(ForumCommentDislike, identity)
+        if opposite is not None:
+            db.session.delete(opposite)
         db.session.add(
             ForumCommentLike(user_id=current_user.id, comment_id=comment.id)
         )
@@ -441,6 +495,39 @@ def toggle_comment_like(comment_id: int) -> Response:
         # ("database is locked") under real contention. Either way, someone
         # else's request already resolved this toggle, so this one is a
         # safe no-op rather than an unhandled 500.
+        db.session.rollback()
+    return redirect(
+        url_for(
+            "forum.post_detail",
+            post_id=comment.post_id,
+            _anchor=f"comment-{comment.id}",
+        )
+    )
+
+
+@forum.post("/comments/<int:comment_id>/dislike")
+@login_required
+@limiter.limit("30 per minute")
+def toggle_comment_dislike(comment_id: int) -> Response:
+    """Toggle the authenticated user's unique dislike on one forum comment.
+    Adding a dislike clears any existing like the same way
+    toggle_comment_like clears a dislike.
+    """
+    comment = _comment_or_404(comment_id)
+    identity = (current_user.id, comment.id)
+    dislike = db.session.get(ForumCommentDislike, identity)
+    if dislike is None:
+        opposite = db.session.get(ForumCommentLike, identity)
+        if opposite is not None:
+            db.session.delete(opposite)
+        db.session.add(
+            ForumCommentDislike(user_id=current_user.id, comment_id=comment.id)
+        )
+    else:
+        db.session.delete(dislike)
+    try:
+        db.session.commit()
+    except (IntegrityError, OperationalError):
         db.session.rollback()
     return redirect(
         url_for(
