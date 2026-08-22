@@ -96,8 +96,25 @@
             rows="9"
             required
           >{{ draft_body }}</textarea>
-          <label for="forum-image">תמונה (לא חובה, PNG/JPG/GIF/WEBP)</label>
-          <input id="forum-image" name="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
+          <div class="forum-image-picker" data-forum-image-picker>
+            <label for="forum-image">תמונה (לא חובה, PNG/JPG/GIF/WEBP)</label>
+            <input
+              id="forum-image"
+              name="image"
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              data-forum-image-input
+            >
+            <div class="forum-image-preview" data-forum-image-preview hidden>
+              <img data-forum-image-preview-image alt="תצוגה מקדימה של התמונה שנבחרה">
+              <p data-forum-image-name></p>
+              <div class="forum-image-actions">
+                <button class="forum-text-button" type="button" data-forum-image-change>בחירת תמונה אחרת</button>
+                <button class="forum-text-button forum-danger-button" type="button" data-forum-image-remove>הסרת התמונה</button>
+              </div>
+            </div>
+            <p class="forum-image-status" data-forum-image-status aria-live="polite"></p>
+          </div>
           <button class="cta-button cta-primary" type="submit">פרסום הדיון</button>
         </form>
       {% else %}
@@ -108,4 +125,5 @@
     </aside>
   </div>
 </main>
+<script src="{{ url_for('static', filename='js/forum_upload.js') }}" defer></script>
 {% endblock %}

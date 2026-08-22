@@ -14,10 +14,12 @@ from uuid import uuid4
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from PIL import Image
 from sqlalchemy.exc import OperationalError
+from werkzeug.datastructures import FileStorage
 
 from website import create_app, db
-from website.forum import forum
+from website.forum import ForumImageError, _store_forum_image, forum
 from website.forum_models import ForumPost
 
 from .helpers import create_user, login_as
@@ -73,6 +75,20 @@ def _tiny_valid_png_bytes() -> bytes:
         b"\x08\x06\x00\x00\x00\x1f\x15\xc4\x89\x00\x00\x00\nIDATx\x9cc\x00"
         b"\x01\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
     )
+
+
+def _tiny_valid_image_bytes(image_format: str) -> bytes:
+    """Encode a genuine two-pixel image in one supported Pillow format.
+
+    :param image_format: Pillow encoder name such as ``PNG`` or ``WEBP``.
+    :return: Complete encoded bytes for the requested image format.
+    """
+    output = io.BytesIO()
+    mode = "RGB" if image_format == "JPEG" else "RGBA"
+    color = (30, 90, 150) if mode == "RGB" else (30, 90, 150, 255)
+    image = Image.new(mode, (2, 1), color)
+    image.save(output, format=image_format)
+    return output.getvalue()
 
 
 @pytest.fixture
@@ -150,8 +166,8 @@ def test_script_injection_payloads_are_escaped_on_render(
         # expected, safe outcome and is not itself a failure.
         assert payload not in body_text
         assert "<script>" not in body_text
-        assert "<img" not in body_text
-        assert "<svg" not in body_text
+        assert "<img src=x" not in body_text
+        assert "<svg/onload" not in body_text
 
 
 def test_unsupported_file_extension_is_rejected(
@@ -201,6 +217,82 @@ def test_disguised_non_image_with_allowed_extension_is_rejected(
     assert response.status_code == 422
     with forum_app.app_context():
         assert ForumPost.query.count() == 0
+
+
+def test_encoded_image_format_must_match_filename_extension(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Reject a real image served under a conflicting content-type extension.
+
+    :param forum_app: Flask application with an isolated forum database.
+    :param forum_client: Client used to submit the mismatched upload.
+    :return: Nothing. Assertions verify HTTP 415 and no persisted post.
+    """
+    create_user(forum_app, "MismatchedImageWriter")
+    login_as(forum_client, "MismatchedImageWriter")
+
+    response = forum_client.post(
+        "/forum/posts",
+        data={
+            "subject": "Mismatched image",
+            "body": "Body",
+            "image": (io.BytesIO(_tiny_valid_image_bytes("PNG")), "photo.jpg"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 415
+    with forum_app.app_context():
+        assert ForumPost.query.count() == 0
+
+
+def test_empty_image_file_returns_defined_bad_request(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Reject an empty allowed-extension file with HTTP 400.
+
+    :param forum_app: Flask application with an isolated forum database.
+    :param forum_client: Client used to submit the empty upload.
+    :return: Nothing. Assertions verify the defined status and no persistence.
+    """
+    create_user(forum_app, "EmptyImageWriter")
+    login_as(forum_client, "EmptyImageWriter")
+
+    response = forum_client.post(
+        "/forum/posts",
+        data={
+            "subject": "Empty image",
+            "body": "Body",
+            "image": (io.BytesIO(b""), "empty.png"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 400
+    with forum_app.app_context():
+        assert ForumPost.query.count() == 0
+
+
+def test_non_string_upload_filename_returns_defined_bad_request(
+    forum_app: Flask,
+) -> None:
+    """Validate filename type before sanitizing or splitting its value.
+
+    :param forum_app: Flask application providing upload configuration.
+    :return: Nothing. Assertions verify the defined HTTP 400 image error.
+    """
+    malformed_upload = FileStorage(
+        stream=io.BytesIO(_tiny_valid_png_bytes()),
+        filename="valid.png",
+    )
+    malformed_upload.filename = 123  # type: ignore[assignment]
+
+    with forum_app.app_context(), pytest.raises(ForumImageError) as error:
+        _store_forum_image(malformed_upload)
+
+    assert error.value.status_code == 400
 
 
 def test_oversized_image_upload_is_rejected() -> None:
@@ -294,6 +386,103 @@ def test_valid_small_image_is_stored_and_served(
     served = forum_client.get(f"/forum/uploads/{stored.image_filename}")
     assert served.status_code == 200
     assert served.data == _tiny_valid_png_bytes()
+
+
+@pytest.mark.parametrize(
+    ("extension", "image_format", "expected_mimetype"),
+    [
+        ("png", "PNG", "image/png"),
+        ("jpg", "JPEG", "image/jpeg"),
+        ("jpeg", "JPEG", "image/jpeg"),
+        ("gif", "GIF", "image/gif"),
+        ("webp", "WEBP", "image/webp"),
+    ],
+)
+def test_every_supported_image_type_is_stored_and_served(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+    extension: str,
+    image_format: str,
+    expected_mimetype: str,
+) -> None:
+    """Accept and serve each documented image format with its real MIME type.
+
+    :param forum_app: Flask application with an isolated forum database.
+    :param forum_client: Client used to upload and retrieve the image.
+    :param extension: Supported filename extension submitted by the client.
+    :param image_format: Matching Pillow encoder used to build genuine bytes.
+    :param expected_mimetype: MIME type expected from the download response.
+    :return: Nothing. Assertions verify persistence, bytes, and content type.
+    """
+    create_user(forum_app, "SupportedImageWriter")
+    login_as(forum_client, "SupportedImageWriter")
+    image_bytes = _tiny_valid_image_bytes(image_format)
+
+    creation = forum_client.post(
+        "/forum/posts",
+        data={
+            "subject": f"Supported {extension} image",
+            "body": "Body",
+            "image": (io.BytesIO(image_bytes), f"photo.{extension}"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert creation.status_code == 302
+    with forum_app.app_context():
+        stored = ForumPost.query.one()
+        assert stored.image_filename is not None
+        assert stored.image_filename.endswith(f".{extension}")
+        post_id = stored.id
+        stored_filename = stored.image_filename
+
+    served = forum_client.get(f"/forum/uploads/{stored_filename}")
+    assert served.status_code == 200
+    assert served.mimetype == expected_mimetype
+    assert served.data == image_bytes
+    assert forum_client.post(f"/forum/posts/{post_id}/delete").status_code == 302
+
+
+def test_upload_storage_failure_returns_defined_service_unavailable(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Convert an upload-directory permission failure into HTTP 503.
+
+    :param forum_app: Flask application with an isolated forum database.
+    :param forum_client: Client used to submit a genuine image.
+    :param monkeypatch: Pytest helper used to deny the filesystem write.
+    :return: Nothing. Assertions verify a controlled response and rollback.
+    """
+    create_user(forum_app, "UnavailableStorageWriter")
+    login_as(forum_client, "UnavailableStorageWriter")
+
+    def deny_write(path: Path, data: bytes) -> int:
+        """Simulate the Docker volume permission error from the bug report.
+
+        :param path: Destination path supplied by the upload service.
+        :param data: Validated image bytes that would have been written.
+        :return: Nothing; this helper always raises ``PermissionError``.
+        """
+        del path, data
+        raise PermissionError("upload volume is read-only")
+
+    monkeypatch.setattr(Path, "write_bytes", deny_write)
+    response = forum_client.post(
+        "/forum/posts",
+        data={
+            "subject": "Storage unavailable",
+            "body": "Body",
+            "image": (io.BytesIO(_tiny_valid_png_bytes()), "photo.png"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 503
+    assert "לא ניתן לשמור את התמונה כרגע" in response.get_data(as_text=True)
+    with forum_app.app_context():
+        assert ForumPost.query.count() == 0
 
 
 def test_deleting_post_removes_its_stored_image(

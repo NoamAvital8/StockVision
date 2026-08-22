@@ -45,6 +45,19 @@ MAX_SUBJECT_LENGTH = 160
 MAX_POST_BODY_LENGTH = 10_000
 MAX_COMMENT_BODY_LENGTH = 5_000
 ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
+IMAGE_FORMAT_EXTENSIONS = {
+    "PNG": {"png"},
+    "JPEG": {"jpg", "jpeg"},
+    "GIF": {"gif"},
+    "WEBP": {"webp"},
+}
+IMAGE_EXTENSION_MIMETYPES = {
+    "png": "image/png",
+    "jpg": "image/jpeg",
+    "jpeg": "image/jpeg",
+    "gif": "image/gif",
+    "webp": "image/webp",
+}
 STORED_IMAGE_NAME_PATTERN = re.compile(
     r"^[0-9a-f]{32}\.(?:png|jpg|jpeg|gif|webp)$"
 )
@@ -100,23 +113,35 @@ def _normalized_body(raw_body: str, *, maximum_length: int) -> str:
 
 def _store_forum_image(file_storage: FileStorage | None) -> str | None:
     """Validate an optional post image and persist it under the forum
-    upload directory. Rejects a disguised non-image file (wrong magic
-    bytes behind an image extension), an oversized upload, and an image
-    whose declared pixel dimensions are large enough to be a
-    decompression-bomb attempt, without ever fully decoding attacker
-    controlled pixel data into memory.
+    upload directory. Rejects a disguised non-image file, a genuine image
+    whose encoded format does not match its extension, an oversized upload,
+    and an image whose declared pixel dimensions are large enough to be a
+    decompression-bomb attempt, without ever fully decoding attacker-controlled
+    pixel data into memory. Filesystem failures become a defined HTTP 503
+    response instead of leaking an internal server error.
     :param file_storage: The image multipart field from the post form, or
         an empty field when the author did not attach a file.
     :return: The randomly generated stored filename, or None when no file
         was supplied.
     :raises ForumImageError: If the extension is not an allowed image type
         (415), the file exceeds the configured size limit (413), or the
-        bytes do not decode as a genuine, safely sized image (422).
+        extension does not match the encoded image (415), the bytes do not
+        decode as a genuine, safely sized image (422), or the upload storage
+        is unavailable (503).
     """
-    if file_storage is None or not file_storage.filename:
+    if file_storage is None:
         return None
 
-    safe_name = secure_filename(file_storage.filename)
+    original_filename = file_storage.filename
+    if original_filename is None or original_filename == "":
+        return None
+    if not isinstance(original_filename, str):
+        raise ForumImageError(
+            "שם הקובץ שהועלה אינו תקין.",
+            status_code=400,
+        )
+
+    safe_name = secure_filename(original_filename)
     extension = safe_name.rsplit(".", 1)[-1].lower() if "." in safe_name else ""
     if extension not in ALLOWED_IMAGE_EXTENSIONS:
         raise ForumImageError(
@@ -142,6 +167,16 @@ def _store_forum_image(file_storage: FileStorage | None) -> str | None:
                     "רזולוציית התמונה חריגה מדי.",
                     status_code=422,
                 )
+            detected_format = str(image.format or "").upper()
+            detected_extensions = IMAGE_FORMAT_EXTENSIONS.get(
+                detected_format,
+                set(),
+            )
+            if extension not in detected_extensions:
+                raise ForumImageError(
+                    "סיומת הקובץ אינה תואמת לסוג התמונה בפועל.",
+                    status_code=415,
+                )
             image.verify()
     except ForumImageError:
         raise
@@ -153,7 +188,19 @@ def _store_forum_image(file_storage: FileStorage | None) -> str | None:
 
     stored_name = f"{uuid.uuid4().hex}.{extension}"
     upload_dir = Path(current_app.config["FORUM_UPLOAD_DIR"])
-    (upload_dir / stored_name).write_bytes(raw_bytes)
+    destination = upload_dir / stored_name
+    try:
+        destination.write_bytes(raw_bytes)
+    except OSError as exc:
+        try:
+            destination.unlink(missing_ok=True)
+        except OSError:
+            pass
+        current_app.logger.exception("Forum upload storage is unavailable.")
+        raise ForumImageError(
+            "לא ניתן לשמור את התמונה כרגע. נסו שוב מאוחר יותר.",
+            status_code=503,
+        ) from exc
     return stored_name
 
 
@@ -381,11 +428,15 @@ def uploaded_image(filename: str) -> Response:
     before this view runs, and only stored, randomly generated names live
     in the upload directory in the first place.
     :param filename: Stored filename produced by _store_forum_image.
-    :return: The stored image file, served read-only from the forum upload
-        directory.
+    :return: The stored image file with an explicit supported image MIME type,
+        served read-only from the forum upload directory.
     """
     upload_dir = current_app.config["FORUM_UPLOAD_DIR"]
-    return send_from_directory(upload_dir, filename)
+    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+    mimetype = IMAGE_EXTENSION_MIMETYPES.get(extension)
+    if mimetype is None:
+        abort(404)
+    return send_from_directory(upload_dir, filename, mimetype=mimetype)
 
 
 @forum.get("/posts/<int:post_id>")

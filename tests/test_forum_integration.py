@@ -135,6 +135,35 @@ def test_authenticated_user_creates_validated_discussion(
         assert ForumPost.query.count() == 1
 
 
+def test_forum_image_picker_exposes_preview_change_and_remove_controls(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Render explicit controls for reviewing and replacing a selected image.
+
+    :param forum_app: Flask application with an isolated forum database.
+    :param forum_client: Authenticated client used to render the compose form.
+    :return: Nothing. Assertions verify the controls and their script are wired.
+    """
+    create_user(forum_app, "ImagePickerWriter")
+    login_as(forum_client, "ImagePickerWriter")
+
+    page = forum_client.get("/forum/")
+    html = page.get_data(as_text=True)
+
+    assert page.status_code == 200
+    assert "data-forum-image-preview" in html
+    assert "data-forum-image-change" in html
+    assert "data-forum-image-remove" in html
+    assert "/static/js/forum_upload.js" in html
+
+    script = forum_client.get("/static/js/forum_upload.js")
+    script_text = script.get_data(as_text=True)
+    assert script.status_code == 200
+    assert 'input.addEventListener("change"' in script_text
+    assert 'input.value = ""' in script_text
+
+
 def test_a_post_created_by_one_user_is_visible_to_another_user(
     forum_app: Flask,
 ) -> None:

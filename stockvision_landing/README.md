@@ -265,12 +265,15 @@ and are listed as future course-rubric work.
 ### Post image uploads
 
 - One optional image per post (PNG, JPG, GIF, or WEBP). Comments do not accept
-  images yet.
+  images yet. After choosing a file, the compose form shows its preview and
+  filename and provides explicit controls to replace or remove it before the
+  post is submitted.
 - The upload is rejected, not silently resized or stripped, when it fails
-  validation: an unsupported extension returns HTTP 415, a file over
-  `FORUM_IMAGE_MAX_BYTES` returns 413, and a corrupt or decompression-bomb-like
-  file (a header declaring an implausible pixel count) returns 422. Nothing is
-  written to disk or the database on any of these paths.
+  validation: an empty file returns HTTP 400, an unsupported or content-
+  mismatched extension returns 415, a file over `FORUM_IMAGE_MAX_BYTES`
+  returns 413, and a corrupt or decompression-bomb-like file (a header
+  declaring an implausible pixel count) returns 422. Nothing is written to
+  disk or the database on any of these paths.
 - Every request body, including the multipart upload, is additionally capped
   by `MAX_REQUEST_BYTES` at the Flask/WSGI level, before any application code
   runs.
@@ -280,6 +283,10 @@ and are listed as future course-rubric work.
   route.
 - The image-upload route shares the post-creation rate limit, so repeated
   invalid or malicious uploads are throttled the same way spam text posts are.
+- At container startup, the web entrypoint repairs ownership of the persistent
+  upload volume and then drops to the unprivileged `stockvision` user before
+  starting Gunicorn. An unexpected storage write failure returns a defined
+  HTTP 503 response instead of an internal-server-error page.
 
 ## Email flows
 

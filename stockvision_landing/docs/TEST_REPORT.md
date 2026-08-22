@@ -15,7 +15,7 @@ python -m pytest -q
 Result:
 
 ```text
-486 passed, 4 skipped, 3 warnings in 286.97s
+497 passed, 4 skipped, 3 warnings in 153.15s
 ```
 
 The four skipped cases are explicitly marked opt-in live-service checks. The
@@ -38,6 +38,7 @@ changed the asserted database invariants or route behavior.
 | Forum posts, nested comments and likes | Model and route integration tests | Pass |
 | Correct forum notification recipient | Direct-post, immediate-parent, self-suppression and unrelated-reply tests | Pass |
 | Forum abuse/security controls | Authentication, CSRF fixture, rate limit, validation, XSS and ownership tests | Pass |
+| Forum image upload and pre-submit controls | Real PNG/JPG/JPEG/GIF/WEBP encodings, exact MIME serving, replacement/removal UI wiring, invalid/empty/mismatched/oversized/bomb uploads, and defined storage-failure status tests | Pass |
 | Legacy database upgrade | Old SQLite constraint/table rebuilt with newest direction retained | Pass |
 | Three-service boundary | Compose/parser tests assert web, prediction worker, PostgreSQL, one port and one snapshot writer | Pass |
 | Existing auth/email/admin/watchlist/prediction behavior | Complete regression suite | Pass |

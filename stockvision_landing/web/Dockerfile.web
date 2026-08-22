@@ -30,6 +30,8 @@ RUN groupadd --system --gid "${APP_GID}" stockvision \
 COPY --chown=stockvision:stockvision stockvision_landing/web/main.py ./main.py
 COPY --chown=stockvision:stockvision stockvision_landing/web/website ./website
 COPY --chown=stockvision:stockvision stockvision_landing/web/seed ./seed
+COPY stockvision_landing/web/web-entrypoint.sh /usr/local/bin/web-entrypoint
+RUN chmod 0755 /usr/local/bin/web-entrypoint
 
 # The web process serves local charts and the supported-symbol catalogue, but
 # deliberately does not receive model checkpoints or the root inference code.
@@ -41,7 +43,13 @@ COPY --chown=stockvision:stockvision \
     /workspace/
 COPY --chown=stockvision:stockvision stockdata /workspace/stockdata
 
-USER stockvision
+# The entrypoint starts with only enough privilege to repair ownership of an
+# existing named upload volume, then immediately execs the requested command as
+# the non-root stockvision user. This also repairs volumes created by older
+# images, whose mount root was owned by root and caused image uploads to fail.
+USER root
+
+ENTRYPOINT ["/usr/local/bin/web-entrypoint"]
 
 EXPOSE 5000
 

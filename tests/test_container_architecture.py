@@ -19,6 +19,22 @@ def test_web_image_excludes_inference_runtime_and_artifacts():
     assert "requirements-web.txt" in dockerfile
 
 
+def test_web_entrypoint_repairs_upload_volume_then_drops_root_privileges():
+    """Keep upload storage writable without running Gunicorn as root.
+
+    :return: Nothing. Assertions verify ownership repair, privilege dropping,
+        and Dockerfile wiring for the web entrypoint.
+    """
+    dockerfile = read("Dockerfile.web")
+    entrypoint = read("web-entrypoint.sh")
+
+    assert 'ENTRYPOINT ["/usr/local/bin/web-entrypoint"]' in dockerfile
+    assert 'chown stockvision:stockvision "$forum_upload_dir"' in entrypoint
+    assert "--reuid=stockvision" in entrypoint
+    assert "--regid=stockvision" in entrypoint
+    assert 'exec "$@"' in entrypoint
+
+
 def test_prediction_image_owns_inference_runtime_and_models():
     dockerfile = read("Dockerfile.prediction")
     worker = read("prediction_worker.py")
