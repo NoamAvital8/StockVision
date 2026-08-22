@@ -170,7 +170,7 @@ jobs:
 
           bug_report_key_count="$(docker compose exec -T database \
             psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
-            "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'bug_report' AND indexname = 'uq_bug_report_user_created_at')")"
+            "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'bug_report' AND indexname = 'uq_bug_report_user_created_at'")"
           test "$bug_report_key_count" -eq 1
 
           docker compose exec -T prediction-worker \
