@@ -82,14 +82,14 @@ svg {
 
 .nav-shell {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
-  max-width: 1480px;
+  max-width: 1760px;
   min-height: 70px;
   padding: 0 24px;
   margin: 0 auto;
   direction: ltr;
-  gap: 24px;
+  gap: clamp(16px, 2vw, 28px);
 }
 
 .brand,
@@ -176,11 +176,12 @@ svg {
 
 .nav-links {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: center;
-  gap: clamp(28px, 5vw, 70px);
-  font-size: 0.96rem;
+  min-width: 0;
+  gap: clamp(16px, 2vw, 34px);
+  font-size: 0.92rem;
   font-weight: 700;
 }
 
@@ -188,6 +189,11 @@ svg {
   position: relative;
   color: #d9e1f2;
   transition: color 0.2s ease;
+}
+
+.nav-links .nav-support-link {
+  font-size: 0.86rem;
+  white-space: nowrap;
 }
 
 .nav-links a::after {
@@ -484,6 +490,7 @@ svg {
 .hero-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 14px;
 }
 
@@ -2268,6 +2275,27 @@ svg {
 
 /* responsive */
 @media (max-width: 1180px) {
+  .nav-shell {
+    grid-template-columns: auto 1fr;
+    padding: 14px 18px;
+    gap: 14px;
+  }
+
+  .brand {
+    justify-self: start;
+  }
+
+  .nav-actions {
+    justify-self: end;
+  }
+
+  .nav-links {
+    grid-column: 1 / -1;
+    width: 100%;
+    order: 3;
+    gap: 16px 28px;
+  }
+
   .hero-grid {
     grid-template-areas:
       "copy"
@@ -2317,6 +2345,7 @@ svg {
   }
 
   .nav-links {
+    flex-wrap: wrap;
     width: 100%;
     order: 3;
     justify-content: center;

@@ -54,6 +54,33 @@ def test_unique_features_heading_has_explicit_prominent_size() -> None:
     assert "font-size: clamp(1.25rem, 2vw, 1.65rem);" in css
 
 
+def test_home_actions_are_centered_and_support_link_does_not_wrap(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Keep the home CTA row centered and the longer support link on one line.
+
+    :param app: Isolated Flask application used to create a signed-in member.
+    :param client: Client used to render authenticated navigation and home HTML.
+    :return: Nothing. Assertions protect the requested layout rules.
+    """
+    create_user(app, "LayoutMember")
+    login_as(client, "LayoutMember")
+
+    html = client.get("/").get_data(as_text=True)
+    css = STYLE_PATH.read_text(encoding="utf-8")
+
+    assert 'class="nav-support-link ' in html
+    assert ".nav-links .nav-support-link" in css
+    assert "font-size: 0.86rem;" in css
+    assert "white-space: nowrap;" in css
+    assert "grid-template-columns: auto minmax(0, 1fr) auto;" in css
+    assert "max-width: 1760px;" in css
+    assert "flex-wrap: nowrap;" in css
+    assert ".hero-actions" in css
+    assert "justify-content: center;" in css
+
+
 def test_site_declares_mobile_viewport_and_responsive_breakpoints(
     client: FlaskClient,
 ) -> None:

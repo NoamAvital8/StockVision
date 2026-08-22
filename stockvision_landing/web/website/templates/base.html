@@ -30,7 +30,7 @@
           <a class="{% if active_page == 'forum' %}active{% endif %}" href="{{ url_for('forum.index') }}">פורום</a>
           {% if current_user.is_authenticated %}
           <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
-          <a class="{% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('notifications.notifications_overview') }}">ההתראות והפניות שלי</a>
+          <a class="nav-support-link {% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('notifications.notifications_overview') }}">ההתראות והפניות שלי</a>
             {% if current_user.is_admin %}
             <a class="{% if active_page == 'admin' %}active{% endif %}" href="{{ url_for('admin.index') }}">ניהול</a>
             {% endif %}
