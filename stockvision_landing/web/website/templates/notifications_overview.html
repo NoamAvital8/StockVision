@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}StockVision | ההתראות שלי{% endblock %}
+{% block title %}StockVision | ההתראות והפניות שלי{% endblock %}
 
 {% block content %}
 <main class="app-main notification-settings-shell">
@@ -8,8 +8,8 @@
     <div class="notification-settings-heading">
       <div>
         <p class="section-kicker">Stock Notifications</p>
-        <h1>ההתראות שלי</h1>
-        <p>כל התראות המחיר הפעילות שלך, בכל המניות, במקום אחד.</p>
+        <h1>ההתראות והפניות שלי</h1>
+        <p>כל התראות המחיר הפעילות והפניות ששלחת לצוות, במקום אחד.</p>
       </div>
       <a class="back-link" href="{{ url_for('views.stocks') }}">חיפוש מניה להוספת התראה</a>
     </div>
@@ -46,6 +46,73 @@
     <div class="forum-empty-state">
       <h3>אין עדיין התראות</h3>
       <p>חפשו מניה ולחצו על "הגדר התראה" כדי להתחיל.</p>
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="content-panel" aria-labelledby="my-bug-reports-title">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">Support Requests</p>
+        <h2 id="my-bug-reports-title">הפניות שלי</h2>
+        <p class="muted-copy">הפניות נשמרות גם לאחר הטיפול כדי שתוכלו לעקוב אחר ההיסטוריה שלהן.</p>
+      </div>
+      <strong class="support-request-count">{{ bug_report_count }} פניות</strong>
+    </div>
+
+    {% if bug_report_rows %}
+    <div class="responsive-table" tabindex="0" aria-label="טבלת הפניות שלי">
+      <table class="support-request-table">
+        <thead>
+          <tr>
+            <th scope="col">מספר פנייה</th>
+            <th scope="col">נפתחה</th>
+            <th scope="col">תיאור</th>
+            <th scope="col">סטטוס</th>
+            <th scope="col">נסגרה</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in bug_report_rows %}
+          <tr>
+            <td data-label="מספר פנייה">{{ item.number }}</td>
+            <td data-label="נפתחה"><time class="datetime-value" datetime="{{ item.report.created_at.isoformat() }}">{{ item.report.created_at.strftime('%d/%m/%Y %H:%M') }}</time></td>
+            <td class="support-request-text" data-label="תיאור">{{ item.report.description }}</td>
+            <td data-label="סטטוס">
+              {% if item.report.fixed is true %}
+              <span class="status-pill status-fixed">טופלה</span>
+              {% else %}
+              <span class="status-pill status-open">פתוחה</span>
+              {% endif %}
+            </td>
+            <td data-label="נסגרה">
+              {% if item.report.closed_at %}
+              <time class="datetime-value" datetime="{{ item.report.closed_at.isoformat() }}">{{ item.report.closed_at.strftime('%d/%m/%Y %H:%M') }}</time>
+              {% else %}
+              <span aria-label="טרם נסגרה">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+
+      {% if bug_page_count > 1 %}
+      <nav class="support-pagination" aria-label="עמודי פניות">
+        {% if bug_page > 1 %}
+        <a class="back-link" href="{{ url_for('notifications.notifications_overview', bug_page=bug_page - 1) }}">העמוד הקודם</a>
+        {% endif %}
+        <span>עמוד {{ bug_page }} מתוך {{ bug_page_count }}</span>
+        {% if bug_page < bug_page_count %}
+        <a class="back-link" href="{{ url_for('notifications.notifications_overview', bug_page=bug_page + 1) }}">העמוד הבא</a>
+        {% endif %}
+      </nav>
+      {% endif %}
+    {% else %}
+    <div class="empty-state compact-empty">
+      <h3>לא שלחתם פנייה עדיין</h3>
+      <p>ניתן לפתוח את תפריט "דווח על באג" בסרגל העליון מכל עמוד באתר.</p>
     </div>
     {% endif %}
   </section>

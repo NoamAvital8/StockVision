@@ -182,6 +182,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "SMTP_TIMEOUT_SECONDS",
         "20",
     ).strip()
+    app.config["BUG_REPORT_EMAIL_TO"] = (
+        os.environ.get("BUG_REPORT_EMAIL_TO", "").strip()
+        or app.config["SMTP_USERNAME"]
+    )
     app.config["VAPID_PUBLIC_KEY"] = os.environ.get(
         "VAPID_PUBLIC_KEY",
         "",
@@ -197,6 +201,11 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     app.config["ACCOUNT_EMAIL_QUEUE_CAPACITY"] = 256
     if test_config:
         app.config.update(test_config)
+        if (
+            "BUG_REPORT_EMAIL_TO" not in test_config
+            and not app.config["BUG_REPORT_EMAIL_TO"]
+        ):
+            app.config["BUG_REPORT_EMAIL_TO"] = app.config["SMTP_USERNAME"]
         if "SESSION_COOKIE_SECURE" not in test_config:
             app.config["SESSION_COOKIE_SECURE"] = app.config[
                 "HTTPS_SECURITY_ENABLED"
@@ -432,6 +441,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
                 / "stockvision_seed.db",
             )
             database_service.ensure_account_schema()
+            database_service.ensure_bug_report_schema()
             database_service.ensure_forum_schema()
             symbol_service.ensure_symbol_catalog_indexes()
             symbol_service.ensure_symbol_request_company_name_column()

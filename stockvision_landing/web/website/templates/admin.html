@@ -8,7 +8,7 @@
     <div>
       <p class="section-kicker">Admin Center</p>
       <h1>ניהול StockVision</h1>
-      <p>ניהול סימולים, בקשות משתמשים והרשאות מנהל במקום אחד.</p>
+      <p>ניהול פניות, סימולים, בקשות משתמשים והרשאות מנהל במקום אחד.</p>
     </div>
     <div class="admin-summary-grid">
       <div>
@@ -23,7 +23,59 @@
         <strong>{{ total_request_count }}</strong>
         <span>בקשות משתמשים</span>
       </div>
+      <div>
+        <strong>{{ open_bug_reports|length }}</strong>
+        <span>פניות פתוחות</span>
+      </div>
     </div>
+  </section>
+
+  <section class="content-panel" aria-labelledby="open-bug-reports-title">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">Open User Bugs</p>
+        <h2 id="open-bug-reports-title">פניות משתמשים פתוחות</h2>
+        <p class="muted-copy">כל פנייה נשמרת כטקסט בלבד. סימון כטופלה שולח למשתמש התראה ומתעד את זמן הסגירה.</p>
+      </div>
+    </div>
+
+    {% if open_bug_reports %}
+    <div class="responsive-table" tabindex="0" aria-label="פניות משתמשים פתוחות">
+      <table class="support-request-table admin-support-table">
+        <thead>
+          <tr>
+            <th scope="col">משתמש</th>
+            <th scope="col">נפתחה</th>
+            <th scope="col">תיאור</th>
+            <th scope="col">פעולה</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for report in open_bug_reports %}
+          <tr>
+            <td data-label="משתמש">
+              <strong>{{ report.user.username }}</strong>
+              <span class="ltr-value support-user-email">{{ report.user.email }}</span>
+            </td>
+            <td data-label="נפתחה"><time class="datetime-value" datetime="{{ report.created_at.isoformat() }}">{{ report.created_at.strftime('%d/%m/%Y %H:%M') }}</time></td>
+            <td class="support-request-text" data-label="תיאור">{{ report.description }}</td>
+            <td data-label="פעולה">
+              <form action="{{ url_for('admin.mark_bug_report_fixed', report_id=report.id) }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="icon-text-button fixed-button" type="submit">טופל</button>
+              </form>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="empty-state compact-empty">
+      <h3>אין פניות פתוחות</h3>
+      <p>פניות חדשות של משתמשים יופיעו כאן.</p>
+    </div>
+    {% endif %}
   </section>
 
   <section class="content-panel">

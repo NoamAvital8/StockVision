@@ -30,7 +30,7 @@
           <a class="{% if active_page == 'forum' %}active{% endif %}" href="{{ url_for('forum.index') }}">פורום</a>
           {% if current_user.is_authenticated %}
           <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
-          <a class="{% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('notifications.notifications_overview') }}">ההתראות שלי</a>
+          <a class="{% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('notifications.notifications_overview') }}">ההתראות והפניות שלי</a>
             {% if current_user.is_admin %}
             <a class="{% if active_page == 'admin' %}active{% endif %}" href="{{ url_for('admin.index') }}">ניהול</a>
             {% endif %}
@@ -56,9 +56,11 @@
                 name="description"
                 maxlength="4000"
                 minlength="10"
+                aria-describedby="bug-report-limits"
                 required
                 placeholder="תאר את הבאג, מה ניסית לעשות, ומה קרה בפועל."
               ></textarea>
+              <small id="bug-report-limits" class="report-limit-help">10 עד 4,000 תווים. הטקסט נשלח ונשמר כטקסט בלבד.</small>
               <button class="nav-button nav-button-primary" type="submit">שלח דיווח</button>
             </form>
           </details>

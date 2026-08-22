@@ -80,6 +80,9 @@ jobs:
       STOCKVISION_IMAGE_TAG: ci-${{ github.sha }}
       SECRET_KEY: ci-only-test-secret
       EMAIL_VERIFICATION_REQUIRED: "0"
+      SMTP_USERNAME: ci-inbox@example.invalid
+      SMTP_FROM_EMAIL: ci-inbox@example.invalid
+      BUG_REPORT_EMAIL_TO: ""
       PREDICTION_WORKER_ENABLED: "0"
       LIVE_PREDICTION_RUN_ON_START: "0"
       POSTGRES_DB: stockvision
@@ -157,6 +160,19 @@ jobs:
 
           docker compose exec -T web python -c \
             "from main import app; uri=app.config['SQLALCHEMY_DATABASE_URI']; assert uri.startswith('postgresql+psycopg://'), uri"
+          docker compose exec -T web python -c \
+            "from main import app; assert app.config['BUG_REPORT_EMAIL_TO'] == app.config['SMTP_USERNAME'] == 'ci-inbox@example.invalid'"
+
+          bug_report_column_count="$(docker compose exec -T database \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'bug_report' AND column_name IN ('fixed', 'closed_at')")"
+          test "$bug_report_column_count" -eq 2
+
+          bug_report_key_count="$(docker compose exec -T database \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'bug_report' AND indexname = 'uq_bug_report_user_created_at')")"
+          test "$bug_report_key_count" -eq 1
+
           docker compose exec -T prediction-worker \
             python prediction_worker.py --healthcheck
 

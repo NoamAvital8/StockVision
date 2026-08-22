@@ -30,6 +30,9 @@ The project is for research and learning. Its output is not investment advice.
 - Forum notifications: a direct post comment notifies only the post author; a
   reply notifies only the immediate parent-comment author. Self-notifications
   are suppressed.
+- Persistent authenticated bug reports with shared-SMTP team email, per-user
+  history, administrator resolution, closure timestamps, and durable owner
+  notifications. Fixed records are retained.
 - Ten base-model predictions and two meta-model scores, with a five-minute live
   refresh aligned to the NYSE calendar.
 - Three-service Docker architecture: web, prediction worker, and PostgreSQL.
@@ -93,6 +96,8 @@ SMTP_USERNAME=testing-account@example.com
 SMTP_PASSWORD=replace-with-an-app-password
 SMTP_FROM_EMAIL=testing-account@example.com
 SMTP_STARTTLS=1
+# Optional: defaults to SMTP_USERNAME when left blank.
+BUG_REPORT_EMAIL_TO=
 ```
 
 For Gmail, `SMTP_PASSWORD` must be an app password, not the normal account
@@ -119,6 +124,12 @@ port, prediction cadence, market-data timeout, model paths, and the upload
 limits `MAX_REQUEST_BYTES` (every request body, default 3 MB) and
 `FORUM_IMAGE_MAX_BYTES` (one forum post image, default 2 MB; must stay below
 `MAX_REQUEST_BYTES`).
+
+The UI includes the standard mobile viewport declaration and responsive
+breakpoints for wide desktop, tablet, and narrow phone layouts. Navigation,
+home feature cards, dashboards, forum forms, and support tables reflow rather
+than depending on one fixed screen width. Support tables become labelled
+stacked rows below 700 px so report text and action buttons remain usable.
 
 ## Run and stop with PowerShell
 
@@ -171,6 +182,12 @@ delivery and observation fields and replaces the old duplicate constraint with
 one direction per user/stock. If duplicate legacy rules exist, the newest rule
 for each direction is retained.
 
+It also upgrades existing `bug_report` tables in place with nullable `fixed`
+and `closed_at` fields and the natural unique key `(user_id, created_at)`.
+Existing report text and delivery audit fields are preserved. A short internal
+surrogate ID remains for safe administrator action URLs and notification source
+references.
+
 For production, take a PostgreSQL backup before deployment and test restoration.
 The local Compose volume is persistence, not a backup.
 
@@ -196,8 +213,9 @@ when the prior observed price was at/below the target and the new price is
 above it; `below` is the inverse. Events and deliveries have stable idempotency
 keys, so repeated worker publications do not produce duplicate sends.
 
-`/notifications` lists every active rule a user has across every stock in one
-place, each linking back to its stock and deletable from there directly.
+`/notifications` is labelled "ההתראות והפניות שלי" and lists every active rule
+a user has across every stock plus only that user's persistent support-request
+history. Each rule links back to its stock and is deletable from there directly.
 Creating and managing a rule for one specific stock still happens on that
 stock's own page (`/notifications/stocks/<symbol>/new`), which also shows
 just that stock's existing rules.
@@ -207,8 +225,8 @@ just that stock's existing rules.
 - Email is available when SMTP is configured.
 - Web-app delivery is available only to an installed/standalone app with a
   valid Web Push subscription.
-- Forum and BUY notifications prefer Web Push for subscribed users and fall
-  back to email when no active subscription exists.
+- Forum, BUY, and fixed-bug-report notifications prefer Web Push for subscribed
+  users and fall back to email when no active subscription exists.
 
 The dispatcher stores delivery attempts, claims work safely across processes,
 retries temporary failures with bounded exponential backoff, and revokes an
@@ -226,6 +244,32 @@ watchlist stops future BUY events but does not affect independent price rules.
 Administrative removal is transactional. Stock price rules and watchlist rows
 are removed, signal state is reset, and one durable explanatory event is queued
 per affected owner. If any part fails, the removal rolls back.
+
+## Bug reports and resolution
+
+- Only authenticated users can submit the shared "דווח על באג" form. CSRF is
+  required, duplicate browser submissions share a 64-character idempotency key,
+  and the rate limit is 3 attempts per authenticated user per 10 minutes.
+- Report text must contain 10-4,000 characters. Short or non-text input returns
+  HTTP 400, over-limit text returns 413, and rate limiting returns 429.
+- User input is stored as a parameterized database value, rendered through
+  Jinja autoescaping, and delivered with a plain-text email body. HTML, script,
+  and SQL-shaped text are never evaluated as code.
+- Bug-report delivery reuses the same certificate-verified `SMTP_*` settings as
+  account and notification email. `BUG_REPORT_EMAIL_TO` selects a team inbox;
+  when blank it safely defaults to `SMTP_USERNAME`. The exact validated text
+  written by the user is included in the email.
+- A report is persisted before the synchronous email attempt. SMTP
+  configuration/delivery failures are recorded and return defined HTTP 503/502
+  responses; database storage failures return 503.
+- The combined notifications/support page shows report number, opened time,
+  original text, open/fixed status, and closed time. Results are isolated by
+  user ID and paginated at 25 records because fixed records are not deleted.
+- `/admin` shows all currently open user reports. The admin-only, CSRF-protected
+  "טופל" action is limited to 30 requests per minute. It sets `fixed = true`,
+  records `closed_at`, and queues the user's Web Push/email notification in the
+  same transaction. Missing/already-fixed reports return HTTP 404/409; a
+  persistence/outbox failure returns 503 and leaves the report open.
 
 ## Install as a web app and enable push
 
@@ -406,10 +450,11 @@ load is unaffected and still gets Flask's normal HTML error page.
 | `/forgot-password`, `/reset-password/<token>` | Account recovery |
 | `/stocks`, `/stocks/<symbol>` | Catalog and stock detail |
 | `/watchlist` | Watched stocks and BUY-notification scope |
-| `/notifications`, `/notifications/stocks/<symbol>/new` | Manage/create price rules |
+| `/notifications`, `/notifications/stocks/<symbol>/new` | Combined personal support history and price-rule management |
+| `/reports/bug` | Authenticated, limited plain-text bug-report submission |
 | `/forum`, `/forum/posts/<id>` | Forum index and threaded post |
 | `/forum/uploads/<filename>` | Read-only serving of a validated, stored post image |
-| `/admin` | Symbol/user administration |
+| `/admin` | Open bug reports plus symbol/user administration |
 | `/health/live`, `/status` | Liveness and readiness |
 
 ## Operational notes

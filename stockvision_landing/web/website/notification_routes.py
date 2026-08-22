@@ -17,11 +17,12 @@ from flask import (
 from flask_login import current_user, login_required
 
 from . import limiter
-from .models import ManagedSymbol, StockNotification
+from .models import BugReport, ManagedSymbol, StockNotification
 from .services import notification_service, symbol_service
 
 
 notifications = Blueprint("notifications", __name__)
+BUG_REPORTS_PER_PAGE = 25
 
 
 def _web_push_configuration_ready() -> bool:
@@ -45,6 +46,23 @@ def _normalized_active_symbol(value: str) -> str:
     if managed is None:
         abort(404, description="The stock is not active on this site.")
     return symbol
+
+
+def _positive_page_number(parameter_name: str) -> int:
+    """Read one optional positive integer query-string page parameter.
+
+    :param parameter_name: Query-string field whose value should be parsed.
+    :return: The supplied positive page number, or 1 when it is absent.
+    """
+    raw_value = request.args.get(parameter_name)
+    if raw_value is None:
+        return 1
+    if not isinstance(raw_value, str) or not raw_value.isdigit():
+        abort(400, description="The page number must be a positive integer.")
+    page_number = int(raw_value)
+    if page_number < 1:
+        abort(400, description="The page number must be a positive integer.")
+    return page_number
 
 
 def _render_stock_notification_form(
@@ -94,12 +112,12 @@ def _render_stock_notification_form(
 @login_required
 @limiter.limit("60 per minute")
 def notifications_overview() -> str:
-    """List every one of the signed-in user's active price rules, across
-    all stocks, in one place. Before this route existed, seeing "my
-    notifications" required visiting each stock's own page individually
-    and checking the per-stock rule list there - there was no single view
-    of everything a user had configured.
-    :return: The rendered overview page.
+    """List the user's active price rules and persistent support requests.
+
+    Bug reports are paginated because fixed records are deliberately retained
+    instead of being deleted. Reports are isolated by authenticated user ID.
+
+    :return: The combined notifications and support-request overview page.
     """
     rules = (
         StockNotification.query.filter_by(
@@ -109,12 +127,39 @@ def notifications_overview() -> str:
         .order_by(StockNotification.stock_symbol.asc(), StockNotification.condition_type.asc())
         .all()
     )
+    bug_page = _positive_page_number("bug_page")
+    bug_report_count = BugReport.query.filter_by(user_id=current_user.id).count()
+    bug_page_count = max(
+        1,
+        (bug_report_count + BUG_REPORTS_PER_PAGE - 1) // BUG_REPORTS_PER_PAGE,
+    )
+    if bug_page > bug_page_count:
+        abort(404, description="The requested bug-report page does not exist.")
+    bug_offset = (bug_page - 1) * BUG_REPORTS_PER_PAGE
+    reports = (
+        BugReport.query.filter_by(user_id=current_user.id)
+        .order_by(BugReport.created_at.desc(), BugReport.id.desc())
+        .offset(bug_offset)
+        .limit(BUG_REPORTS_PER_PAGE)
+        .all()
+    )
+    bug_report_rows = [
+        {
+            "number": bug_report_count - bug_offset - index,
+            "report": report,
+        }
+        for index, report in enumerate(reports)
+    ]
     return render_template(
         "notifications_overview.html",
         active_page="notifications",
         rules=rules,
         notification_count=len(rules),
         notification_limit=notification_service.MAX_STOCK_NOTIFICATIONS,
+        bug_report_rows=bug_report_rows,
+        bug_report_count=bug_report_count,
+        bug_page=bug_page,
+        bug_page_count=bug_page_count,
     )
 
 

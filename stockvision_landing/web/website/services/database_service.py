@@ -608,3 +608,44 @@ def ensure_forum_schema() -> None:
         text("ALTER TABLE forum_post ADD COLUMN image_filename VARCHAR(80)")
     )
     db.session.commit()
+
+
+def ensure_bug_report_schema() -> None:
+    """Upgrade existing bug-report records with resolution tracking.
+
+    ``db.create_all`` creates the complete table on a fresh installation but
+    cannot add columns or keys to a table from an older release. This migration
+    preserves every report, adds the nullable fixed/closed fields, and enforces
+    the requested natural key of user ID plus opening timestamp.
+
+    :return: Nothing. The active database schema is upgraded in place.
+    :raises sqlalchemy.exc.SQLAlchemyError: If the database rejects the
+        non-destructive schema update.
+    """
+    schema = inspect(db.engine)
+    if "bug_report" not in schema.get_table_names():
+        return
+
+    columns = {column["name"] for column in schema.get_columns("bug_report")}
+    dialect = db.engine.dialect.name
+    if "fixed" not in columns:
+        boolean_type = "BOOLEAN" if dialect != "sqlite" else "BOOLEAN"
+        db.session.execute(
+            text(f"ALTER TABLE bug_report ADD COLUMN fixed {boolean_type}")
+        )
+    if "closed_at" not in columns:
+        timestamp_type = "DATETIME" if dialect == "sqlite" else "TIMESTAMP"
+        db.session.execute(
+            text(
+                "ALTER TABLE bug_report ADD COLUMN closed_at "
+                f"{timestamp_type}"
+            )
+        )
+    db.session.execute(
+        text(
+            "CREATE UNIQUE INDEX IF NOT EXISTS "
+            "uq_bug_report_user_created_at "
+            "ON bug_report(user_id, created_at)"
+        )
+    )
+    db.session.commit()

@@ -25,7 +25,9 @@
           StockVision משלב נתונים טכניים, מידע עולמי ולמידת מכונה כדי לעזור למשקיעים לקבל החלטות מדויקות יותר במקום אחד, במהירות ובקלות.
         </p>
         <div class="hero-actions">
+          {% if not current_user.is_authenticated %}
           <a class="cta-button cta-primary" href="{{ url_for('auth.register') }}">התחילו עכשיו - זה בחינם</a>
+          {% endif %}
           <a class="cta-button cta-secondary" href="#how-it-works">למד עוד</a>
         </div>
       </div>

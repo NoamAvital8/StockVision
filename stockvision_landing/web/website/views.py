@@ -1,8 +1,9 @@
 import re
+from datetime import datetime
 
 from flask import Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from . import db, limiter
 from .models import BugReport, ManagedSymbol, SymbolRequest, Watchlist, utc_now
@@ -362,10 +363,29 @@ def live_symbol_prediction_api(symbol):
 @views.route("/reports/bug", methods=["POST"])
 @login_required
 @limiter.limit("3 per 10 minutes")
-def report_bug():
-    description = request.form.get("description", "").strip()
-    page_url = request.form.get("page_url", "").strip()
-    idempotency_key = request.form.get("idempotency_key", "").strip().lower()
+def report_bug() -> Response:
+    """Validate, persist, and email one authenticated support request.
+
+    Form values are type-checked before string operations. The description is
+    stored and delivered only as plain text, bounded to 10-4000 characters,
+    and protected by both CSRF and the route's per-user rate limit.
+
+    :return: A local redirect after successful delivery, or a defined HTTP
+        400/413/502/503 response for validation, delivery, or storage failure.
+    """
+    raw_description = request.form.get("description", "")
+    raw_page_url = request.form.get("page_url", "")
+    raw_idempotency_key = request.form.get("idempotency_key", "")
+    if not isinstance(raw_description, str):
+        abort(400, description="The bug report must be plain text.")
+    if not isinstance(raw_page_url, str):
+        abort(400, description="The bug-report page URL must be text.")
+    if not isinstance(raw_idempotency_key, str):
+        abort(400, description="The bug-report idempotency key must be text.")
+
+    description = raw_description.strip()
+    page_url = raw_page_url.strip()
+    idempotency_key = raw_idempotency_key.strip().lower()
 
     if len(description) < 10:
         abort(400, description="The bug report must contain at least 10 characters.")
@@ -398,7 +418,10 @@ def report_bug():
         if BugReport.query.filter_by(idempotency_key=idempotency_key).first() is not None:
             flash("This bug report was already submitted.", "success")
             return redirect_after_report()
-        raise
+        abort(503, description="The bug report could not be saved.")
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The bug report could not be saved.")
 
     try:
         report_service.send_bug_report(
@@ -408,20 +431,42 @@ def report_bug():
             bug_report.user_agent,
         )
     except report_service.ReportConfigurationError:
-        bug_report.delivery_status = "configuration_failed"
-        db.session.commit()
+        _commit_bug_report_delivery_status(bug_report, "configuration_failed")
         abort(503, description="Bug-report email is not configured.")
     except report_service.ReportDeliveryError:
-        bug_report.delivery_status = "delivery_failed"
-        db.session.commit()
+        _commit_bug_report_delivery_status(bug_report, "delivery_failed")
         abort(502, description="Bug-report email delivery failed.")
     else:
-        bug_report.delivery_status = "delivered"
-        bug_report.delivered_at = utc_now()
-        db.session.commit()
+        _commit_bug_report_delivery_status(
+            bug_report,
+            "delivered",
+            delivered_at=utc_now(),
+        )
         flash("הדיווח נשלח. תודה שעזרת לשפר את StockVision.", "success")
 
     return redirect_after_report()
+
+
+def _commit_bug_report_delivery_status(
+    bug_report: BugReport,
+    delivery_status: str,
+    *,
+    delivered_at: datetime | None = None,
+) -> None:
+    """Persist the outcome of one synchronous report-email attempt.
+
+    :param bug_report: Previously committed support request being updated.
+    :param delivery_status: Controlled delivery status stored for operations.
+    :param delivered_at: Successful delivery timestamp, otherwise ``None``.
+    :return: Nothing after the status commits.
+    """
+    bug_report.delivery_status = delivery_status
+    bug_report.delivered_at = delivered_at
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The bug-report delivery result could not be saved.")
 
 
 @views.route("/health/live")
@@ -513,8 +558,16 @@ def redirect_after_watchlist_action(symbol):
     return redirect(url_for("views.stock_detail", symbol=symbol))
 
 
-def redirect_after_report():
+def redirect_after_report() -> Response:
+    """Redirect a completed report only to a local path.
+
+    :return: A safe redirect to the requested local page or the home page.
+    """
     next_path = request.form.get("next", "")
-    if next_path.startswith("/") and not next_path.startswith("//"):
+    if (
+        isinstance(next_path, str)
+        and next_path.startswith("/")
+        and not next_path.startswith("//")
+    ):
         return redirect(next_path)
     return redirect(url_for("views.home"))

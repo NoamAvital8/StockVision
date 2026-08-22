@@ -176,6 +176,7 @@ svg {
 
 .nav-links {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: center;
   gap: clamp(28px, 5vw, 70px);
@@ -334,6 +335,12 @@ svg {
 .report-box textarea:focus {
   border-color: rgba(75, 141, 255, 0.74);
   box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.16);
+}
+
+.report-limit-help {
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.5;
 }
 
 .report-box .nav-button {
@@ -772,6 +779,12 @@ svg {
   max-width: 1480px;
   padding: 36px 24px 16px;
   margin: 0 auto;
+}
+
+.features-section .section-kicker {
+  margin-bottom: 14px;
+  font-size: clamp(1.25rem, 2vw, 1.65rem);
+  line-height: 1.25;
 }
 
 #how-it-works {
@@ -1397,8 +1410,95 @@ svg {
 
 .admin-summary-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
+}
+
+.responsive-table {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid rgba(129, 159, 213, 0.16);
+  border-radius: 8px;
+}
+
+.responsive-table:focus {
+  outline: 2px solid rgba(75, 141, 255, 0.62);
+  outline-offset: 2px;
+}
+
+.support-request-table {
+  width: 100%;
+  border-collapse: collapse;
+  background: rgba(5, 12, 24, 0.42);
+}
+
+.support-request-table th,
+.support-request-table td {
+  padding: 14px;
+  border-bottom: 1px solid rgba(129, 159, 213, 0.13);
+  text-align: right;
+  vertical-align: top;
+}
+
+.support-request-table th {
+  color: #dce7f9;
+  background: rgba(75, 141, 255, 0.1);
+  font-size: 0.84rem;
+  white-space: nowrap;
+}
+
+.support-request-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.support-request-text {
+  min-width: 260px;
+  max-width: 560px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.support-user-email {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.support-request-count,
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.support-request-count,
+.status-open {
+  color: #ffe7aa;
+  border: 1px solid rgba(245, 196, 81, 0.34);
+  background: rgba(245, 196, 81, 0.1);
+}
+
+.status-fixed,
+.fixed-button {
+  color: #d7ffed;
+  border-color: rgba(33, 220, 139, 0.38);
+  background: rgba(10, 64, 44, 0.68);
+}
+
+.support-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 18px;
+  color: var(--muted);
+  gap: 18px;
 }
 
 .admin-summary-grid div {
@@ -1615,7 +1715,7 @@ svg {
 }
 
 .notification-settings-shell {
-  width: min(920px, calc(100% - 32px));
+  width: min(1180px, calc(100% - 32px));
   margin: 0 auto;
 }
 
@@ -2217,8 +2317,10 @@ svg {
   }
 
   .nav-links {
+    width: 100%;
     order: 3;
-    gap: 28px;
+    justify-content: center;
+    gap: 18px 28px;
   }
 
   .nav-links a::after {
@@ -2283,6 +2385,52 @@ svg {
 
 }
 
+@media (max-width: 700px) {
+  .support-request-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+  }
+
+  .support-request-table,
+  .support-request-table tbody,
+  .support-request-table tr,
+  .support-request-table td {
+    display: block;
+    width: 100%;
+  }
+
+  .support-request-table tr {
+    padding: 8px 0;
+    border-bottom: 1px solid rgba(129, 159, 213, 0.2);
+  }
+
+  .support-request-table tr:last-child {
+    border-bottom: 0;
+  }
+
+  .support-request-table td {
+    display: grid;
+    grid-template-columns: minmax(92px, 0.32fr) minmax(0, 1fr);
+    border-bottom: 0;
+    gap: 12px;
+  }
+
+  .support-request-table td::before {
+    color: var(--muted);
+    content: attr(data-label);
+    font-size: 0.8rem;
+    font-weight: 800;
+  }
+
+  .support-request-text {
+    min-width: 0;
+    max-width: none;
+  }
+}
+
 @media (max-width: 560px) {
   .hero-section,
   .features-section {
@@ -2297,6 +2445,23 @@ svg {
   .hero-actions,
   .placeholder-actions,
   .nav-actions {
+    width: 100%;
+  }
+
+  .nav-actions {
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+
+  .nav-user,
+  .nav-admin-badge,
+  .nav-logout-form {
+    flex: 1 0 100%;
+    width: 100%;
+    text-align: center;
+  }
+
+  .nav-logout-form .nav-button {
     width: 100%;
   }
 

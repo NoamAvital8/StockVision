@@ -195,6 +195,7 @@ def test_tampered_session_cookie_cannot_authenticate(
         "/admin/symbols/AAPL/remove",
         "/admin/users/add",
         "/admin/users/1/remove",
+        "/admin/bug-reports/1/fixed",
     ],
 )
 def test_state_changing_routes_reject_get_requests(

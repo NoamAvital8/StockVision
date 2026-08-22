@@ -15,7 +15,7 @@ python -m pytest -q
 Result:
 
 ```text
-497 passed, 4 skipped, 3 warnings in 153.15s
+511 passed, 4 skipped, 3 warnings in 244.76s
 ```
 
 The four skipped cases are explicitly marked opt-in live-service checks. The
@@ -39,6 +39,9 @@ changed the asserted database invariants or route behavior.
 | Correct forum notification recipient | Direct-post, immediate-parent, self-suppression and unrelated-reply tests | Pass |
 | Forum abuse/security controls | Authentication, CSRF fixture, rate limit, validation, XSS and ownership tests | Pass |
 | Forum image upload and pre-submit controls | Real PNG/JPG/JPEG/GIF/WEBP encodings, exact MIME serving, replacement/removal UI wiring, invalid/empty/mismatched/oversized/bomb uploads, and defined storage-failure status tests | Pass |
+| Persistent bug-report workflow | Shared SMTP recipient fallback, exact plain-text email content, 10-4,000-character bounds, idempotency, per-user rate limit, owner-only history, XSS/SQL-shaped input, natural-key migration, retained records and defined failures | Pass |
+| Administrator report resolution | Open-report table, admin-only closure, nullable resolution state/timestamp, missing/repeated closure errors, atomic rollback, and email/Web-Push owner notification | Pass |
+| Responsive home/support UI | Visitor-only registration CTA, prominent unique-features heading, mobile viewport/breakpoints, and browser checks at 1440/768/390 px with no horizontal overflow | Pass |
 | Legacy database upgrade | Old SQLite constraint/table rebuilt with newest direction retained | Pass |
 | Three-service boundary | Compose/parser tests assert web, prediction worker, PostgreSQL, one port and one snapshot writer | Pass |
 | Existing auth/email/admin/watchlist/prediction behavior | Complete regression suite | Pass |
@@ -52,6 +55,8 @@ volume so it could not affect the normal development stack.
 |---|---|
 | PostgreSQL container | Healthy; required public and private tables present |
 | Web container | Healthy; `/health/live`, `/status`, `/forum` and manifest respond |
+| Bug-report live configuration | Existing PostgreSQL table upgraded in place; shared SMTP and fallback recipient both resolve without exposing values |
+| Responsive browser smoke | Home grid reflows from five to two to one columns at desktop/tablet/phone widths; no console errors or horizontal overflow |
 | Prediction-worker container | Healthy in disabled-provider smoke mode; dedicated role and image |
 | Network policy | Backend network is internal; only loopback web port published |
 | Web Push configuration | VAPID public/private key pair validates inside the web image |

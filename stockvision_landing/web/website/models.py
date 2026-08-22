@@ -533,10 +533,27 @@ class SymbolRequest(db.Model):
 
 
 class BugReport(db.Model):
+    """Persist one authenticated user's support request and resolution state.
+
+    The user/timestamp pair is the natural record key requested by the
+    product. ``id`` remains as an internal surrogate identifier so admin
+    actions and notification source references use stable, short URLs.
+    """
+
     __table_args__ = (
         db.UniqueConstraint(
             "idempotency_key",
             name="uq_bug_report_idempotency_key",
+        ),
+        db.UniqueConstraint(
+            "user_id",
+            "created_at",
+            name="uq_bug_report_user_created_at",
+        ),
+        db.CheckConstraint(
+            "(fixed IS NULL AND closed_at IS NULL) OR "
+            "(fixed = TRUE AND closed_at IS NOT NULL)",
+            name="ck_bug_report_resolution_state",
         ),
     )
 
@@ -547,7 +564,9 @@ class BugReport(db.Model):
     page_url = db.Column(db.String(2048), nullable=False, default="")
     user_agent = db.Column(db.String(512), nullable=False, default="")
     delivery_status = db.Column(db.String(32), nullable=False, default="pending")
-    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    fixed = db.Column(db.Boolean, nullable=True, default=None, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+    closed_at = db.Column(db.DateTime, nullable=True)
     delivered_at = db.Column(db.DateTime, nullable=True)
 
     user = db.relationship("User", back_populates="bug_reports")

@@ -1,4 +1,4 @@
-"""Durable domain logic for stock, BUY, forum, and system notifications."""
+"""Durable domain logic for stock, BUY, forum, support, and system events."""
 
 from __future__ import annotations
 
@@ -50,6 +50,7 @@ BUY_SIGNAL_EVENT = "buy_signal"
 STOCK_REMOVED_EVENT = "stock_removed"
 FORUM_POST_COMMENT_EVENT = "forum_post_comment"
 FORUM_COMMENT_REPLY_EVENT = "forum_comment_reply"
+BUG_REPORT_FIXED_EVENT = "bug_report_fixed"
 
 
 class NotificationDomainError(ValueError):

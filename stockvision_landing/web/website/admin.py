@@ -3,10 +3,11 @@ from functools import wraps
 
 from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy.orm import joinedload
 
 from . import db, limiter
-from .models import AdminUser, ManagedSymbol, SymbolRequest, User
-from .services import symbol_service
+from .models import AdminUser, BugReport, ManagedSymbol, SymbolRequest, User
+from .services import report_service, symbol_service
 
 
 admin = Blueprint("admin", __name__, url_prefix="/admin")
@@ -35,13 +36,9 @@ def admin_required(view: Callable[..., object]) -> Callable[..., object]:
 @admin.route("/")
 @admin_required
 def index() -> str:
-    """Render active symbols, validated requests, and administrator records.
+    """Render symbols, administrators, and every currently open user report.
 
-    Args:
-        None.
-
-    Returns:
-        The rendered administrator page.
+    :return: The rendered administrator page with open bug-report records.
     """
     active_symbols = (
         ManagedSymbol.query.filter_by(is_active=True)
@@ -79,6 +76,12 @@ def index() -> str:
         }
         for record in admin_records
     ]
+    open_bug_reports = (
+        BugReport.query.options(joinedload(BugReport.user))
+        .filter(BugReport.fixed.is_(None))
+        .order_by(BugReport.created_at.asc(), BugReport.id.asc())
+        .all()
+    )
 
     return render_template(
         "admin.html",
@@ -87,7 +90,30 @@ def index() -> str:
         grouped_requests=grouped_requests,
         total_request_count=len(request_rows),
         admin_rows=admin_rows,
+        open_bug_reports=open_bug_reports,
     )
+
+
+@admin.route("/bug-reports/<int:report_id>/fixed", methods=["POST"])
+@admin_required
+@limiter.limit("30 per minute")
+def mark_bug_report_fixed(report_id: int) -> Response:
+    """Close one report and queue a notification for the reporting user.
+
+    :param report_id: Internal identifier of the open report selected by the
+        administrator.
+    :return: A redirect to the admin page after an atomic close operation.
+    """
+    try:
+        report_service.mark_bug_report_fixed(report_id)
+    except report_service.ReportNotFoundError as exc:
+        abort(404, description=str(exc))
+    except report_service.ReportAlreadyFixedError as exc:
+        abort(409, description=str(exc))
+    except report_service.ReportPersistenceError as exc:
+        abort(503, description=str(exc))
+    flash("הפנייה סומנה כטופלה ונשלחה הודעה למשתמש.", "success")
+    return redirect(url_for("admin.index"))
 
 
 @admin.route("/symbols/add", methods=["POST"])
