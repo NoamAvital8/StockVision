@@ -1,28 +1,27 @@
 # StockVision Verification Report
 
-Date: 20 August 2026
+Date: 22 August 2026
 
-Baseline: `codex/notifications-forum-postgres` before merge to `main`
+Baseline: local `forum-code` working tree before commit
 
 ## Automated result
 
 Command, run from the repository root:
 
 ```powershell
-& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" -m pytest -q
+python -m pytest -q
 ```
 
 Result:
 
 ```text
-441 passed, 1 skipped, 3 warnings in 120.70s
+486 passed, 4 skipped, 3 warnings in 286.97s
 ```
 
-The skipped case is explicitly marked by the existing suite. The warnings are
-non-failing: one SQLAlchemy identity-map warning raised while deliberately
-testing a duplicate forum like, and two `datetime.utcnow()` deprecation warnings
-from prediction-status serialization. Neither warning changed the asserted
-behavior; replacing the deprecated timestamp helper remains routine cleanup.
+The four skipped cases are explicitly marked opt-in live-service checks. The
+three warnings are non-failing SQLAlchemy identity/delete-state warnings raised
+while deliberately exercising duplicate and concurrent forum reactions. None
+changed the asserted database invariants or route behavior.
 
 ## Feature acceptance evidence
 

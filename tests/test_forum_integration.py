@@ -602,6 +602,79 @@ def test_only_authors_can_delete_forum_content(
         assert db.session.get(ForumPost, post_id) is None
 
 
+def test_deleting_post_cascades_to_all_comments_replies_and_reactions(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Delete every dependent forum row with its original post.
+
+    The test includes a direct comment, a nested reply, post reactions, and
+    reactions on both comment levels. It verifies the ORM relationships and
+    database ``ON DELETE CASCADE`` constraints as one route-level invariant.
+
+    :param forum_app: Flask application backed by an isolated test database.
+    :param forum_client: Client used to delete the post as its author.
+    :return: Nothing. Assertions prove no dependent forum row survives.
+    """
+    author = create_user(forum_app, "CascadePostAuthor")
+    commenter = create_user(forum_app, "CascadeCommenter")
+    reactor = create_user(forum_app, "CascadeReactor")
+    post_id = _post_id(forum_app, author.id, subject="Cascade discussion")
+    comment_id = _comment_id(
+        forum_app,
+        post_id,
+        commenter.id,
+        body="Top-level comment",
+    )
+    reply_id = _comment_id(
+        forum_app,
+        post_id,
+        author.id,
+        body="Nested reply",
+        parent_comment_id=comment_id,
+    )
+
+    with forum_app.app_context():
+        db.session.add_all(
+            [
+                ForumPostLike(user_id=commenter.id, post_id=post_id),
+                ForumPostDislike(user_id=reactor.id, post_id=post_id),
+                ForumCommentLike(user_id=author.id, comment_id=comment_id),
+                ForumCommentDislike(
+                    user_id=reactor.id,
+                    comment_id=comment_id,
+                ),
+                ForumCommentLike(user_id=commenter.id, comment_id=reply_id),
+                ForumCommentDislike(
+                    user_id=reactor.id,
+                    comment_id=reply_id,
+                ),
+            ]
+        )
+        db.session.commit()
+        assert ForumComment.query.filter_by(post_id=post_id).count() == 2
+        assert ForumPostLike.query.filter_by(post_id=post_id).count() == 1
+        assert ForumPostDislike.query.filter_by(post_id=post_id).count() == 1
+        assert ForumCommentLike.query.count() == 2
+        assert ForumCommentDislike.query.count() == 2
+
+    login_as(forum_client, "CascadePostAuthor")
+    response = forum_client.post(f"/forum/posts/{post_id}/delete")
+
+    assert response.status_code == 302
+    with forum_app.app_context():
+        assert db.session.get(ForumPost, post_id) is None
+        assert ForumComment.query.filter_by(post_id=post_id).count() == 0
+        assert ForumPostLike.query.filter_by(post_id=post_id).count() == 0
+        assert ForumPostDislike.query.filter_by(post_id=post_id).count() == 0
+        assert ForumCommentLike.query.filter(
+            ForumCommentLike.comment_id.in_([comment_id, reply_id])
+        ).count() == 0
+        assert ForumCommentDislike.query.filter(
+            ForumCommentDislike.comment_id.in_([comment_id, reply_id])
+        ).count() == 0
+
+
 def test_forum_event_uses_web_push_for_subscribed_recipient(
     forum_app: Flask,
     forum_client: FlaskClient,

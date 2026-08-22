@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 import pytest
+from sqlalchemy import text
 
 from website import create_app, db
 from website.services.account_email_dispatcher import (
@@ -324,6 +325,35 @@ def test_missing_runtime_schema_makes_readiness_fail(tmp_path: Path) -> None:
     assert payload["status"] == "ERROR"
     assert payload["ready"] is False
     assert payload["database"] == {"health": "unhealthy", "ready": False}
+
+
+def test_missing_forum_dislike_table_makes_readiness_fail(tmp_path: Path) -> None:
+    """Treat a missing reaction table as an incomplete runtime schema.
+
+    :param tmp_path: Isolated directory containing the disposable database.
+    :return: Nothing. Assertions verify readiness returns a controlled 503.
+    """
+    database_path = tmp_path / "missing-dislike-table.db"
+    application = create_app(
+        {
+            "TESTING": True,
+            "LIVE_PREDICTIONS_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": f"sqlite:///{database_path.as_posix()}",
+            "WTF_CSRF_ENABLED": False,
+            "RATELIMIT_ENABLED": False,
+        }
+    )
+    with application.app_context():
+        db.session.execute(text("DROP TABLE forum_post_dislike"))
+        db.session.commit()
+
+    response = application.test_client().get("/status")
+
+    assert response.status_code == 503
+    assert response.get_json()["database"] == {
+        "health": "unhealthy",
+        "ready": False,
+    }
 
 
 def test_required_account_email_worker_is_part_of_readiness(

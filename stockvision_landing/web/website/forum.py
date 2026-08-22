@@ -22,7 +22,7 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from PIL import Image, UnidentifiedImageError
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
@@ -45,6 +45,9 @@ MAX_SUBJECT_LENGTH = 160
 MAX_POST_BODY_LENGTH = 10_000
 MAX_COMMENT_BODY_LENGTH = 5_000
 ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
+STORED_IMAGE_NAME_PATTERN = re.compile(
+    r"^[0-9a-f]{32}\.(?:png|jpg|jpeg|gif|webp)$"
+)
 # Any genuine photo is far under this; a header claiming more pixels than
 # this is treated as a decompression-bomb attempt regardless of file size.
 MAX_FORUM_IMAGE_PIXELS = 40_000_000
@@ -152,6 +155,35 @@ def _store_forum_image(file_storage: FileStorage | None) -> str | None:
     upload_dir = Path(current_app.config["FORUM_UPLOAD_DIR"])
     (upload_dir / stored_name).write_bytes(raw_bytes)
     return stored_name
+
+
+def _remove_stored_forum_image(filename: object | None) -> None:
+    """Remove one application-generated forum image when its post is gone.
+
+    The database value is treated as untrusted even though normal uploads use
+    random names. Only the exact generated-name format is eligible for
+    deletion, preventing a corrupted row from turning cleanup into an
+    arbitrary file-delete operation. Cleanup failures are logged because the
+    database mutation has already succeeded and must not be reported as a
+    failed user action.
+
+    :param filename: Stored image filename from a forum post, or ``None`` for
+        a text-only post.
+    :return: Nothing.
+    """
+    if not isinstance(filename, str) or not STORED_IMAGE_NAME_PATTERN.fullmatch(
+        filename
+    ):
+        return
+
+    image_path = Path(current_app.config["FORUM_UPLOAD_DIR"]) / filename
+    try:
+        image_path.unlink(missing_ok=True)
+    except OSError:
+        current_app.logger.exception(
+            "Could not remove orphaned forum image %s.",
+            filename,
+        )
 
 
 def _requested_page() -> int:
@@ -302,7 +334,14 @@ def index() -> str | tuple[str, int]:
 @login_required
 @limiter.limit("6 per hour")
 def create_post() -> Response | tuple[str, int]:
-    """Validate and persist one authenticated user's discussion."""
+    """Validate and persist one authenticated user's discussion.
+
+    If persistence fails after an image was written, the image is removed so
+    rejected posts cannot consume upload storage indefinitely.
+
+    :return: A redirect to the new discussion, a rendered validation response,
+        or HTTP 503 when the database cannot persist the post.
+    """
     raw_subject = request.form.get("subject", "")
     raw_body = request.form.get("body", "")
     try:
@@ -324,7 +363,12 @@ def create_post() -> Response | tuple[str, int]:
         image_filename=image_filename,
     )
     db.session.add(post)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        _remove_stored_forum_image(image_filename)
+        abort(503, description="The discussion could not be saved.")
     flash("הדיון פורסם בהצלחה.", "success")
     return redirect(url_for("forum.post_detail", post_id=post.id))
 
@@ -542,12 +586,26 @@ def toggle_comment_dislike(comment_id: int) -> Response:
 @login_required
 @limiter.limit("20 per hour")
 def delete_post(post_id: int) -> Response:
-    """Delete a discussion only when requested by its author."""
+    """Delete an author's discussion and its stored image.
+
+    The database deletion is committed before best-effort file cleanup so a
+    filesystem problem cannot leave a deleted discussion visible. Database
+    failures are rolled back and returned as a defined HTTP 503 response.
+
+    :param post_id: Integer identifier of the discussion to delete.
+    :return: A redirect to the forum index after successful deletion.
+    """
     post = _post_or_404(post_id)
     if post.author_id != current_user.id:
         abort(403)
+    image_filename = post.image_filename
     db.session.delete(post)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The discussion could not be deleted.")
+    _remove_stored_forum_image(image_filename)
     flash("הדיון נמחק.", "success")
     return redirect(url_for("forum.index"))
 

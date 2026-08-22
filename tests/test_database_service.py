@@ -199,16 +199,24 @@ def test_private_rows_make_a_seed_invalid(tmp_path: Path) -> None:
         initialize_runtime_database(tmp_path / "runtime.db", seed)
 
 
-@pytest.mark.parametrize("table_name", ["account_token", "account_email_throttle"])
-def test_authentication_rows_make_a_future_seed_invalid(
+@pytest.mark.parametrize(
+    "table_name",
+    [
+        "account_token",
+        "account_email_throttle",
+        "forum_post_dislike",
+        "forum_comment_dislike",
+    ],
+)
+def test_private_rows_make_a_future_seed_invalid(
     tmp_path: Path,
     table_name: str,
 ) -> None:
-    """Reject private token or throttle data when a future seed has the table.
+    """Reject private account or forum data when a future seed has the table.
 
     Args:
         tmp_path: Isolated temporary directory supplied by pytest.
-        table_name: New authentication table populated for the privacy check.
+        table_name: New private table populated for the privacy check.
 
     Returns:
         None. A defined privacy error identifies the populated private table.

@@ -8,11 +8,13 @@ from __future__ import annotations
 import io
 import struct
 import zlib
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from sqlalchemy.exc import OperationalError
 
 from website import create_app, db
 from website.forum import forum
@@ -292,6 +294,90 @@ def test_valid_small_image_is_stored_and_served(
     served = forum_client.get(f"/forum/uploads/{stored.image_filename}")
     assert served.status_code == 200
     assert served.data == _tiny_valid_png_bytes()
+
+
+def test_deleting_post_removes_its_stored_image(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Delete an image-backed post without leaving private upload bytes.
+
+    :param forum_app: Flask application with an isolated upload directory.
+    :param forum_client: Authenticated-capable client bound to ``forum_app``.
+    :return: Nothing. Assertions verify both database and filesystem cleanup.
+    """
+    create_user(forum_app, "CleanupWriter")
+    login_as(forum_client, "CleanupWriter")
+    creation = forum_client.post(
+        "/forum/posts",
+        data={
+            "subject": "Temporary photo",
+            "body": "Body",
+            "image": (io.BytesIO(_tiny_valid_png_bytes()), "temporary.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert creation.status_code == 302
+
+    with forum_app.app_context():
+        stored = ForumPost.query.one()
+        post_id = stored.id
+        image_path = Path(forum_app.config["FORUM_UPLOAD_DIR"]) / str(
+            stored.image_filename
+        )
+        assert image_path.is_file()
+
+    deletion = forum_client.post(f"/forum/posts/{post_id}/delete")
+
+    assert deletion.status_code == 302
+    assert image_path.exists() is False
+    with forum_app.app_context():
+        assert db.session.get(ForumPost, post_id) is None
+
+
+def test_post_database_failure_returns_503_and_removes_written_image(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Roll back a failed post and clean its already-written image.
+
+    :param forum_app: Flask application with an isolated upload directory.
+    :param forum_client: Authenticated-capable client bound to ``forum_app``.
+    :param monkeypatch: Pytest helper used to inject the database failure.
+    :return: Nothing. Assertions verify HTTP 503 and complete cleanup.
+    """
+    create_user(forum_app, "FailedUploadWriter")
+    login_as(forum_client, "FailedUploadWriter")
+    upload_dir = Path(forum_app.config["FORUM_UPLOAD_DIR"])
+    files_before_request = {path.name for path in upload_dir.iterdir()}
+    with forum_app.app_context():
+        session_class = type(db.session())
+
+    def fail_commit(session: object) -> None:
+        """Raise a controlled database outage from the ORM commit boundary.
+
+        :param session: SQLAlchemy session supplied by the patched method.
+        :return: Nothing; this helper always raises ``OperationalError``.
+        """
+        del session
+        raise OperationalError("INSERT forum_post", {}, RuntimeError("offline"))
+
+    monkeypatch.setattr(session_class, "commit", fail_commit)
+    response = forum_client.post(
+        "/forum/posts",
+        data={
+            "subject": "Database outage",
+            "body": "Body",
+            "image": (io.BytesIO(_tiny_valid_png_bytes()), "temporary.png"),
+        },
+        content_type="multipart/form-data",
+    )
+
+    assert response.status_code == 503
+    assert {path.name for path in upload_dir.iterdir()} == files_before_request
+    with forum_app.app_context():
+        assert ForumPost.query.count() == 0
 
 
 def test_forum_upload_endpoint_is_rate_limited_without_sleeping() -> None:

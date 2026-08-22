@@ -91,15 +91,15 @@ SMTP_HOST=smtp.gmail.com
 SMTP_PORT=587
 SMTP_USERNAME=testing-account@example.com
 SMTP_PASSWORD=replace-with-an-app-password
-SMTP_SENDER=testing-account@example.com
-SMTP_USE_TLS=true
+SMTP_FROM_EMAIL=testing-account@example.com
+SMTP_STARTTLS=1
 ```
 
 For Gmail, `SMTP_PASSWORD` must be an app password, not the normal account
 password. Generate a valid local VAPID pair without printing private values:
 
 ```powershell
-& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" .\stockvision_landing\scripts\configure_local_vapid.py .\stockvision_landing\.env
+python .\stockvision_landing\scripts\configure_local_vapid.py .\stockvision_landing\.env
 ```
 
 The script fills these ignored local values:
@@ -313,7 +313,7 @@ If email does not arrive:
    settings logs a startup warning.
 2. Check web logs for a sanitized delivery category.
 3. Confirm Gmail 2-Step Verification and an app password.
-4. Confirm `SMTP_SENDER` is accepted by the provider.
+4. Confirm `SMTP_FROM_EMAIL` is accepted by the provider.
 5. Check spam, then retry only after the resend cooldown.
 6. If an account already exists with no working token (SMTP was broken when
    it registered), fixing SMTP does not retroactively deliver anything —
@@ -327,10 +327,10 @@ Direct mode is useful for fast tests but does not reproduce the service/network
 boundary. From `stockvision_landing\web`:
 
 ```powershell
-& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" -m pip install -r .\requirements.txt
+python -m pip install -r .\requirements.txt
 $env:STOCKVISION_SERVICE_ROLE = "web"
 $env:LIVE_PREDICTIONS_ENABLED = "0"
-& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" .\main.py
+python .\main.py
 ```
 
 Stop with `Ctrl+C`. SQLite remains supported for isolated development/tests;
@@ -341,7 +341,7 @@ the Compose deployment uses PostgreSQL.
 Run the deterministic full suite from the repository root:
 
 ```powershell
-& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" -m pytest -q
+python -m pytest -q
 ```
 
 The suite covers unit, integration, real-HTTP system/E2E, concurrency/load,
@@ -354,7 +354,7 @@ Build and inspect the three-image architecture locally:
 
 ```powershell
 docker compose -f .\stockvision_landing\docker-compose.yml build
-& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" .\stockvision_landing\scripts\verify_compose_architecture.py
+python .\stockvision_landing\scripts\verify_compose_architecture.py
 ```
 
 See `tests/TEST_PLAN.md`, `tests/SMOKE_TESTS.md`, and

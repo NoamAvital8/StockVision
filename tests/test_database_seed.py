@@ -49,6 +49,16 @@ def test_distributable_database_contains_only_public_seed_data() -> None:
             "admin_user",
             "account_token",
             "account_email_throttle",
+            "push_subscription",
+            "notification_event",
+            "notification_delivery",
+            "stock_signal_state",
+            "forum_post",
+            "forum_comment",
+            "forum_post_like",
+            "forum_comment_like",
+            "forum_post_dislike",
+            "forum_comment_dislike",
         }
         for table_name in sorted(private_tables & tables):
             assert connection.execute(

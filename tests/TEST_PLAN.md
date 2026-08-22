@@ -9,7 +9,7 @@ container architecture.
 Run all tests from the repository root:
 
 ```powershell
-& "C:\Users\noama\AppData\Local\Programs\Python\Python312\python.exe" -m pytest -q
+python -m pytest -q
 ```
 
 ## Feature-to-test map

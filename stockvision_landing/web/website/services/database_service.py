@@ -46,6 +46,8 @@ PRIVATE_SEED_TABLES = frozenset(
         "forum_comment",
         "forum_post_like",
         "forum_comment_like",
+        "forum_post_dislike",
+        "forum_comment_dislike",
     }
 )
 REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
@@ -60,6 +62,8 @@ REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
         "forum_comment",
         "forum_post_like",
         "forum_comment_like",
+        "forum_post_dislike",
+        "forum_comment_dislike",
     }
 )
 
