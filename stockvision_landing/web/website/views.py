@@ -9,6 +9,7 @@ from . import db, limiter
 from .models import BugReport, ManagedSymbol, SymbolRequest, Watchlist, utc_now
 from .services import database_service
 from .services import email_service
+from .services import human_verification_service
 from .services import live_prediction_service
 from .services import report_service
 from .services import stock_service
@@ -488,14 +489,11 @@ def liveness_status() -> Response:
 @views.route("/status")
 @limiter.exempt
 def status() -> Response:
-    """Report database, email-worker, and live-prediction readiness.
+    """Report readiness for every required application dependency.
 
-    Args:
-        None.
-
-    Returns:
-        An uncached readiness response. HTTP 200 means every required component
-        is ready; HTTP 503 means a required component is starting or unhealthy.
+    :return: An uncached response. HTTP 200 means every required component is
+        ready; HTTP 503 means a component is starting, unhealthy, or locally
+        misconfigured.
     """
     service = current_app.extensions["live_prediction_service"]
     prediction_status = service.status_snapshot()
@@ -517,6 +515,15 @@ def status() -> Response:
         email_configured,
         email_worker_alive,
     )
+    human_verification_required = (
+        human_verification_service.turnstile_is_enabled()
+    )
+    human_verification_configured = (
+        human_verification_service.turnstile_settings_are_configured()
+    )
+    human_verification_ready = (
+        not human_verification_required or human_verification_configured
+    )
     prediction_status["enabled"] = predictions_enabled
     prediction_status["health"] = health.component_health
     if not predictions_enabled:
@@ -526,7 +533,9 @@ def status() -> Response:
         )
 
     required_dependency_failed = not (
-        database_health.ready and email_health.ready
+        database_health.ready
+        and email_health.ready
+        and human_verification_ready
     )
     payload = {
         "version": "1.2",
@@ -541,6 +550,21 @@ def status() -> Response:
             "health": email_health.health,
             "required": email_required,
             "worker_alive": email_worker_alive,
+        },
+        "human_verification": {
+            "configured": human_verification_configured,
+            "health": (
+                "optional"
+                if not human_verification_required
+                else (
+                    "healthy"
+                    if human_verification_ready
+                    else "configuration_error"
+                )
+            ),
+            "provider": "cloudflare_turnstile",
+            "required": human_verification_required,
+            "ready": human_verification_ready,
         },
         "live_predictions": prediction_status,
     }

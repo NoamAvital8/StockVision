@@ -58,6 +58,9 @@ def test_compose_declares_three_service_roles_and_one_published_port():
     assert "image: postgres:" in compose
     assert compose.count("    ports:") == 1
     assert 'LIVE_PREDICTIONS_ENABLED: "0"' in compose
+    assert "TURNSTILE_ENABLED: ${TURNSTILE_ENABLED:-0}" in compose
+    assert "TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}" in compose
+    assert "TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}" in compose
     assert "STOCKVISION_SERVICE_ROLE: prediction" in compose
     assert "internal: true" in compose
 

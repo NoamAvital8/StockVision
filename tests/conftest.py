@@ -31,21 +31,29 @@ ACCOUNT_EMAIL_ENVIRONMENT_VARIABLES = (
     "SMTP_STARTTLS",
     "SMTP_TIMEOUT_SECONDS",
 )
+TURNSTILE_ENVIRONMENT_VARIABLES = (
+    "TURNSTILE_ENABLED",
+    "TURNSTILE_SITE_KEY",
+    "TURNSTILE_SECRET_KEY",
+    "TURNSTILE_EXPECTED_ACTION",
+    "TURNSTILE_EXPECTED_HOSTNAME",
+    "TURNSTILE_TIMEOUT_SECONDS",
+)
 
 
 @pytest.fixture(autouse=True)
 def isolate_email_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Prevent tests from inheriting private email values from local settings.
+    """Prevent tests from inheriting private service values from local settings.
 
-    Args:
-        monkeypatch: Pytest helper used to remove inherited environment values.
-
-    Returns:
-        None. Email-related environment variables are absent for each test.
+    :param monkeypatch: Pytest helper used to remove inherited environment
+        values.
+    :return: Nothing. Email and Turnstile environment variables are absent for
+        each test.
     """
     for variable_name in (
         *BUG_REPORT_ENVIRONMENT_VARIABLES,
         *ACCOUNT_EMAIL_ENVIRONMENT_VARIABLES,
+        *TURNSTILE_ENVIRONMENT_VARIABLES,
     ):
         monkeypatch.delenv(variable_name, raising=False)
 

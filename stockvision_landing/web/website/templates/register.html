@@ -2,6 +2,12 @@
 
 {% block title %}StockVision | הרשמה{% endblock %}
 
+{% block head_extra %}
+  {% if turnstile_widget_ready %}
+  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  {% endif %}
+{% endblock %}
+
 {% block content %}
 <main class="placeholder-main">
   <section class="placeholder-card">
@@ -57,6 +63,23 @@
         title="8-128 תווים, כולל אות גדולה, אות קטנה, מספר ותו מיוחד, ללא רווחים."
         required
       >
+
+      {% if turnstile_enabled %}
+        {% if turnstile_widget_ready %}
+        <div
+          class="human-check cf-turnstile"
+          data-sitekey="{{ turnstile_site_key }}"
+          data-action="{{ turnstile_expected_action }}"
+          data-theme="auto"
+          data-language="he"
+          data-size="flexible"
+          aria-label="בדיקת אבטחה לאישור משתמש אנושי"
+        ></div>
+        <small class="human-check-help">Cloudflare Turnstile בודק שההרשמה נשלחה על ידי אדם ולא על ידי בוט.</small>
+        {% else %}
+        <p class="human-check-error" role="alert">בדיקת האבטחה אינה זמינה כרגע. נסו שוב מאוחר יותר.</p>
+        {% endif %}
+      {% endif %}
 
       <button class="cta-button cta-primary auth-submit" type="submit">הרשמה</button>
     </form>

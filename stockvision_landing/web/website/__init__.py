@@ -88,11 +88,9 @@ def environment_flag(name: str, default: bool = False) -> bool:
 def create_app(test_config: dict[str, object] | None = None) -> Flask:
     """Create and configure one StockVision Flask application.
 
-    Args:
-        test_config: Optional configuration overrides for tests or local tools.
-
-    Returns:
-        The fully configured Flask application.
+    :param test_config: Optional configuration overrides for tests or local
+        tools.
+    :return: The fully configured Flask application.
     """
     configured_instance_path = None
     if test_config and test_config.get("INSTANCE_PATH") is not None:
@@ -144,6 +142,30 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "stockvision",
     )
     app.config["RATELIMIT_HEADERS_ENABLED"] = True
+    app.config["TURNSTILE_ENABLED"] = environment_flag(
+        "TURNSTILE_ENABLED",
+        False,
+    )
+    app.config["TURNSTILE_SITE_KEY"] = os.environ.get(
+        "TURNSTILE_SITE_KEY",
+        "",
+    ).strip()
+    app.config["TURNSTILE_SECRET_KEY"] = os.environ.get(
+        "TURNSTILE_SECRET_KEY",
+        "",
+    )
+    app.config["TURNSTILE_EXPECTED_ACTION"] = os.environ.get(
+        "TURNSTILE_EXPECTED_ACTION",
+        "register",
+    ).strip()
+    app.config["TURNSTILE_EXPECTED_HOSTNAME"] = os.environ.get(
+        "TURNSTILE_EXPECTED_HOSTNAME",
+        "",
+    ).strip()
+    app.config["TURNSTILE_TIMEOUT_SECONDS"] = os.environ.get(
+        "TURNSTILE_TIMEOUT_SECONDS",
+        "5",
+    ).strip()
     app.config["HTTPS_SECURITY_ENABLED"] = environment_flag(
         "HTTPS_SECURITY_ENABLED",
     )
@@ -223,7 +245,11 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
                 / f"test-live-predictions-{secrets.token_hex(12)}.json"
             )
 
-    from .services import database_service, email_service
+    from .services import (
+        database_service,
+        email_service,
+        human_verification_service,
+    )
 
     uses_default_runtime_database = (
         app.config["SQLALCHEMY_DATABASE_URI"]
@@ -335,11 +361,9 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     def add_security_headers(response: Response) -> Response:
         """Apply browser security headers to every application response.
 
-        Args:
-            response: Flask response produced by the selected route.
-
-        Returns:
-            The same response with missing security headers populated.
+        :param response: Flask response produced by the selected route.
+        :return: The same response with missing security headers populated,
+            including the Turnstile script/frame origin only when enabled.
         """
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
@@ -351,18 +375,24 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             "Permissions-Policy",
             "camera=(), microphone=(), geolocation=()",
         )
+        script_source = "script-src 'self' 'unsafe-inline'"
+        frame_source = "frame-src 'self'"
+        if human_verification_service.turnstile_is_enabled():
+            script_source += " https://challenges.cloudflare.com"
+            frame_source += " https://challenges.cloudflare.com"
         response.headers.setdefault(
             "Content-Security-Policy",
             "; ".join(
                 [
                     "default-src 'self'",
-                    "script-src 'self' 'unsafe-inline'",
+                    script_source,
                     "style-src 'self' 'unsafe-inline'",
                     "img-src 'self' data:",
                     "connect-src 'self'",
                     "font-src 'self'",
                     "manifest-src 'self'",
                     "worker-src 'self'",
+                    frame_source,
                     "frame-ancestors 'none'",
                     "base-uri 'self'",
                     "form-action 'self'",

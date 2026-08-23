@@ -1033,6 +1033,33 @@ svg {
   box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.16);
 }
 
+.human-check {
+  width: 100%;
+  min-height: 65px;
+  margin-top: 8px;
+  overflow: hidden;
+  direction: ltr;
+}
+
+.human-check-help {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.human-check-error {
+  padding: 10px 12px;
+  margin: 8px 0 0 !important;
+  color: #ffd5da !important;
+  border: 1px solid rgba(255, 107, 122, 0.42);
+  border-radius: 8px;
+  background: rgba(97, 24, 35, 0.42);
+  font-size: 0.88rem !important;
+  line-height: 1.55 !important;
+  text-align: center;
+}
+
 .auth-submit {
   width: 100%;
   margin-top: 12px;

@@ -17,12 +17,13 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_user, logout_user
+from flask_limiter.util import get_remote_address
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from . import db, limiter
 from .models import User, utc_now
-from .services import account_service, email_service
+from .services import account_service, email_service, human_verification_service
 from .services.account_email_dispatcher import AccountEmailDispatcher
 
 
@@ -96,13 +97,10 @@ def login() -> Response:
 @auth.route("/register", methods=["GET", "POST"])
 @limiter.limit("3 per hour", methods=["POST"])
 def register() -> Response:
-    """Create an account and require email verification when configured.
+    """Create a human-verified account and require email ownership.
 
-    Args:
-        None. Registration fields are read from the submitted form.
-
-    Returns:
-        Rendered registration form or redirect after account creation.
+    :return: Rendered registration form with a defined 400/409/503 status, or
+        a redirect after the account is safely created.
     """
     status_code = 200
     if current_user.is_authenticated:
@@ -114,17 +112,31 @@ def register() -> Response:
             "נסו שוב מאוחר יותר.",
             "error",
         )
-        return _render_auth_template(
-            "register.html",
+        return _render_registration_template(
             503,
-            active_page="register",
         )
 
     if request.method == "POST":
-        username = request.form.get("username", "").strip()
-        email = request.form.get("email", "").strip().lower()
-        password = request.form.get("password", "")
-        confirm_password = request.form.get("confirm_password", "")
+        raw_username = request.form.get("username", "")
+        raw_email = request.form.get("email", "")
+        raw_password = request.form.get("password", "")
+        raw_confirmation = request.form.get("confirm_password", "")
+        if not all(
+            isinstance(value, str)
+            for value in (
+                raw_username,
+                raw_email,
+                raw_password,
+                raw_confirmation,
+            )
+        ):
+            flash("שדות ההרשמה חייבים להכיל טקסט בלבד.", "error")
+            return _render_registration_template(400)
+
+        username = raw_username.strip()
+        email = raw_email.strip().lower()
+        password = raw_password
+        confirm_password = raw_confirmation
 
         validation_error = _registration_error(
             username,
@@ -135,15 +147,54 @@ def register() -> Response:
         if validation_error is not None:
             message, status_code = validation_error
             flash(message, "error")
-        elif User.query.filter(
+        elif human_verification_service.turnstile_is_enabled():
+            raw_turnstile_token = request.form.get(
+                "cf-turnstile-response",
+                "",
+            )
+            try:
+                human_verification_service.verify_turnstile_token(
+                    raw_turnstile_token,
+                    get_remote_address(),
+                )
+            except human_verification_service.HumanVerificationRejectedError:
+                flash(
+                    "יש להשלים את בדיקת האבטחה ולאשר שאינכם רובוט.",
+                    "error",
+                )
+                status_code = 400
+            except human_verification_service.HumanVerificationConfigurationError:
+                current_app.logger.error(
+                    "Turnstile registration verification is misconfigured."
+                )
+                flash(
+                    "לא ניתן להשלים את בדיקת האבטחה כרגע. נסו שוב מאוחר יותר.",
+                    "error",
+                )
+                response = _render_registration_template(503)
+                response.headers["Retry-After"] = "5"
+                return response
+            except human_verification_service.HumanVerificationUnavailableError:
+                current_app.logger.warning(
+                    "Turnstile registration verification is unavailable."
+                )
+                flash(
+                    "לא ניתן להשלים את בדיקת האבטחה כרגע. נסו שוב מאוחר יותר.",
+                    "error",
+                )
+                response = _render_registration_template(503)
+                response.headers["Retry-After"] = "5"
+                return response
+
+        if status_code == 200 and User.query.filter(
             func.lower(User.username) == username.casefold()
         ).first():
             status_code = 409
             flash("שם המשתמש כבר קיים במערכת.", "error")
-        elif User.query.filter_by(email=email).first():
+        elif status_code == 200 and User.query.filter_by(email=email).first():
             status_code = 409
             flash("כתובת האימייל כבר קיימת במערכת.", "error")
-        else:
+        elif status_code == 200:
             verification_required = _email_verification_required()
             user = User(
                 username=username,
@@ -182,10 +233,8 @@ def register() -> Response:
                     )
                 return redirect(url_for("auth.login"))
 
-    return _render_auth_template(
-        "register.html",
+    return _render_registration_template(
         status_code,
-        active_page="register",
     )
 
 
@@ -527,3 +576,27 @@ def _render_auth_template(
     response.headers["Cache-Control"] = "no-store"
     response.headers["Referrer-Policy"] = "no-referrer"
     return response
+
+
+def _render_registration_template(status_code: int) -> Response:
+    """Render registration with the current Turnstile widget configuration.
+
+    :param status_code: Defined HTTP status assigned to the rendered page.
+    :return: Registration response with public widget settings only; the secret
+        key is never placed in template context.
+    """
+    turnstile_enabled = human_verification_service.turnstile_is_enabled()
+    site_key = human_verification_service.turnstile_site_key()
+    expected_action = human_verification_service.turnstile_expected_action()
+    configuration_ready = (
+        human_verification_service.turnstile_configuration_is_ready()
+    )
+    return _render_auth_template(
+        "register.html",
+        status_code,
+        active_page="register",
+        turnstile_enabled=turnstile_enabled,
+        turnstile_site_key=site_key,
+        turnstile_expected_action=expected_action,
+        turnstile_widget_ready=bool(turnstile_enabled and configuration_ready),
+    )

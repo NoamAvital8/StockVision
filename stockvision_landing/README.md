@@ -9,7 +9,8 @@ The project is for research and learning. Its output is not investment advice.
 
 ## What is implemented
 
-- Registration with email verification, login/logout, and forgot/reset password.
+- Registration with server-validated Cloudflare Turnstile human verification,
+  email verification, login/logout, and forgot/reset password.
 - Hashed passwords, one-use expiring tokens, reset-session invalidation, CSRF
   protection, secure cookies, browser security headers, and route rate limits.
 - Searchable administrator-managed US stock catalog and detailed stock pages.
@@ -66,6 +67,8 @@ Browser / installed PWA
 - PowerShell, with the repository root as the current directory.
 - SMTP credentials for real account/notification email.
 - A VAPID key pair for Web Push.
+- A free Cloudflare Turnstile widget (site key and secret key) when the public
+  registration human check is enabled.
 
 Docker Desktop must be started before `docker compose`; otherwise PowerShell
 reports that `dockerDesktopLinuxEngine` cannot be found.
@@ -98,6 +101,14 @@ SMTP_FROM_EMAIL=testing-account@example.com
 SMTP_STARTTLS=1
 # Optional: defaults to SMTP_USERNAME when left blank.
 BUG_REPORT_EMAIL_TO=
+
+# Cloudflare Turnstile registration human check (recommended for deployment).
+TURNSTILE_ENABLED=1
+TURNSTILE_SITE_KEY=replace-with-the-public-site-key
+TURNSTILE_SECRET_KEY=replace-with-the-private-secret-key
+TURNSTILE_EXPECTED_ACTION=register
+# Use the exact public host in production; it may stay blank for local testing.
+TURNSTILE_EXPECTED_HOSTNAME=
 ```
 
 For Gmail, `SMTP_PASSWORD` must be an app password, not the normal account
@@ -168,7 +179,8 @@ Invoke-WebRequest http://localhost:5000/status
 ```
 
 `/health/live` proves the web process is alive. `/status` is readiness: it also
-checks schema, email-dispatcher state, and configured prediction state.
+checks schema, email-dispatcher state, local Turnstile configuration, and the
+configured prediction state.
 
 ## First database startup and upgrades
 
@@ -332,6 +344,48 @@ and are listed as future course-rubric work.
   starting Gunicorn. An unexpected storage write failure returns a defined
   HTTP 503 response instead of an internal-server-error page.
 
+## Human verification with Cloudflare Turnstile
+
+The tool is **Cloudflare Turnstile**. Its browser widget produces a short-lived
+token, but a token alone is never trusted: before creating the account, the web
+server sends the token, the private secret, and the visitor IP to Cloudflare's
+`Siteverify` endpoint. Registration continues only when the signed result is
+successful and its `register` action and optional production hostname match.
+Cloudflare states that server-side validation is mandatory because browser-only
+widgets can be bypassed.
+
+We added Turnstile because the existing `3 per hour` registration limit and
+email ownership check limit abuse but do not prove the visitor is human. The
+new challenge is an additional layer; CSRF protection, local form validation,
+the IP rate limit, strong password rules, and email verification all remain in
+place. This makes bulk automated account creation harder, including attacks
+distributed across enough addresses to avoid one IP's limit.
+
+Cloudflare's **Free** Turnstile plan documents **unlimited challenges and
+verification requests**, so the project does not pay per human check and does
+not need any AI token budget. See Cloudflare's official
+[Turnstile plans](https://developers.cloudflare.com/turnstile/plans/) and
+[server-side validation](https://developers.cloudflare.com/turnstile/get-started/server-side-validation/)
+documentation.
+
+To enable it, create a Turnstile widget in Cloudflare, add the real site and
+secret keys to the ignored `stockvision_landing/.env`, and set
+`TURNSTILE_ENABLED=1`. The public site key is rendered in the page; the secret
+key stays server-side in the environment and is never included in HTML or
+logs. Set `TURNSTILE_EXPECTED_HOSTNAME` to the exact production hostname for
+claim binding. No additional Python dependency is required because verification
+uses the standard-library HTTPS client.
+
+The failure contract is explicit and fail-closed: a missing, malformed,
+expired, duplicated, or rejected visitor token returns HTTP 400 without a user
+record; missing keys, invalid provider data, timeout, or Cloudflare failure
+returns HTTP 503 with `Retry-After: 5`. `/status` also becomes unhealthy when
+Turnstile is enabled but locally misconfigured. A Cloudflare outage blocks only
+new registrations; existing login and the rest of the site remain available.
+CI keeps Turnstile disabled at the environment boundary and exercises every
+success/failure branch with mocked provider responses, so it never sends a
+secret or depends on the external service.
+
 ## Email flows
 
 Registration queues a verification message after the database transaction
@@ -398,8 +452,9 @@ python -m pytest -q
 The suite covers unit, integration, real-HTTP system/E2E, concurrency/load,
 security, account email, schema migration, notification delivery/retry,
 crossings and BUY transitions, stock-removal rollback, threaded forum behavior,
-and container architecture. Market data, SMTP, and Web Push are mocked unless a
-test is explicitly an operational smoke check.
+server-validated Turnstile registration, and container architecture. Market
+data, SMTP, Web Push, and Cloudflare are mocked unless a test is explicitly an
+operational smoke check.
 
 Build and inspect the three-image architecture locally:
 
@@ -422,8 +477,8 @@ GitHub Actions runs on pushes and pull requests. The pipeline:
 3. validates role separation, private backend networking, and published ports;
 4. runs dependency checks, non-root checks, and prediction-model loading;
 5. starts PostgreSQL, web, and worker with health checks;
-6. checks status, public pages, registration, and PostgreSQL persistence after a
-   database-container replacement; and
+6. checks status (including Turnstile mode), public pages, registration, and
+   PostgreSQL persistence after a database-container replacement; and
 7. tears the test stack down even after a failure.
 
 Deployment is deliberately not automated yet. A production Azure job should be
@@ -463,6 +518,8 @@ load is unaffected and still gets Flask's normal HTML error page.
 - Rotate testing credentials before any public deployment.
 - Use a persistent shared rate-limit store (for example Redis) when horizontally
   scaling; the local default is process-local.
+- Keep Turnstile enabled on the public registration route and restrict the
+  widget to the deployment hostname in both Cloudflare and `.env`.
 - Run the worker as a single logical publisher or retain event idempotency when
   adding replicas.
 - Add metrics/alerts for outbox backlog, failed mail/push deliveries, worker

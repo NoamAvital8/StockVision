@@ -17,6 +17,7 @@ python -m pytest -q
 | Area | Main files | Positive coverage | Negative/error coverage |
 |---|---|---|---|
 | Account lifecycle | `test_auth_integration.py`, `test_account_recovery_integration.py`, `test_account_email_dispatcher.py` | Hashed registration, verification, login/logout, resend, reset and committed-event delivery | Invalid/duplicate input, unverified login, expired/reused token, enumeration resistance, SMTP failures, cooldown races, queue bounds, and refusing registration/resend/forgot-password outright (503) when SMTP is not configured rather than creating a permanently-unverifiable account or promising an email that can never arrive |
+| Registration human verification | `test_human_verification_service.py` | Cloudflare Turnstile widget/CSP, server-side Siteverify POST, remote-IP forwarding, action/hostname claim binding, successful account creation and healthy enabled readiness | Non-text/empty/oversized/rejected token (400), invalid secret/provider timeout/non-200/malformed or oversized response (503), missing enabled configuration makes readiness fail, local validation precedes provider access, and no rejected path creates a user |
 | Account-email security | `test_unit_account_email_service.py`, `test_admin_identity_security.py` | Trusted links, certificate-verified STARTTLS, verified-ID administration | Invalid SMTP config, legacy email grant rejection, unknown/unverified users |
 | Real SMTP delivery (opt-in only) | `test_live_account_email_service.py` | Skipped everywhere by default (matches `RUN_LIVE_PREDICTION_TEST`); set `RUN_LIVE_EMAIL_TEST=1` with real credentials in `stockvision_landing/.env` to (1) send one real, self-addressed message through the SMTP account directly, (2) register through the real `/register` route with no SMTP mocking, capture the real token carried in that email via a spy on the sender, submit it to `/verify-email/<token>`, and confirm the account is verified and can log in, and (3) do the same for `/forgot-password` → `/reset-password/<token>`, confirming the old password is rejected and the new one is accepted afterward | N/A — this is a real-network operational check, not a mocked unit test |
 | Watchlist | `test_watchlist_integration.py` | Add/remove/idempotency/persistence and BUY scope | Invalid symbol, missing/not-owned item, anonymous access |
@@ -30,7 +31,7 @@ python -m pytest -q
 | Bug reports | `test_bug_report_integration.py`, `test_unit_report_service.py`, `test_bug_report_migration.py`, `test_web_security_controls.py` | Authenticated shared-SMTP delivery with exact text, idempotency, `(user_id, created_at)` natural key, persistent owner-only history, nullable resolution timestamps, email/Web-Push closure notification, and legacy-record-preserving migration | Short/non-text/oversized report, code-shaped text stored and escaped as data, unsafe redirect, per-user rate limit, SMTP/configuration failure, cross-user visibility, unauthorized closure, and transactional notification failure |
 | Home and responsive UI | `test_home_responsive_ui.py` plus browser viewport checks | Visitor-only registration CTA, prominent unique-features heading, desktop/tablet/phone breakpoints and mobile support-table reflow | Logged-in registration-CTA regression, missing viewport or breakpoint regression |
 | Database bootstrap | `test_database_seed.py`, `test_database_service.py` | Public-only seed import, foreign keys, serialized multiprocess startup | Corrupt/incomplete seed, private-row rejection, no runtime overwrite |
-| Health and startup | `test_smoke.py`, `test_health_endpoints.py` | App creation, all tables/pages/assets, liveness/readiness component states | Missing schema/SMTP, stopped required worker, failed predictor |
+| Health and startup | `test_smoke.py`, `test_health_endpoints.py` | App creation, all tables/pages/assets, liveness/readiness component states, explicit optional/enabled Turnstile state | Missing schema/SMTP/Turnstile keys, stopped required worker, failed predictor |
 | Web security | `test_existing_security_regressions.py`, `test_web_security_controls.py` | Sessions, headers, cookie flags, CSRF and rate limits | Injection-style login, forged session, missing/stolen CSRF, wrong methods, sanitized errors, request flood |
 | System/E2E and load | `test_system_e2e.py`, `test_baseline_load.py` | Full journey over a real local HTTP server and concurrent reads | Malformed concurrent requests stay controlled; post-logout protection |
 | Three-image architecture | `test_container_architecture.py` | Web/worker/PostgreSQL separation, worker entrypoint and single-writer snapshot | Web image forbidden inference artifacts; only one published port |
@@ -62,7 +63,8 @@ pytest fixtures:
 3. run dependency and non-root image checks;
 4. load the bundled model inside the prediction image;
 5. start the stack and wait for health/readiness;
-6. request public/auth pages and submit a registration smoke flow; and
+6. request public/auth pages, assert explicit Turnstile readiness mode, and
+   submit a registration smoke flow; and
 7. replace the PostgreSQL container and prove named-volume persistence.
 
 ## Production-only tests still required before public deployment

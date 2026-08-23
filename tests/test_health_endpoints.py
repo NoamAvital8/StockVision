@@ -143,6 +143,13 @@ def test_disabled_status_is_explicitly_ready_and_uncached(app, client) -> None:
     assert payload["ready"] is True
     assert payload["database"] == {"health": "healthy", "ready": True}
     assert payload["account_email"]["health"] == "optional"
+    assert payload["human_verification"] == {
+        "configured": False,
+        "health": "optional",
+        "provider": "cloudflare_turnstile",
+        "ready": True,
+        "required": False,
+    }
     assert payload["live_predictions"]["enabled"] is False
     assert payload["live_predictions"]["health"] == "disabled"
     assert payload["live_predictions"]["phase"] == "disabled"

@@ -1,6 +1,6 @@
 # StockVision Verification Report
 
-Date: 22 August 2026
+Date: 23 August 2026
 
 Baseline: local `forum-code` working tree before commit
 
@@ -15,7 +15,7 @@ python -m pytest -q
 Result:
 
 ```text
-511 passed, 4 skipped, 3 warnings in 244.76s
+540 passed, 4 skipped, 3 warnings in 149.17s
 ```
 
 The four skipped cases are explicitly marked opt-in live-service checks. The
@@ -28,6 +28,7 @@ changed the asserted database invariants or route behavior.
 | Feature / risk | Automated evidence | Result |
 |---|---|---|
 | Price rules on any active stock | Route and service tests create a non-watchlist rule | Pass |
+| Registration human verification | Mocked server-side Cloudflare Siteverify request, action/hostname binding, token/error classification, widget/CSP secrecy, HTTP 400/503 contracts and readiness tests | Pass |
 | One rule per stock/direction and maximum 10 | Service, database-constraint, route conflict and migration tests | Pass |
 | Exact Hebrew direction labels | Notification-form rendering test | Pass |
 | Email versus installed-web-app choice | Route/service subscription ownership and VAPID readiness tests | Pass |
@@ -71,9 +72,9 @@ No credential value is included in this report or committed configuration.
 `.github/workflows/ci.yml` runs the full pytest suite for pushes and pull
 requests, then builds and validates all three images. The container job checks
 role separation, internal networking, only-web exposure, dependency integrity,
-non-root execution, model loading, health/readiness, public/register smoke, and
-PostgreSQL persistence after database-container replacement. Teardown runs even
-after failure.
+non-root execution, model loading, health/readiness (including Turnstile's
+explicit enabled mode), public/register smoke, and PostgreSQL persistence after
+database-container replacement. Teardown runs even after failure.
 
 ## Production acceptance still required
 
