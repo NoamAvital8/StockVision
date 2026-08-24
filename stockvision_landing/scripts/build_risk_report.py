@@ -137,7 +137,7 @@ RISKS = [
     },
     {
         "id": "R18", "category": "Correctness", "scenario": "Stale or repeated model state sends a false/repeated BUY notification, or watchlist scope is ignored.",
-        "initial": (4, 4), "controls": "Per-symbol prior signal state; only non-BUY to BUY transition; watchlist-only recipients; atomic publication callback.",
+        "initial": (4, 4), "controls": "BUY derived from meta score >= strategy cutoff; shared 50% threshold-relative display boundary; per-symbol prior signal state; only non-BUY to BUY transition; watchlist-only recipients; atomic publication callback.",
         "detect": "Snapshot age, signal-state/event correlation, repeated idempotency-key attempts.", "recover": "Pause BUY evaluation when stale; fix model/publication state; suppress invalid pending deliveries; communicate correction.",
         "residual": (3, 3), "owner": "ML / Backend", "evidence": "BUY transition and publication lifecycle tests",
     },
@@ -756,7 +756,7 @@ def create_report() -> Path:
     for col, text in enumerate(("EVIDENCE", "SCOPE", "RESULT", "LIMITATION / FOLLOW-UP")):
         verification.cell(0, col).text = text
     verification_rows = [
-        ("Full pytest suite", "Unit, integration, system/E2E, concurrency/load, security and architecture", "597 passed; seven documented skips; two non-failing warnings", "See versioned TEST_REPORT for exact count/command"),
+        ("Full pytest suite", "Unit, integration, system/E2E, concurrency/load, security and architecture", "624 passed; seven documented skips; three non-failing warnings", "See versioned TEST_REPORT for exact count/command"),
         ("Three-image Docker smoke", "PostgreSQL, web and prediction worker health; internal network; only web port", "All three services healthy in isolated Compose project", "Repeat in deployment environment with production resources"),
         ("Prediction image", "CPU inference dependency and bundled two-pair model", "Dependency check and model load succeed", "Performance/drift acceptance remains environment-specific"),
         ("Account email", "Registration verification and forgot-password reset", "Both messages arrived at configured testing mailbox", "Provider deliverability/quota/failover not load-tested"),

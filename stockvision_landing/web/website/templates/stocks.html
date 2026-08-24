@@ -77,6 +77,7 @@
       <div>
         <p class="section-kicker">stockdata</p>
         <h2>{{ symbols|length }} מתוך {{ all_symbols|length }} סימולים</h2>
+        <p class="muted-copy">Signal Score משווה בין תרחישים שונים: 50% ומעלה הוא אות BUY, ומתחת ל-50% הוא WAIT.</p>
       </div>
       {% if query %}
       <a class="nav-button nav-button-ghost" href="{{ url_for('views.stocks') }}">נקה חיפוש</a>
@@ -96,7 +97,7 @@
         <strong>{{ symbol }}</strong>
         <small>{{ company_names.get(symbol, symbol) }}</small>
         <small class="symbol-meta-score" data-stock-meta-score>
-          score:
+          Signal Score:
           {% if symbol in display_scores %}
           {{ "%.2f"|format(display_scores[symbol] * 100) }}%
           {% else %}

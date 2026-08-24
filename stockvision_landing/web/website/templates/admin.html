@@ -54,8 +54,13 @@
           {% for report in open_bug_reports %}
           <tr>
             <td data-label="משתמש">
+              {% if report.user %}
               <strong>{{ report.user.username }}</strong>
               <span class="ltr-value support-user-email">{{ report.user.email }}</span>
+              {% else %}
+              <strong>חשבון שנמחק</strong>
+              <span class="support-user-email">פרטי המשתמש הוסרו</span>
+              {% endif %}
             </td>
             <td data-label="נפתחה"><time class="datetime-value" datetime="{{ report.created_at|israel_datetime_iso }}">{{ report.created_at|israel_datetime }}</time></td>
             <td class="support-request-text" data-label="תיאור">{{ report.description }}</td>

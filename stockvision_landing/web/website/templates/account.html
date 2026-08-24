@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | החשבון שלי{% endblock %}
+
+{% block content %}
+<main class="placeholder-main account-page">
+  <section class="placeholder-card account-card">
+    <p class="section-kicker">Account Settings</p>
+    <h1>החשבון שלי</h1>
+    <p>מחוברים בתור <strong>{{ current_user.username }}</strong></p>
+
+    <section class="account-danger-card" aria-labelledby="delete-account-title">
+      <h2 id="delete-account-title">מחיקת החשבון לצמיתות</h2>
+      <p>
+        הפעולה תמחק את פרטי החשבון, המניות השמורות, ההתראות והתוכן שיצרתם בפורום.
+        פניות התמיכה יישמרו לצורכי מעקב, אך יוצגו לצוות כפניות של "חשבון שנמחק" ללא
+        שם המשתמש או כתובת האימייל שלכם.
+      </p>
+      <p class="account-delete-warning">לא ניתן לבטל את הפעולה לאחר האישור.</p>
+
+      <form class="auth-form account-delete-form" method="post" action="{{ url_for('auth.delete_account') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <label for="delete-password">הסיסמה הנוכחית</label>
+        <input
+          id="delete-password"
+          name="password"
+          type="password"
+          autocomplete="current-password"
+          maxlength="128"
+          required
+        >
+
+        <label for="confirm-username">הקלידו את שם המשתמש המדויק: <span class="ltr-value">{{ current_user.username }}</span></label>
+        <input
+          id="confirm-username"
+          name="confirm_username"
+          type="text"
+          autocomplete="off"
+          maxlength="30"
+          required
+        >
+
+        <button class="icon-text-button danger-button account-delete-button" type="submit">מחקו את החשבון שלי לצמיתות</button>
+      </form>
+    </section>
+  </section>
+</main>
+{% endblock %}

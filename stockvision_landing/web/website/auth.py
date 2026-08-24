@@ -16,7 +16,7 @@ from flask import (
     session,
     url_for,
 )
-from flask_login import current_user, login_user, logout_user
+from flask_login import current_user, login_required, login_user, logout_user
 from flask_limiter.util import get_remote_address
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
@@ -446,6 +446,76 @@ def logout() -> Response:
     logout_user()
     session.pop(SESSION_VERSION_KEY, None)
     flash("התנתקת בהצלחה.", "success")
+    return redirect(url_for("views.home"))
+
+
+@auth.route("/account", methods=["GET"])
+@login_required
+def account() -> Response:
+    """Render the authenticated user's account-management page.
+
+    :return: A private, no-store page containing the permanent deletion form.
+    """
+    return _render_auth_template(
+        "account.html",
+        200,
+        active_page="account",
+    )
+
+
+@auth.route("/account/delete", methods=["POST"])
+@login_required
+@limiter.limit("3 per hour")
+def delete_account() -> Response:
+    """Permanently delete the authenticated account after reauthentication.
+
+    Support records survive with no user link, while account-owned forum data
+    and all other personal data are removed. Each validation or persistence
+    failure returns a defined status and leaves the authenticated account
+    unchanged.
+
+    :return: Home-page redirect after success, or the account page with status
+        400, 403, 404, 409, or 503 after a defined failure.
+    """
+    if "password" in request.files or "confirm_username" in request.files:
+        flash("יש להזין סיסמה ושם משתמש כטקסט בלבד.", "error")
+        return _render_auth_template(
+            "account.html",
+            400,
+            active_page="account",
+        )
+
+    user_id = current_user.id
+    try:
+        image_filenames = account_service.delete_user_account(
+            user_id,
+            request.form.get("password", ""),
+            request.form.get("confirm_username", ""),
+        )
+    except account_service.AccountDeletionError as exc:
+        flash(str(exc), "error")
+        return _render_auth_template(
+            "account.html",
+            exc.status_code,
+            active_page="account",
+        )
+    except account_service.AccountDeletionPersistenceError:
+        flash("לא ניתן למחוק את החשבון כרגע. נסו שוב מאוחר יותר.", "error")
+        response = _render_auth_template(
+            "account.html",
+            503,
+            active_page="account",
+        )
+        response.headers["Retry-After"] = "5"
+        return response
+
+    logout_user()
+    session.pop(SESSION_VERSION_KEY, None)
+    from .forum import _remove_stored_forum_image
+
+    for image_filename in image_filenames:
+        _remove_stored_forum_image(image_filename)
+    flash("החשבון נמחק לצמיתות.", "success")
     return redirect(url_for("views.home"))
 
 

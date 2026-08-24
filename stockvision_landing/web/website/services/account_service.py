@@ -10,10 +10,18 @@ from urllib.parse import urljoin
 
 from flask import current_app
 from sqlalchemy import update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from .. import db
-from ..models import AccountEmailThrottle, AccountToken, User, utc_now
+from ..forum_models import ForumPost
+from ..models import (
+    AccountEmailThrottle,
+    AccountToken,
+    AdminUser,
+    ManagedSymbol,
+    User,
+    utc_now,
+)
 from . import email_service
 
 
@@ -52,6 +60,120 @@ class PasswordValidationError(ValueError):
 
 class AccountTokenError(ValueError):
     """Represent an invalid, expired, mismatched, or consumed account token."""
+
+
+class AccountDeletionError(ValueError):
+    """Represent one defined account-deletion failure and HTTP status."""
+
+    def __init__(self, message: str, status_code: int) -> None:
+        """Create a safe account-deletion error.
+
+        :param message: Human-readable explanation safe for the account owner.
+        :param status_code: Defined HTTP response status for the failure.
+        :return: Nothing. The initialized exception stores both values.
+        """
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class AccountDeletionPersistenceError(RuntimeError):
+    """Represent a database failure that prevented complete account deletion."""
+
+
+def delete_user_account(
+    user_id: int,
+    password: object,
+    username_confirmation: object,
+) -> tuple[str, ...]:
+    """Permanently delete one authenticated account and its personal data.
+
+    Support requests are deliberately retained and their nullable owner key is
+    set to ``NULL`` by the database. Forum images are returned to the caller
+    for safe filesystem cleanup after the database transaction commits. The
+    final administrator cannot delete their account because doing so would
+    remove all access to the administration center.
+
+    :param user_id: Database identifier of the authenticated account.
+    :param password: Current plain-text password supplied for reauthentication.
+    :param username_confirmation: Exact public username typed as confirmation.
+    :return: Generated forum image filenames whose posts were deleted.
+    :raises AccountDeletionError: With status 400 for invalid text or username
+        confirmation, 403 for a wrong password, 404 for a missing account, or
+        409 when the account is the final administrator.
+    :raises AccountDeletionPersistenceError: If the atomic database operation
+        fails; the transaction is rolled back and no image is removed.
+    """
+    if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
+        raise AccountDeletionError("The account was not found.", 404)
+    if not isinstance(password, str) or not isinstance(
+        username_confirmation,
+        str,
+    ):
+        raise AccountDeletionError(
+            "Password and username confirmation must be plain text.",
+            400,
+        )
+    if not password or not username_confirmation.strip():
+        raise AccountDeletionError(
+            "Password and username confirmation are required.",
+            400,
+        )
+
+    try:
+        user = User.query.filter_by(id=user_id).with_for_update().first()
+        if user is None:
+            raise AccountDeletionError("The account was not found.", 404)
+        if username_confirmation.strip() != user.username:
+            raise AccountDeletionError(
+                "The username confirmation does not match this account.",
+                400,
+            )
+        if not user.check_password(password):
+            raise AccountDeletionError("The current password is incorrect.", 403)
+
+        admin_records = (
+            AdminUser.query.order_by(AdminUser.id.asc())
+            .with_for_update()
+            .all()
+        )
+        is_admin = any(record.user_id == user.id for record in admin_records)
+        if is_admin and len(admin_records) <= 1:
+            raise AccountDeletionError(
+                "The final administrator account cannot be deleted.",
+                409,
+            )
+
+        image_filenames = tuple(
+            filename
+            for (filename,) in db.session.query(ForumPost.image_filename)
+            .filter(
+                ForumPost.author_id == user.id,
+                ForumPost.image_filename.is_not(None),
+            )
+            .all()
+            if isinstance(filename, str)
+        )
+
+        AdminUser.query.filter_by(added_by_user_id=user.id).update(
+            {AdminUser.added_by_user_id: None},
+            synchronize_session=False,
+        )
+        ManagedSymbol.query.filter_by(added_by_user_id=user.id).update(
+            {ManagedSymbol.added_by_user_id: None},
+            synchronize_session=False,
+        )
+        db.session.delete(user)
+        db.session.commit()
+    except AccountDeletionError:
+        db.session.rollback()
+        raise
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        current_app.logger.exception("Account deletion could not be persisted.")
+        raise AccountDeletionPersistenceError(
+            "The account could not be deleted right now."
+        ) from exc
+    return image_filenames
 
 
 def validate_new_password(password: object, confirmation: object) -> str:

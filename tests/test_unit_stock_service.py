@@ -1,11 +1,54 @@
 from __future__ import annotations
 
 import math
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
 from website.services import stock_service as svc
+
+
+def test_model_results_derive_buy_and_comparable_score_from_model_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Correct contradictory stored flags in stock-detail presentation rows.
+
+    :param monkeypatch: Pytest helper supplying a deterministic worker snapshot.
+    :return: Nothing. BUY and WAIT are derived from score/cutoff, and their
+        user-facing scores fall on the correct sides of the common 50% boundary.
+    """
+    snapshot = {
+        "candle_time": "2026-08-24T12:00:00+00:00",
+        "generated_at": "2026-08-24T12:01:00+00:00",
+        "pairs": {
+            "tp_0p75_sl_0p35": {
+                "name": "tp_0p75_sl_0p35",
+                "meta_score": 0.90,
+                "cutoff": 0.89,
+                "buy": False,
+            },
+            "tp_1_sl_0p5": {
+                "name": "tp_1_sl_0p5",
+                "meta_score": 0.92,
+                "cutoff": 0.93,
+                "buy": True,
+            },
+        },
+    }
+    worker = SimpleNamespace(symbol_snapshot=lambda symbol: snapshot)
+    monkeypatch.setattr(svc, "get_live_prediction_service", lambda: worker)
+
+    results = svc.build_model_results("AAPL", {})
+    by_name = {result["name"]: result for result in results}
+
+    buy_result = by_name["tp_0p75_sl_0p35"]
+    wait_result = by_name["tp_1_sl_0p5"]
+    assert buy_result["signal"] == "BUY"
+    assert buy_result["score"] >= 0.5
+    assert wait_result["signal"] == "WAIT"
+    assert wait_result["score"] < 0.5
+    assert buy_result["score"] > wait_result["score"]
 
 
 # --- normalization / validation -------------------------------------------------

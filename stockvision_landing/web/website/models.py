@@ -65,7 +65,7 @@ class User(UserMixin, db.Model):
     bug_reports = db.relationship(
         "BugReport",
         back_populates="user",
-        cascade="all, delete-orphan",
+        passive_deletes=True,
         lazy=True,
     )
     account_tokens = db.relationship(
@@ -533,11 +533,13 @@ class SymbolRequest(db.Model):
 
 
 class BugReport(db.Model):
-    """Persist one authenticated user's support request and resolution state.
+    """Persist one support request and its retained resolution state.
 
     The user/timestamp pair is the natural record key requested by the
     product. ``id`` remains as an internal surrogate identifier so admin
-    actions and notification source references use stable, short URLs.
+    actions and notification source references use stable, short URLs. If the
+    reporting account is later deleted, ``user_id`` becomes ``NULL`` while the
+    report text and resolution history remain available to administrators.
     """
 
     __table_args__ = (
@@ -558,7 +560,12 @@ class BugReport(db.Model):
     )
 
     id = db.Column(db.Integer, primary_key=True)
-    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     idempotency_key = db.Column(db.String(64), nullable=False)
     description = db.Column(db.Text, nullable=False)
     page_url = db.Column(db.String(2048), nullable=False, default="")

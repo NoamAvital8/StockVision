@@ -32,6 +32,94 @@ def test_calibrated_display_score_clamps_to_unit_interval():
     assert svc.calibrated_display_score(-10.0, 0.1, 0.9) == 0.0
 
 
+# --- signal_display_score ------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("meta_score", "cutoff", "expected"),
+    [
+        (0.0, 0.8, 0.0),
+        (0.4, 0.8, 0.25),
+        (0.8, 0.8, 0.5),
+        (0.9, 0.8, 0.75),
+        (1.0, 0.8, 1.0),
+        (1.0, 1.0, 0.5),
+    ],
+)
+def test_signal_display_score_maps_every_cutoff_to_common_buy_boundary(
+    meta_score,
+    cutoff,
+    expected,
+):
+    """Map valid WAIT and BUY outputs to opposite sides of 50 percent.
+
+    :param meta_score: Deterministic model output under test.
+    :param cutoff: Deterministic strategy threshold under test.
+    :param expected: Expected threshold-relative score.
+    :return: Nothing. The normalized score is compared exactly or closely.
+    """
+    assert svc.signal_display_score(meta_score, cutoff) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize(
+    ("meta_score", "cutoff"),
+    [
+        (None, 0.5),
+        ("0.7", 0.5),
+        (True, 0.5),
+        (float("nan"), 0.5),
+        (float("inf"), 0.5),
+        (-0.1, 0.5),
+        (1.1, 0.5),
+        (0.7, 0.0),
+        (0.7, 1.1),
+    ],
+)
+def test_signal_display_score_rejects_invalid_values(meta_score, cutoff):
+    """Reject malformed values before any arithmetic or BUY classification.
+
+    :param meta_score: Invalid raw score candidate.
+    :param cutoff: Invalid or accompanying cutoff candidate.
+    :return: Nothing. Invalid input produces no score and never a BUY signal.
+    """
+    assert svc.signal_display_score(meta_score, cutoff) is None
+    assert svc.prediction_is_buy(meta_score, cutoff) is False
+
+
+def test_snapshot_recomputes_stale_buy_boolean_from_score_and_cutoff(tmp_path):
+    """Never expose a persisted BUY Boolean that contradicts model numbers.
+
+    :param tmp_path: Isolated state-file location for the service.
+    :return: Nothing. Both positive and negative contradictions are corrected.
+    """
+    service = svc.LivePredictionService(
+        project_root=tmp_path,
+        state_path=tmp_path / "prediction.json",
+    )
+    service._predictions = {
+        "AAPL": {
+            "pairs": {
+                "tp_0p75_sl_0p35": {
+                    "meta_score": 0.9,
+                    "cutoff": 0.8,
+                    "buy": False,
+                },
+                "tp_1_sl_0p5": {
+                    "meta_score": 0.7,
+                    "cutoff": 0.8,
+                    "buy": True,
+                },
+            }
+        }
+    }
+
+    pairs = service.symbol_snapshot("AAPL")["pairs"]
+
+    assert pairs["tp_0p75_sl_0p35"]["buy"] is True
+    assert pairs["tp_0p75_sl_0p35"]["display_score"] >= 0.5
+    assert pairs["tp_1_sl_0p5"]["buy"] is False
+    assert pairs["tp_1_sl_0p5"]["display_score"] < 0.5
+
+
 # --- _environment_bool ----------------------------------------------------------
 
 def test_environment_bool_uses_default_when_unset(monkeypatch):

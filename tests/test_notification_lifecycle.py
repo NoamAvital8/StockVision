@@ -135,11 +135,33 @@ def test_prediction_publication_drives_price_and_watchlist_buy_events(app) -> No
         db.session.commit()
 
         initial = notification_service.evaluate_prediction_publication(
-            {"AAPL": {"close": 90, "pairs": {"primary": {"buy": False}}}},
+            {
+                "AAPL": {
+                    "close": 90,
+                    "pairs": {
+                        "primary": {
+                            "meta_score": 0.4,
+                            "cutoff": 0.5,
+                            "buy": True,
+                        }
+                    },
+                }
+            },
             first_observation,
         )
         triggered = notification_service.evaluate_prediction_publication(
-            {"AAPL": {"close": 110, "pairs": {"primary": {"buy": True}}}},
+            {
+                "AAPL": {
+                    "close": 110,
+                    "pairs": {
+                        "primary": {
+                            "meta_score": 0.6,
+                            "cutoff": 0.5,
+                            "buy": False,
+                        }
+                    },
+                }
+            },
             first_observation + timedelta(minutes=5),
         )
 

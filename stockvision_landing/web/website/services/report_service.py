@@ -133,17 +133,18 @@ def normalize_resolution_note(value: object | None) -> str | None:
 def mark_bug_report_fixed(
     report_id: int,
     resolution_note: object | None = None,
-) -> tuple[BugReport, NotificationEvent]:
+) -> tuple[BugReport, NotificationEvent | None]:
     """Close one open report and queue its owner's durable notification.
 
-    Resolution state and the notification outbox entry commit in one database
-    transaction. Delivery selects Web Push when the user has an active
-    subscription and otherwise uses email, matching forum/system notification
-    behavior.
+    Resolution state and, for an existing account, the notification outbox
+    entry commit in one database transaction. A retained report whose owner
+    deleted their account is still closed successfully without attempting an
+    impossible notification.
 
     :param report_id: Internal report identifier selected by an administrator.
     :param resolution_note: Optional plain-text answer shown to the reporter.
-    :return: The fixed report and queued user notification event.
+    :return: The fixed report and queued notification event, or ``None`` when
+        the reporting account was deleted.
     :raises ReportNotFoundError: If no report has the supplied identifier.
     :raises ReportAlreadyFixedError: If the report was previously closed.
     :raises ReportPersistenceError: If resolution and notification cannot be
@@ -174,34 +175,38 @@ def mark_bug_report_fixed(
     report.closed_at = closed_at
     report.resolution_note = normalized_note
     try:
-        channel = (
-            notification_service.WEB_PUSH_CHANNEL
-            if notification_service.user_has_active_push_subscription(report.user_id)
-            else notification_service.EMAIL_CHANNEL
-        )
-        notification_body = "הפנייה ששלחת לצוות StockVision סומנה כטופלה."
-        if normalized_note is not None:
-            notification_body += f"\nהערת הצוות: {normalized_note}"
-        payload: dict[str, object] = {
-            "bug_report_id": report.id,
-            "closed_at": closed_at.isoformat(),
-        }
-        if normalized_note is not None:
-            payload["resolution_note"] = normalized_note
-        event = notification_service.queue_notification_event(
-            user_id=report.user_id,
-            event_type=notification_service.BUG_REPORT_FIXED_EVENT,
-            idempotency_key=f"bug-report-fixed:{report.id}",
-            title="הפנייה שלך טופלה",
-            body=notification_body,
-            target_url="/notifications",
-            channels=(channel,),
-            source_type="bug_report",
-            source_id=str(report.id),
-            payload=payload,
-            fallback_email_when_push_unavailable=True,
-            commit=False,
-        )
+        event = None
+        if report.user_id is not None:
+            channel = (
+                notification_service.WEB_PUSH_CHANNEL
+                if notification_service.user_has_active_push_subscription(
+                    report.user_id
+                )
+                else notification_service.EMAIL_CHANNEL
+            )
+            notification_body = "הפנייה ששלחת לצוות StockVision סומנה כטופלה."
+            if normalized_note is not None:
+                notification_body += f"\nהערת הצוות: {normalized_note}"
+            payload: dict[str, object] = {
+                "bug_report_id": report.id,
+                "closed_at": closed_at.isoformat(),
+            }
+            if normalized_note is not None:
+                payload["resolution_note"] = normalized_note
+            event = notification_service.queue_notification_event(
+                user_id=report.user_id,
+                event_type=notification_service.BUG_REPORT_FIXED_EVENT,
+                idempotency_key=f"bug-report-fixed:{report.id}",
+                title="הפנייה שלך טופלה",
+                body=notification_body,
+                target_url="/notifications",
+                channels=(channel,),
+                source_type="bug_report",
+                source_id=str(report.id),
+                payload=payload,
+                fallback_email_when_push_unavailable=True,
+                commit=False,
+            )
         db.session.commit()
     except (SQLAlchemyError, notification_service.NotificationDomainError) as exc:
         db.session.rollback()

@@ -4,6 +4,7 @@ import atexit
 import copy
 import json
 import logging
+import math
 import os
 import sys
 import threading
@@ -11,6 +12,7 @@ import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from numbers import Real
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -129,12 +131,79 @@ def calibrated_display_score(
     cutoff: float | None,
     precision_at_cutoff: float | None,
 ) -> float | None:
-    if meta_score is None or cutoff is None or precision_at_cutoff is None:
+    """Return the legacy historical-precision estimate for one strategy.
+
+    This metric is useful only inside a single strategy because each strategy
+    has a different measured precision at its cutoff. It must not be used to
+    rank BUY and WAIT results across strategies; use
+    :func:`signal_display_score` for that user-facing comparison.
+
+    :param meta_score: Meta-model output for the symbol and strategy.
+    :param cutoff: Strategy-specific deployed BUY threshold.
+    :param precision_at_cutoff: Measured test precision at that threshold.
+    :return: Clamped historical-precision estimate, or ``None`` for invalid
+        or missing numeric input.
+    """
+    values = (meta_score, cutoff, precision_at_cutoff)
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, Real)
+        or not math.isfinite(float(value))
+        for value in values
+    ):
         return None
-    if cutoff <= 0:
+    if float(cutoff) <= 0:
         return None
     scaled = float(meta_score) * float(precision_at_cutoff) / float(cutoff)
     return max(0.0, min(1.0, scaled))
+
+
+def signal_display_score(
+    meta_score: object,
+    cutoff: object,
+) -> float | None:
+    """Normalize one strategy result around the shared 50% BUY boundary.
+
+    Raw meta-model scores cannot be compared across strategies because their
+    deployed cutoffs differ. This piecewise linear mapping puts the cutoff at
+    exactly ``0.5`` for every strategy, maps valid WAIT values below ``0.5``,
+    and maps valid BUY values to ``0.5`` or above. The result is a relative
+    signal-strength score, not a probability of profit.
+
+    :param meta_score: Numeric meta-model output in the inclusive 0-1 range.
+    :param cutoff: Numeric BUY threshold in the inclusive 0-1 range and above
+        zero.
+    :return: Comparable signal strength in the inclusive 0-1 range, or
+        ``None`` for Boolean, non-numeric, non-finite, or out-of-range input.
+    """
+    if any(
+        isinstance(value, bool)
+        or not isinstance(value, Real)
+        or not math.isfinite(float(value))
+        for value in (meta_score, cutoff)
+    ):
+        return None
+    score = float(meta_score)
+    threshold = float(cutoff)
+    if not 0 <= score <= 1 or not 0 < threshold <= 1:
+        return None
+    if score < threshold:
+        return 0.5 * score / threshold
+    if threshold == 1:
+        return 0.5
+    return 0.5 + 0.5 * (score - threshold) / (1 - threshold)
+
+
+def prediction_is_buy(meta_score: object, cutoff: object) -> bool:
+    """Return whether valid model output reaches its strategy BUY cutoff.
+
+    :param meta_score: Candidate meta-model output.
+    :param cutoff: Candidate deployed strategy threshold.
+    :return: ``True`` only for valid values whose normalized signal score is
+        at least the common 50% BUY boundary.
+    """
+    score = signal_display_score(meta_score, cutoff)
+    return bool(score is not None and score >= 0.5)
 
 
 def resolve_project_root() -> Path:
@@ -330,77 +399,110 @@ class LivePredictionService:
             }
 
     def prediction_summary_snapshot(self) -> dict[str, object]:
+        """Return comparable stock-level scores and derived BUY symbols.
+
+        :return: Detached status, raw maximum meta scores, threshold-relative
+            display scores, and symbols with at least one strategy at or above
+            its own cutoff.
+        """
         self._refresh_external_snapshot()
         with self._lock:
             meta_scores: dict[str, float] = {}
             display_scores: dict[str, float] = {}
-            buy_symbols = sorted(
-                symbol
-                for symbol, prediction in self._predictions.items()
-                if any(
-                    bool(pair.get("buy"))
-                    for pair in prediction.get("pairs", {}).values()
-                )
-            )
+            buy_symbols = []
             for symbol, prediction in self._predictions.items():
+                if not isinstance(prediction, Mapping):
+                    continue
+                raw_pairs = prediction.get("pairs", {})
+                pairs = raw_pairs if isinstance(raw_pairs, Mapping) else {}
+                valid_pairs = [
+                    pair for pair in pairs.values() if isinstance(pair, Mapping)
+                ]
+                if any(
+                    prediction_is_buy(
+                        pair.get("meta_score"),
+                        pair.get("cutoff"),
+                    )
+                    for pair in valid_pairs
+                ):
+                    buy_symbols.append(symbol)
                 scores = [
                     float(pair["meta_score"])
-                    for pair in prediction.get("pairs", {}).values()
-                    if pair.get("meta_score") is not None
+                    for pair in valid_pairs
+                    if signal_display_score(
+                        pair.get("meta_score"),
+                        pair.get("cutoff"),
+                    )
+                    is not None
                 ]
                 if scores:
                     meta_scores[symbol] = max(scores)
-                calibrated_scores = []
-                for pair_name, pair in prediction.get("pairs", {}).items():
-                    spec = PAIR_SPEC_BY_NAME.get(pair_name)
-                    display_score = calibrated_display_score(
+                normalized_scores = []
+                for pair in valid_pairs:
+                    display_score = signal_display_score(
                         pair.get("meta_score"),
                         pair.get("cutoff"),
-                        (
-                            pair.get("precision_at_cutoff")
-                            if pair.get("precision_at_cutoff") is not None
-                            else (
-                                spec.precision_at_cutoff
-                                if spec is not None
-                                else None
-                            )
-                        ),
                     )
                     if display_score is not None:
-                        calibrated_scores.append(
-                            (display_score, bool(pair.get("buy")))
+                        normalized_scores.append(
+                            (
+                                display_score,
+                                prediction_is_buy(
+                                    pair.get("meta_score"),
+                                    pair.get("cutoff"),
+                                ),
+                            )
                         )
-                if calibrated_scores:
+                if normalized_scores:
                     buy_scores = [
                         score
-                        for score, is_buy in calibrated_scores
+                        for score, is_buy in normalized_scores
                         if is_buy
                     ]
                     display_scores[symbol] = max(
                         buy_scores
-                        or [score for score, _ in calibrated_scores]
+                        or [score for score, _ in normalized_scores]
                     )
             return {
                 "status": copy.deepcopy(self._status),
-                "buy_symbols": buy_symbols,
+                "buy_symbols": sorted(buy_symbols),
                 "meta_scores": meta_scores,
                 "display_scores": display_scores,
             }
 
     @staticmethod
     def _prediction_with_display_scores(prediction):
-        if prediction is None:
+        """Return a detached prediction with safe, derived presentation data.
+
+        :param prediction: Stored symbol prediction or ``None``.
+        :return: Deep-copied prediction whose BUY flags and comparable display
+            scores are derived from each pair's raw score and cutoff.
+        """
+        if not isinstance(prediction, Mapping):
             return None
-        payload = copy.deepcopy(prediction)
-        for pair_name, pair in payload.get("pairs", {}).items():
-            spec = PAIR_SPEC_BY_NAME.get(pair_name)
-            if spec is None:
+        payload = copy.deepcopy(dict(prediction))
+        raw_pairs = payload.get("pairs", {})
+        if not isinstance(raw_pairs, dict):
+            payload["pairs"] = {}
+            return payload
+        for pair_name, pair in raw_pairs.items():
+            if not isinstance(pair, dict):
                 continue
-            pair["precision_at_cutoff"] = spec.precision_at_cutoff
-            pair["display_score"] = calibrated_display_score(
+            spec = PAIR_SPEC_BY_NAME.get(pair_name)
+            if spec is not None:
+                pair["precision_at_cutoff"] = spec.precision_at_cutoff
+                pair["precision_score"] = calibrated_display_score(
+                    pair.get("meta_score"),
+                    pair.get("cutoff"),
+                    spec.precision_at_cutoff,
+                )
+            pair["display_score"] = signal_display_score(
                 pair.get("meta_score"),
                 pair.get("cutoff"),
-                spec.precision_at_cutoff,
+            )
+            pair["buy"] = prediction_is_buy(
+                pair.get("meta_score"),
+                pair.get("cutoff"),
             )
         return payload
 
@@ -716,12 +818,19 @@ class LivePredictionService:
                     "meta_score": score,
                     "cutoff": float(record["cutoff"]),
                     "precision_at_cutoff": spec.precision_at_cutoff,
-                    "display_score": calibrated_display_score(
+                    "precision_score": calibrated_display_score(
                         score,
                         float(record["cutoff"]),
                         spec.precision_at_cutoff,
                     ),
-                    "buy": bool(record["buy"]),
+                    "display_score": signal_display_score(
+                        score,
+                        float(record["cutoff"]),
+                    ),
+                    "buy": prediction_is_buy(
+                        score,
+                        float(record["cutoff"]),
+                    ),
                     "entry_close": close_prices[symbol],
                     "tp_price": close_prices[symbol] * (1 + spec.tp_pct / 100),
                     "sl_price": close_prices[symbol] * (1 - spec.sl_pct / 100),

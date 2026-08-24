@@ -75,11 +75,11 @@
             <span>תוצאת המודל</span>
             <strong class="{{ prediction.signal_class }}">{{ prediction.label }}</strong>
             {% if prediction.available %}
-            <small>ביטחון מכויל: {{ prediction.confidence_display }}</small>
+            <small>עוצמת אות יחסית: {{ prediction.confidence_display }} (סף BUY: 50%)</small>
             <div
               class="confidence-ring"
               style="--confidence-angle: {{ prediction.confidence_angle }}deg"
-              aria-label="רמת ביטחון {{ prediction.confidence_display }}"
+              aria-label="עוצמת אות יחסית {{ prediction.confidence_display }}"
             >
               <b>{{ prediction.confidence_display }}</b>
               <span>{% if prediction.is_stale %}מודל שמור{% else %}מודל עדכני{% endif %}</span>

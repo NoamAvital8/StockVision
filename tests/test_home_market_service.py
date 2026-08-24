@@ -293,7 +293,14 @@ def test_model_result_age_controls_fresh_or_saved_label(
     generated_at = pd.Timestamp.now(tz="UTC") - pd.Timedelta(minutes=age_minutes)
     worker_snapshot = {
         "generated_at": generated_at.isoformat(),
-        "pairs": {"pair": {"display_score": 0.72, "buy": True}},
+        "pairs": {
+            "pair": {
+                "meta_score": 0.72,
+                "cutoff": 0.5,
+                "display_score": 0.1,
+                "buy": False,
+            }
+        },
     }
     worker = SimpleNamespace(symbol_snapshot=lambda symbol: worker_snapshot)
     monkeypatch.setattr(
@@ -320,7 +327,14 @@ def test_model_result_without_generation_time_is_unavailable(
     """
     worker_snapshot = {
         "generated_at": None,
-        "pairs": {"pair": {"display_score": 0.72, "buy": True}},
+        "pairs": {
+            "pair": {
+                "meta_score": 0.72,
+                "cutoff": 0.5,
+                "display_score": 0.1,
+                "buy": False,
+            }
+        },
     }
     worker = SimpleNamespace(symbol_snapshot=lambda symbol: worker_snapshot)
     monkeypatch.setattr(

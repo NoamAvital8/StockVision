@@ -15,6 +15,8 @@ from .live_prediction_service import (
     BASE_MODEL_NAMES,
     LIVE_PAIR_SPECS,
     calibrated_display_score,
+    prediction_is_buy,
+    signal_display_score,
 )
 from .live_prediction_service import get_live_prediction_service
 from .symbol_service import get_active_symbols
@@ -447,6 +449,15 @@ def build_stock_context(symbol, period=DEFAULT_RANGE):
 
 
 def build_model_results(symbol, price_summary):
+    """Build safe, comparable live-model presentation rows for one stock.
+
+    :param symbol: Requested stock symbol whose worker snapshot is read.
+    :param price_summary: Current price presentation retained for the caller's
+        established contract.
+    :return: One result per deployed strategy, with BUY derived from the raw
+        meta score and strategy cutoff and a shared 50% signal boundary.
+    """
+    del price_summary
     snapshot = get_live_prediction_service().symbol_snapshot(symbol)
     snapshot_pairs = snapshot.get("pairs", {}) if snapshot else {}
     results = []
@@ -462,21 +473,16 @@ def build_model_results(symbol, price_summary):
         prediction = snapshot_pairs.get(spec.name)
         meta_score = safe_float(prediction.get("meta_score")) if prediction else None
         cutoff = safe_float(prediction.get("cutoff")) if prediction else None
-        score = (
-            safe_float(prediction.get("display_score"))
-            if prediction
-            else None
+        score = signal_display_score(meta_score, cutoff)
+        precision_score = calibrated_display_score(
+            meta_score,
+            cutoff,
+            spec.precision_at_cutoff,
         )
-        if score is None:
-            score = calibrated_display_score(
-                meta_score,
-                cutoff,
-                spec.precision_at_cutoff,
-            )
         entry_close = safe_float(prediction.get("entry_close")) if prediction else None
         tp_price = safe_float(prediction.get("tp_price")) if prediction else None
         sl_price = safe_float(prediction.get("sl_price")) if prediction else None
-        is_buy = bool(prediction.get("buy")) if prediction else False
+        is_buy = prediction_is_buy(meta_score, cutoff)
         signal = "BUY" if is_buy else ("WAIT" if prediction else "PENDING")
         base_scores = []
         for model_name in BASE_MODEL_NAMES:
@@ -503,10 +509,19 @@ def build_model_results(symbol, price_summary):
                 "score_pct": round(score * 100, 2) if score is not None else 0,
                 "score_display": f"{score * 100:.2f}%" if score is not None else "-",
                 "meta_score": meta_score,
+                "meta_score_display": (
+                    f"{meta_score * 100:.2f}%" if meta_score is not None else "-"
+                ),
                 "cutoff": cutoff,
                 "cutoff_display": f"{cutoff * 100:.2f}%" if cutoff is not None else "-",
                 "precision_at_cutoff": spec.precision_at_cutoff,
                 "precision_at_cutoff_display": f"{spec.precision_at_cutoff * 100:.2f}%",
+                "precision_score": precision_score,
+                "precision_score_display": (
+                    f"{precision_score * 100:.2f}%"
+                    if precision_score is not None
+                    else "-"
+                ),
                 "signal": signal,
                 "signal_class": "positive" if is_buy else "muted",
                 "pair_display": f"TP +{spec.tp_pct:g}% / SL -{spec.sl_pct:g}%",

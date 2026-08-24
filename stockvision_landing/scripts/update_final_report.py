@@ -8,6 +8,7 @@ from io import BytesIO
 from pathlib import Path
 from pathlib import PurePosixPath
 import re
+import tempfile
 import zipfile
 from xml.etree import ElementTree
 
@@ -285,6 +286,32 @@ def replace_exact_paragraph(
         )
 
 
+def replace_versioned_paragraph(
+    document: DocumentType,
+    versions: tuple[str, ...],
+) -> None:
+    """Replace exactly one known historical paragraph with its latest version.
+
+    :param document: Loaded report containing one supported text version.
+    :param versions: Ordered original, intermediate, and final paragraph texts.
+    :return: Nothing after normalizing the matched paragraph to the final text.
+    :raises ValueError: If no version or more than one version is present.
+    """
+    if len(versions) < 2 or len(set(versions)) != len(versions):
+        raise ValueError("Paragraph versions must contain distinct history.")
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if paragraph.text in versions
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            "Expected exactly one known paragraph version, found "
+            f"{len(matches)} for {versions[0][:80]}"
+        )
+    matches[0].text = versions[-1]
+
+
 def replace_text_everywhere(
     document: DocumentType,
     old_text: str,
@@ -453,6 +480,24 @@ def has_update_appendix(document: DocumentType) -> bool:
     return len(matches) == 1
 
 
+def has_account_signal_update(document: DocumentType) -> bool:
+    """Return whether the account/signal correction section already exists.
+
+    :param document: Loaded final report whose headings are inspected.
+    :return: ``True`` when exactly one generated C.4 heading exists.
+    :raises ValueError: If the heading is duplicated.
+    """
+    heading = "C.4 Account deletion and BUY-signal correction"
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if paragraph.text == heading and paragraph.style.name == "Heading 2"
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Found {len(matches)} C.4 account/signal headings.")
+    return len(matches) == 1
+
+
 def set_cell_fill(cell: object, color: str) -> None:
     """Apply a solid background color to one Word table cell.
 
@@ -617,6 +662,104 @@ def add_update_appendix(
         document.add_paragraph(point, style="List Bullet")
 
 
+def add_account_signal_update(
+    document: DocumentType,
+    result_text: str,
+) -> None:
+    """Append current account-deletion and BUY-correctness evidence.
+
+    :param document: Existing commented report receiving a minimal new section.
+    :param result_text: Exact successful full-suite result for the working tree.
+    :return: Nothing after adding behavior, failure handling, tests, and CI
+        evidence without modifying existing reviewer comments.
+    """
+    document.add_page_break()
+    document.add_heading(
+        "C.4 Account deletion and BUY-signal correction",
+        level=2,
+    )
+    document.add_paragraph(
+        "Authenticated users can now open Account Settings from their username "
+        "and permanently delete their account only after supplying the current "
+        "password and exact username. Personal credentials, sessions, tokens, "
+        "watchlists, rules, push subscriptions, notifications, symbol requests, "
+        "forum posts/comments/reactions/quota rows and generated forum images "
+        "are removed. The final administrator is protected from self-deletion."
+    )
+    document.add_paragraph(
+        "Support requests are intentionally retained for the team audit trail. "
+        "Their user foreign key becomes NULL through ON DELETE SET NULL, and the "
+        "admin UI shows Deleted account without the former username or email. An "
+        "admin may still close the request and record an optional note/time, but "
+        "no notification is queued when no owner account exists."
+    )
+    document.add_paragraph(
+        "The reported BUY inconsistency came from comparing unlike historical-"
+        "precision displays across two TP/SL strategies with different raw "
+        "cutoffs. The UI now presents a threshold-relative Signal Score: every "
+        "strategy cutoff maps to 50%, WAIT is below 50%, and BUY is at least "
+        "50%. This is relative signal strength, not profit probability. The "
+        "snapshot, APIs, stock list/detail, homepage and notification publisher "
+        "all derive BUY from meta_score >= cutoff and ignore a contradictory "
+        "saved Boolean."
+    )
+
+    table = document.add_table(rows=1, cols=3)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.style = "Table Grid"
+    headings = ("Change", "Positive evidence", "Negative / regression evidence")
+    for index, heading in enumerate(headings):
+        cell = table.rows[0].cells[index]
+        cell.text = heading
+        set_cell_fill(cell, NAVY)
+        for run in cell.paragraphs[0].runs:
+            run.bold = True
+            run.font.color.rgb = RGBColor(255, 255, 255)
+            run.font.size = Pt(8)
+    repeat_table_header(table.rows[0])
+    rows = (
+        (
+            "Account deletion",
+            "Successful deletion removes the complete owned data/file graph, logs out the browser, preserves anonymous support, and allows later administrative closure.",
+            "400 invalid text/confirmation, 403 wrong password, 409 final admin, 503 database rollback, anonymous report queues no notification.",
+        ),
+        (
+            "BUY correctness",
+            "Boundary and ranking tests prove every BUY score is at least 50% across unlike strategy cutoffs and every WAIT score is below it.",
+            "Boolean contradictions, non-numeric/Boolean/non-finite/out-of-range values, and a higher-raw-WAIT versus lower-raw-BUY regression are covered.",
+        ),
+    )
+    for values in rows:
+        row = table.add_row()
+        for index, value in enumerate(values):
+            cell = row.cells[index]
+            cell.text = value
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            if index == 0:
+                set_cell_fill(cell, PALE_BLUE)
+            for paragraph in cell.paragraphs:
+                paragraph.paragraph_format.space_after = Pt(2)
+                for run in paragraph.runs:
+                    run.font.size = Pt(7.5)
+                    if index == 0:
+                        run.bold = True
+                        run.font.color.rgb = RGBColor.from_string(NAVY)
+        row.cells[0].width = Inches(1.2)
+        row.cells[1].width = Inches(2.65)
+        row.cells[2].width = Inches(2.65)
+
+    evidence = document.add_paragraph()
+    evidence.add_run("Verified evidence. ").bold = True
+    evidence.add_run(
+        f"python -m pytest -q completed with {result_text}. The focused "
+        "account-deletion/support-retention set also passed against an isolated "
+        "PostgreSQL 17 container. CI checks nullable support ownership and the "
+        "SET NULL delete rule. requirements.txt is unchanged because the "
+        "implementation uses the existing Flask, SQLAlchemy and prediction "
+        "dependencies."
+    )
+
+
 def build_updated_report(arguments: argparse.Namespace) -> Path:
     """Load the current report, update stale evidence, and save a review copy.
 
@@ -644,6 +787,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     )
     collected = arguments.passed + arguments.skipped
     appendix_exists = has_update_appendix(document)
+    account_signal_update_exists = has_account_signal_update(document)
     ensure_contents_entry(document)
     replace_unique_prefixed_paragraph(
         document,
@@ -683,10 +827,24 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         f"Counts are pytest collection counts, including parameterized cases. Total collected: {collected}; current execution: {arguments.passed} passed and {arguments.skipped} intentionally skipped.",
     )
 
+    warning_fragments = (
+        "warnings are SQLAlchemy identity",
+        "warnings are non-failing SQLAlchemy warnings",
+    )
+    warning_fragment = next(
+        (
+            fragment
+            for fragment in warning_fragments
+            if any(fragment in paragraph.text for paragraph in document.paragraphs)
+        ),
+        None,
+    )
+    if warning_fragment is None:
+        raise ValueError("Could not find the generated SQLAlchemy warning paragraph.")
     replace_unique_containing_paragraph(
         document,
-        "warnings are SQLAlchemy identity",
-        f"The {arguments.warnings} warnings are SQLAlchemy identity-state warnings raised intentionally while duplicate forum reaction tests exercise composite-key collisions. The assertions confirm composite-key invariants and controlled route outcomes; the warnings do not represent failed tests or silent data corruption.",
+        warning_fragment,
+        f"The {arguments.warnings} warnings are non-failing SQLAlchemy warnings from deliberate concurrent or duplicate forum-reaction tests. They report either an expected composite-key identity collision or a zero-row delete because another request completed the same toggle first. The assertions confirm the final database invariants and controlled route outcomes; the warnings do not represent failed tests or silent data corruption.",
     )
 
     replace_exact_paragraph(
@@ -694,22 +852,59 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image.",
         "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after deletion.",
     )
-    replace_exact_paragraph(
+    replace_versioned_paragraph(
         document,
-        "Authenticated users submit 10-4,000-character plain-text reports. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators see open reports and can atomically mark one fixed, record the close time and queue an owner notification.",
-        "Authenticated users submit 10-4,000-character plain-text reports and may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification.",
+        (
+            "Authenticated users submit 10-4,000-character plain-text reports. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators see open reports and can atomically mark one fixed, record the close time and queue an owner notification.",
+            "Authenticated users submit 10-4,000-character plain-text reports and may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification.",
+            "Authenticated users submit 10-4,000-character plain-text reports and may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification. If the owner deletes the account, the report remains with a NULL owner and Deleted account label; closure still succeeds without queuing a notification.",
+        ),
     )
     replace_exact_paragraph(
         document,
         "The application initializes a public-only seed/schema, exposes liveness and component-aware readiness, returns a stable JSON error envelope when JSON is preferred, and provides responsive desktop/tablet/phone layouts. Logged-in users do not see the registration CTA; authenticated navigation remains aligned.",
         "The application initializes a public-only seed/schema, exposes liveness and component-aware readiness, returns a stable JSON error envelope when JSON is preferred, and provides responsive desktop/tablet/phone layouts. Logged-in users do not see the registration CTA; authenticated navigation remains aligned. The homepage now renders only allowlisted real/stale-real Yahoo Finance values or an explicit unavailable state, never legacy mock prices or indexes.",
     )
+    replace_exact_paragraph(
+        document,
+        "Registration first requires a Cloudflare Turnstile browser challenge and mandatory server-side Siteverify acceptance when the protection is enabled, then hashes the password and queues a verification email. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration.",
+        "Registration first requires a Cloudflare Turnstile browser challenge and mandatory server-side Siteverify acceptance when the protection is enabled, then hashes the password and queues a verification email. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration. A signed-in user may permanently delete the account only after current-password and exact-username confirmation; personal data is removed while support history is anonymized and retained.",
+    )
+    replace_exact_paragraph(
+        document,
+        "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. Publication creates an event only when the prior signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
+        "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. BUY is derived from each strategy's raw meta score and cutoff, and the user-facing Signal Score maps every cutoff to a shared 50% boundary so unlike strategies can be ranked correctly. Publication creates an event only when the prior derived signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
+    )
     if not appendix_exists:
         add_update_appendix(document, result_text)
+    if not account_signal_update_exists:
+        add_account_signal_update(document, result_text)
+    replace_unique_prefixed_paragraph(
+        document,
+        "Verified evidence.",
+        f"Verified evidence. python -m pytest -q completed with {result_text}. The focused account-deletion/support-retention set also passed against an isolated PostgreSQL 17 container. CI checks nullable support ownership and the SET NULL delete rule. requirements.txt is unchanged because the implementation uses the existing Flask, SQLAlchemy and prediction dependencies.",
+    )
     output.parent.mkdir(parents=True, exist_ok=True)
-    document.save(output)
-    restore_comment_metadata_parts(source, output)
-    verify_comments_preserved(source, output)
+    comment_source = source
+    temporary_comment_source: Path | None = None
+    if source == output:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            suffix=".docx",
+            prefix="stockvision-comment-source-",
+            dir=output.parent,
+            delete=False,
+        ) as temporary_file:
+            temporary_file.write(source.read_bytes())
+            temporary_comment_source = Path(temporary_file.name)
+        comment_source = temporary_comment_source
+    try:
+        document.save(output)
+        restore_comment_metadata_parts(comment_source, output)
+        verify_comments_preserved(comment_source, output)
+    finally:
+        if temporary_comment_source is not None:
+            temporary_comment_source.unlink(missing_ok=True)
     return output
 
 

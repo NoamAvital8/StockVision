@@ -25,6 +25,7 @@ from ..models import (
     Watchlist,
     utc_now,
 )
+from .live_prediction_service import prediction_is_buy
 
 
 MAX_STOCK_NOTIFICATIONS = 10
@@ -740,7 +741,11 @@ def evaluate_prediction_publication(
                     "Published prediction pairs must be a mapping."
                 )
             is_buy = any(
-                isinstance(pair, Mapping) and bool(pair.get("buy"))
+                isinstance(pair, Mapping)
+                and prediction_is_buy(
+                    pair.get("meta_score"),
+                    pair.get("cutoff"),
+                )
                 for pair in pairs.values()
             )
             events.extend(

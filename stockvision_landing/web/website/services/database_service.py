@@ -700,11 +700,174 @@ def ensure_bug_report_schema() -> None:
         db.session.execute(
             text("ALTER TABLE bug_report ADD COLUMN resolution_note TEXT")
         )
+    db.session.commit()
+
+    schema = inspect(db.engine)
+    if _bug_report_user_link_requires_upgrade(schema):
+        if dialect == "sqlite":
+            _rebuild_sqlite_bug_report_table()
+        elif dialect == "postgresql":
+            _upgrade_postgresql_bug_report_user_link(schema)
+        else:
+            raise DatabaseInitializationError(
+                "Bug-report account deletion migration supports SQLite and PostgreSQL."
+            )
+
     db.session.execute(
         text(
             "CREATE UNIQUE INDEX IF NOT EXISTS "
             "uq_bug_report_user_created_at "
             "ON bug_report(user_id, created_at)"
         )
+    )
+    db.session.commit()
+
+
+def _bug_report_user_link_requires_upgrade(schema: object) -> bool:
+    """Return whether support rows cannot yet survive account deletion.
+
+    :param schema: SQLAlchemy inspector for the active runtime database.
+    :return: ``True`` when ``user_id`` is non-null or lacks ``ON DELETE SET NULL``.
+    """
+    columns = {
+        column["name"]: column
+        for column in schema.get_columns("bug_report")
+    }
+    user_column = columns.get("user_id")
+    if user_column is None or not bool(user_column.get("nullable")):
+        return True
+    for foreign_key in schema.get_foreign_keys("bug_report"):
+        if (
+            tuple(foreign_key.get("constrained_columns") or ()) == ("user_id",)
+            and foreign_key.get("referred_table") == "user"
+        ):
+            on_delete = str(
+                (foreign_key.get("options") or {}).get("ondelete") or ""
+            ).upper()
+            return on_delete != "SET NULL"
+    return True
+
+
+def _upgrade_postgresql_bug_report_user_link(schema: object) -> None:
+    """Make PostgreSQL support ownership nullable with delete-to-null behavior.
+
+    :param schema: SQLAlchemy inspector captured before the schema mutation.
+    :return: Nothing after replacing the ownership foreign key transactionally.
+    :raises sqlalchemy.exc.SQLAlchemyError: If PostgreSQL rejects the migration.
+    """
+    preparer = db.engine.dialect.identifier_preparer
+    for foreign_key in schema.get_foreign_keys("bug_report"):
+        if (
+            tuple(foreign_key.get("constrained_columns") or ()) != ("user_id",)
+            or foreign_key.get("referred_table") != "user"
+        ):
+            continue
+        constraint_name = foreign_key.get("name")
+        if constraint_name:
+            db.session.execute(
+                text(
+                    "ALTER TABLE bug_report DROP CONSTRAINT "
+                    f"{preparer.quote(str(constraint_name))}"
+                )
+            )
+    db.session.execute(
+        text("ALTER TABLE bug_report ALTER COLUMN user_id DROP NOT NULL")
+    )
+    db.session.execute(
+        text(
+            "ALTER TABLE bug_report ADD CONSTRAINT "
+            "fk_bug_report_user_id_user FOREIGN KEY (user_id) "
+            'REFERENCES "user" (id) ON DELETE SET NULL'
+        )
+    )
+    db.session.commit()
+
+
+def _rebuild_sqlite_bug_report_table() -> None:
+    """Rebuild SQLite support storage while preserving every report record.
+
+    Existing valid resolution state is copied unchanged. Invalid legacy partial
+    state is normalized back to an open request so the current check constraint
+    cannot turn a startup migration into data loss.
+
+    :return: Nothing after the replacement table and indexes are committed.
+    :raises sqlalchemy.exc.SQLAlchemyError: If SQLite rejects the rebuild.
+    """
+    db.session.execute(text("DROP TABLE IF EXISTS bug_report_upgrade"))
+    db.session.execute(
+        text(
+            """
+            CREATE TABLE bug_report_upgrade (
+                id INTEGER NOT NULL,
+                user_id INTEGER,
+                idempotency_key VARCHAR(64) NOT NULL,
+                description TEXT NOT NULL,
+                page_url VARCHAR(2048) NOT NULL DEFAULT '',
+                user_agent VARCHAR(512) NOT NULL DEFAULT '',
+                delivery_status VARCHAR(32) NOT NULL DEFAULT 'pending',
+                fixed BOOLEAN,
+                created_at DATETIME NOT NULL,
+                closed_at DATETIME,
+                resolution_note TEXT,
+                delivered_at DATETIME,
+                PRIMARY KEY (id),
+                CONSTRAINT uq_bug_report_idempotency_key
+                    UNIQUE (idempotency_key),
+                CONSTRAINT ck_bug_report_resolution_state CHECK (
+                    (fixed IS NULL AND closed_at IS NULL AND resolution_note IS NULL)
+                    OR (fixed = 1 AND closed_at IS NOT NULL)
+                ),
+                FOREIGN KEY(user_id) REFERENCES user (id) ON DELETE SET NULL
+            )
+            """
+        )
+    )
+    db.session.execute(
+        text(
+            """
+            INSERT INTO bug_report_upgrade (
+                id, user_id, idempotency_key, description, page_url,
+                user_agent, delivery_status, fixed, created_at, closed_at,
+                resolution_note, delivered_at
+            )
+            SELECT
+                id, user_id, idempotency_key, description, page_url,
+                user_agent, delivery_status,
+                CASE
+                    WHEN fixed = 1 AND closed_at IS NOT NULL THEN 1
+                    ELSE NULL
+                END,
+                created_at,
+                CASE
+                    WHEN fixed = 1 AND closed_at IS NOT NULL THEN closed_at
+                    ELSE NULL
+                END,
+                CASE
+                    WHEN fixed = 1 AND closed_at IS NOT NULL THEN resolution_note
+                    ELSE NULL
+                END,
+                delivered_at
+            FROM bug_report
+            """
+        )
+    )
+    db.session.execute(text("DROP TABLE bug_report"))
+    db.session.execute(
+        text("ALTER TABLE bug_report_upgrade RENAME TO bug_report")
+    )
+    db.session.execute(
+        text(
+            "CREATE UNIQUE INDEX uq_bug_report_user_created_at "
+            "ON bug_report(user_id, created_at)"
+        )
+    )
+    db.session.execute(
+        text("CREATE INDEX ix_bug_report_user_id ON bug_report(user_id)")
+    )
+    db.session.execute(
+        text("CREATE INDEX ix_bug_report_fixed ON bug_report(fixed)")
+    )
+    db.session.execute(
+        text("CREATE INDEX ix_bug_report_created_at ON bug_report(created_at)")
     )
     db.session.commit()

@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 
 from website import create_app, db
 from website.models import BugReport
@@ -74,10 +74,13 @@ def test_legacy_bug_report_table_gains_resolution_fields_and_natural_key(
 
     with application.app_context():
         schema = inspect(db.engine)
-        columns = {
-            column["name"] for column in schema.get_columns("bug_report")
+        column_rows = {
+            column["name"]: column
+            for column in schema.get_columns("bug_report")
         }
+        columns = set(column_rows)
         indexes = schema.get_indexes("bug_report")
+        foreign_keys = schema.get_foreign_keys("bug_report")
         report = BugReport.query.one()
 
         assert {"fixed", "closed_at", "resolution_note"}.issubset(columns)
@@ -90,3 +93,18 @@ def test_legacy_bug_report_table_gains_resolution_fields_and_natural_key(
         assert report.fixed is None
         assert report.closed_at is None
         assert report.resolution_note is None
+        assert column_rows["user_id"]["nullable"] is True
+        assert any(
+            foreign_key["constrained_columns"] == ["user_id"]
+            and str(
+                (foreign_key.get("options") or {}).get("ondelete") or ""
+            ).upper()
+            == "SET NULL"
+            for foreign_key in foreign_keys
+        )
+
+        db.session.execute(text('DELETE FROM "user" WHERE id = 1'))
+        db.session.commit()
+        retained_report = BugReport.query.one()
+        assert retained_report.description == "Retain this existing report."
+        assert retained_report.user_id is None

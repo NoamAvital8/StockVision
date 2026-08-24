@@ -79,6 +79,7 @@
           <p class="prediction-service-status" data-prediction-status>
             {{ stock.prediction_status.message }}
           </p>
+          <p class="muted-copy prediction-score-help">Signal Score מנרמל כל תרחיש לסף משותף: 50% ומעלה הוא BUY. זהו מדד לעוצמת האות, לא הסתברות לרווח.</p>
         </div>
         <label class="model-result-control">
           <span>תרחיש</span>
@@ -116,8 +117,8 @@
               <strong data-entry-price>{{ result.entry_close_display }}</strong>
             </div>
             <div>
-              <span>BUY Cutoff</span>
-              <strong data-cutoff>{{ result.cutoff_display }}</strong>
+              <span>Raw Score / Cutoff</span>
+              <strong><span data-meta-score>{{ result.meta_score_display }}</span> / <span data-cutoff>{{ result.cutoff_display }}</span></strong>
             </div>
             <div>
               <span>Signal</span>
@@ -165,11 +166,11 @@
           }
 
           function formatPercent(value) {
-            return Number.isFinite(Number(value)) ? `${(Number(value) * 100).toFixed(2)}%` : "-";
+            return typeof value === "number" && Number.isFinite(value) ? `${(value * 100).toFixed(2)}%` : "-";
           }
 
           function formatPrice(value) {
-            return Number.isFinite(Number(value)) ? `$${Number(value).toFixed(2)}` : "לא זמין";
+            return typeof value === "number" && Number.isFinite(value) ? `$${value.toFixed(2)}` : "לא זמין";
           }
 
           function formatIsraelDateTime(value) {
@@ -194,14 +195,15 @@
           }
 
           function updatePredictionCard(card, prediction, snapshot) {
-            const score = Number(prediction.display_score);
+            const score = typeof prediction.display_score === "number" && Number.isFinite(prediction.display_score) ? prediction.display_score : null;
             const ring = card.querySelector("[data-score-ring]");
-            ring.style.setProperty("--strength", `${Math.max(0, Math.min(100, score * 100))}%`);
+            ring.style.setProperty("--strength", `${Math.max(0, Math.min(100, (score ?? 0) * 100))}%`);
             ring.classList.toggle("is-buy", Boolean(prediction.buy));
             ring.setAttribute("aria-label", `Signal score ${formatPercent(score)}`);
             card.querySelector("[data-display-score]").textContent = formatPercent(score);
             card.querySelector("[data-candle-time]").textContent = formatIsraelDateTime(snapshot.candle_time);
             card.querySelector("[data-entry-price]").textContent = formatPrice(prediction.entry_close);
+            card.querySelector("[data-meta-score]").textContent = formatPercent(prediction.meta_score);
             card.querySelector("[data-cutoff]").textContent = formatPercent(prediction.cutoff);
             card.querySelector("[data-tp-price]").textContent = formatPrice(prediction.tp_price);
             card.querySelector("[data-sl-price]").textContent = formatPrice(prediction.sl_price);

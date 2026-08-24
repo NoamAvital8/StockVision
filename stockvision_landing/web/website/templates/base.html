@@ -40,7 +40,7 @@
 
         <div class="nav-actions">
           {% if current_user.is_authenticated %}
-          <span class="nav-user">שלום, {{ current_user.username }}</span>
+          <a class="nav-user {% if active_page == 'account' %}active{% endif %}" href="{{ url_for('auth.account') }}">שלום, {{ current_user.username }}</a>
             {% if current_user.is_admin %}
             <a class="nav-admin-badge" href="{{ url_for('admin.index') }}">משתמש מנהל</a>
             {% endif %}

@@ -20,7 +20,11 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 from flask import current_app, has_app_context
 
-from .live_prediction_service import get_live_prediction_service
+from .live_prediction_service import (
+    get_live_prediction_service,
+    prediction_is_buy,
+    signal_display_score,
+)
 
 try:
     import yfinance as yf
@@ -617,12 +621,14 @@ def _metric_context(
 def _build_prediction_summary() -> dict[str, object]:
     """Build a real AAPL model recommendation from the worker snapshot.
 
-    The highest calibrated BUY score is preferred; when no scenario is a BUY,
-    the highest scored scenario is shown as WAIT. Missing or malformed worker
-    state is reported as unavailable rather than assigned a confidence value.
+    The highest threshold-relative BUY score is preferred; when no scenario is
+    a BUY, the highest scored scenario is shown as WAIT. Every strategy maps
+    its own cutoff to 50%, making this stock-level comparison meaningful.
+    Missing or malformed worker state is reported as unavailable rather than
+    assigned a confidence value.
 
-    :return: Prediction label, calibrated confidence, and generation time, or an
-        explicit unavailable dictionary.
+    :return: Prediction label, threshold-relative signal strength, and
+        generation time, or an explicit unavailable dictionary.
     """
     unavailable = _unavailable_prediction()
     try:
@@ -640,13 +646,21 @@ def _build_prediction_summary() -> dict[str, object]:
     for pair in pairs.values():
         if not isinstance(pair, Mapping):
             continue
-        score = pair.get("display_score")
-        if not _is_finite_number(score):
+        score = signal_display_score(
+            pair.get("meta_score"),
+            pair.get("cutoff"),
+        )
+        if score is None:
             continue
-        normalized_score = float(score)
-        if not 0 <= normalized_score <= 1:
-            continue
-        candidates.append((normalized_score, bool(pair.get("buy"))))
+        candidates.append(
+            (
+                score,
+                prediction_is_buy(
+                    pair.get("meta_score"),
+                    pair.get("cutoff"),
+                ),
+            )
+        )
     if not candidates:
         return unavailable
     buy_candidates = [candidate for candidate in candidates if candidate[1]]

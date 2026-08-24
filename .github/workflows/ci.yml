@@ -188,6 +188,16 @@ jobs:
             "SELECT COUNT(*) FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'bug_report' AND indexname = 'uq_bug_report_user_created_at'")"
           test "$bug_report_key_count" -eq 1
 
+          bug_report_nullable_owner_count="$(docker compose exec -T database \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'bug_report' AND column_name = 'user_id' AND is_nullable = 'YES'")"
+          test "$bug_report_nullable_owner_count" -eq 1
+
+          bug_report_set_null_fk_count="$(docker compose exec -T database \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            "SELECT COUNT(*) FROM information_schema.referential_constraints AS rc JOIN information_schema.key_column_usage AS kcu ON rc.constraint_catalog = kcu.constraint_catalog AND rc.constraint_schema = kcu.constraint_schema AND rc.constraint_name = kcu.constraint_name WHERE kcu.table_schema = 'public' AND kcu.table_name = 'bug_report' AND kcu.column_name = 'user_id' AND rc.delete_rule = 'SET NULL'")"
+          test "$bug_report_set_null_fk_count" -eq 1
+
           forum_quota_table_count="$(docker compose exec -T database \
             psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
             "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('forum_discussion_creation', 'forum_comment_creation')")"

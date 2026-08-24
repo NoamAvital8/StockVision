@@ -108,7 +108,10 @@ def mark_bug_report_fixed(report_id: int) -> Response:
         abort(400, description="The resolution note must be plain text.")
     raw_resolution_note = request.form.get("resolution_note", "")
     try:
-        report_service.mark_bug_report_fixed(report_id, raw_resolution_note)
+        _, notification_event = report_service.mark_bug_report_fixed(
+            report_id,
+            raw_resolution_note,
+        )
     except report_service.ReportValidationError as exc:
         abort(exc.status_code, description=str(exc))
     except report_service.ReportNotFoundError as exc:
@@ -117,7 +120,10 @@ def mark_bug_report_fixed(report_id: int) -> Response:
         abort(409, description=str(exc))
     except report_service.ReportPersistenceError as exc:
         abort(503, description=str(exc))
-    flash("הפנייה סומנה כטופלה ונשלחה הודעה למשתמש.", "success")
+    if notification_event is None:
+        flash("הפנייה של החשבון שנמחק סומנה כטופלה.", "success")
+    else:
+        flash("הפנייה סומנה כטופלה ונשלחה הודעה למשתמש.", "success")
     return redirect(url_for("admin.index"))
 
 

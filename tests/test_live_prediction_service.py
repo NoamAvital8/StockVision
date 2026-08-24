@@ -19,6 +19,7 @@ from website import create_app
 from website.services.live_prediction_service import LivePredictionService
 from website.services.live_prediction_service import calibrated_display_score
 from website.services.live_prediction_service import next_scheduled_run
+from website.services.live_prediction_service import signal_display_score
 
 
 NEW_YORK = ZoneInfo("America/New_York")
@@ -97,8 +98,10 @@ def test_prediction_summary_marks_symbol_buy_when_either_pair_is_buy(tmp_path):
                     "cutoff": 0.8919040043152322,
                 },
                 "tp_1_sl_0p5": {
-                    "buy": True,
-                    "meta_score": 0.83,
+                    # The stale stored flag is deliberately wrong. BUY must be
+                    # derived from score >= cutoff, never trusted from JSON.
+                    "buy": False,
+                    "meta_score": 0.95,
                     "cutoff": 0.9291926274656919,
                 },
             }
@@ -122,13 +125,56 @@ def test_prediction_summary_marks_symbol_buy_when_either_pair_is_buy(tmp_path):
     summary = service.prediction_summary_snapshot()
 
     assert summary["buy_symbols"] == ["AAPL"]
-    assert summary["meta_scores"] == {"AAPL": 0.83, "MSFT": 0.65}
+    assert summary["meta_scores"] == {"AAPL": 0.95, "MSFT": 0.65}
     assert summary["display_scores"]["AAPL"] == pytest.approx(
-        0.83 * 0.5 / 0.9291926274656919
+        signal_display_score(0.95, 0.9291926274656919)
     )
     assert summary["display_scores"]["MSFT"] == pytest.approx(
-        0.65 * 0.4365079365079365 / 0.8919040043152322
+        signal_display_score(0.65, 0.8919040043152322)
     )
+    assert summary["display_scores"]["AAPL"] >= 0.5
+    assert summary["display_scores"]["MSFT"] < 0.5
+
+
+def test_buy_signal_ranks_above_higher_raw_wait_score(tmp_path):
+    """Normalize unlike strategy cutoffs before stock-level comparison.
+
+    :param tmp_path: Isolated prediction-state path.
+    :return: Nothing. A valid BUY must rank above a numerically higher raw WAIT
+        score, reproducing and preventing the reported cross-strategy bug.
+    """
+    service = LivePredictionService(
+        project_root=PROJECT_ROOT,
+        state_path=tmp_path / "predictions.json",
+    )
+    service._predictions = {
+        "BUY1": {
+            "pairs": {
+                "tp_0p75_sl_0p35": {
+                    "meta_score": 0.90,
+                    "cutoff": 0.89,
+                    "buy": False,
+                }
+            }
+        },
+        "WAIT1": {
+            "pairs": {
+                "tp_1_sl_0p5": {
+                    "meta_score": 0.92,
+                    "cutoff": 0.93,
+                    "buy": True,
+                }
+            }
+        },
+    }
+
+    summary = service.prediction_summary_snapshot()
+
+    assert summary["meta_scores"]["WAIT1"] > summary["meta_scores"]["BUY1"]
+    assert summary["buy_symbols"] == ["BUY1"]
+    assert summary["display_scores"]["BUY1"] >= 0.5
+    assert summary["display_scores"]["WAIT1"] < 0.5
+    assert summary["display_scores"]["BUY1"] > summary["display_scores"]["WAIT1"]
 
 
 def test_display_score_maps_each_cutoff_to_its_measured_precision():

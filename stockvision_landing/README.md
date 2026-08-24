@@ -11,6 +11,9 @@ The project is for research and learning. Its output is not investment advice.
 
 - Registration with server-validated Cloudflare Turnstile human verification,
   email verification, login/logout, and forgot/reset password.
+- Authenticated self-service account deletion with current-password and exact
+  username confirmation. Personal account/forum/notification data is removed;
+  support history is retained without username or email attribution.
 - Hashed passwords, one-use expiring tokens, reset-session invalidation, CSRF
   protection, secure cookies, browser security headers, and route rate limits.
 - Searchable administrator-managed US stock catalog and detailed stock pages.
@@ -43,7 +46,8 @@ The project is for research and learning. Its output is not investment advice.
   Provider failures show an explicit unavailable or stale-real state; the UI
   never substitutes mock numbers.
 - Ten base-model predictions and two meta-model scores, with a five-minute live
-  refresh aligned to the NYSE calendar.
+  refresh aligned to the NYSE calendar. BUY is always recomputed from the raw
+  meta score and that strategy's deployed cutoff.
 - Three-service Docker architecture: web, prediction worker, and PostgreSQL.
 - Readiness/liveness endpoints, deterministic tests, and GitHub Actions CI.
 
@@ -295,6 +299,15 @@ when a watched stock transitions from a non-BUY state to BUY; publishing the
 same BUY state again does not create another event. Removing a stock from the
 watchlist stops future BUY events but does not affect independent price rules.
 
+Each deployed TP/SL strategy has a different raw meta-model cutoff, so raw
+scores and historical precision-at-cutoff values are not directly comparable
+between strategies. The stock list, stock detail and homepage therefore use a
+threshold-relative **Signal Score**: every strategy's own cutoff maps to 50%,
+WAIT values map below 50%, and BUY values map to 50% or above. This score is
+relative signal strength, not a probability of profit. The server, APIs and
+notification publication all derive BUY from `meta_score >= cutoff`; a stale
+or contradictory `buy` Boolean in a saved snapshot is ignored and corrected.
+
 ### Removed stocks
 
 Administrative removal is transactional. Stock price rules and watchlist rows
@@ -325,6 +338,11 @@ per affected owner. If any part fails, the removal rolls back.
   original text, open/fixed status, closed time, and any administrator note.
   Results are isolated by user ID and paginated at 25 records because fixed
   records are not deleted.
+- Deleting an account never deletes its support records. Their owner key is
+  changed atomically to `NULL`, and the administrator table displays
+  "חשבון שנמחק" without the former username or email. An administrator may
+  still close the request and store a note/time, but no notification is queued
+  for the nonexistent account.
 - `/admin` shows all currently open user reports. The admin-only, CSRF-protected
   "טופל" action is limited to 30 requests per minute. It sets `fixed = true`,
   records `closed_at`, stores an optional escaped plain-text note of at most
@@ -336,6 +354,24 @@ per affected owner. If any part fails, the removal rolls back.
   presented in the web UI or support email is converted through
   `Asia/Jerusalem`, including automatic daylight-saving changes; this fixes the
   former UTC display of bug-report closure times.
+
+## Account deletion
+
+The authenticated username in the navigation opens `/account`. Permanent
+deletion requires both the current password and exact username and is limited
+to three attempts per hour. Missing/non-text/mismatched confirmation returns
+HTTP 400, a wrong password returns 403, and the only remaining administrator
+receives 409 so the site cannot lose all administrator access. A database
+failure returns 503 with rollback and retry guidance.
+
+On success, the account, password hash, email, sessions, tokens, watchlist,
+price/BUY notifications, push endpoints, user notification history, symbol
+requests, forum posts/comments/reactions/quota ledgers, and generated forum
+images are removed. Posts deleted with the account cascade through their full
+comment/reply and like/dislike graph. Support requests remain as anonymous
+records. Administrator/symbol audit references to the deleted user become
+`NULL`, allowing deletion without erasing managed records. The username and
+email are then available for a future new account.
 
 ## Install as a web app and enable push
 
@@ -521,8 +557,9 @@ python -m pytest -q
 ```
 
 The suite covers unit, integration, real-HTTP system/E2E, concurrency/load,
-security, account email, schema migration, notification delivery/retry,
-crossings and BUY transitions, stock-removal rollback, threaded forum behavior,
+security, account email/deletion, schema migration and anonymous support
+retention, notification delivery/retry, threshold-derived BUY transitions,
+cross-strategy score ordering, stock-removal rollback, threaded forum behavior,
 server-validated Turnstile registration, and container architecture. Market
 data, SMTP, Web Push, and Cloudflare are mocked unless a test is explicitly an
 operational smoke check.
@@ -575,7 +612,8 @@ load is unaffected and still gets Flask's normal HTML error page.
 | Route | Purpose |
 |---|---|
 | `/` | Landing page |
-| `/register`, `/login`, `/logout` | Account lifecycle |
+| `/register`, `/login`, `/logout` | Account registration and sessions |
+| `/account`, `/account/delete` | Private account settings and permanent self-deletion |
 | `/verify-email/<token>` | Email ownership confirmation |
 | `/forgot-password`, `/reset-password/<token>` | Account recovery |
 | `/stocks`, `/stocks/<symbol>` | Catalog and stock detail |

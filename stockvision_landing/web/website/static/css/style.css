@@ -271,6 +271,14 @@ svg {
   white-space: nowrap;
 }
 
+.nav-user:hover,
+.nav-user.active {
+  color: #ffffff;
+  text-decoration: underline;
+  text-decoration-color: var(--purple);
+  text-underline-offset: 5px;
+}
+
 .nav-admin-badge {
   display: inline-flex;
   min-height: 30px;
@@ -1464,6 +1472,48 @@ svg {
   background: rgba(58, 14, 26, 0.56);
 }
 
+.account-card {
+  width: min(760px, 100%);
+}
+
+.account-card > p:not(.section-kicker) {
+  margin-bottom: 22px;
+}
+
+.account-danger-card {
+  padding: clamp(20px, 4vw, 30px);
+  border: 1px solid rgba(255, 85, 111, 0.42);
+  border-radius: 8px;
+  background: rgba(58, 14, 26, 0.34);
+  text-align: right;
+}
+
+.account-danger-card h2 {
+  margin: 0 0 10px;
+  color: #fff0f3;
+}
+
+.account-danger-card p {
+  margin: 0 0 12px !important;
+  color: #e9cbd2 !important;
+  font-size: 0.96rem !important;
+  line-height: 1.75 !important;
+}
+
+.account-danger-card .account-delete-warning {
+  color: #ffbcc8 !important;
+  font-weight: 900;
+}
+
+.account-delete-form {
+  width: 100%;
+  margin-top: 20px;
+}
+
+.account-delete-button {
+  margin-top: 10px;
+}
+
 .empty-state {
   padding: 34px 18px;
   text-align: center;
@@ -2296,6 +2346,12 @@ svg {
 .model-result-stats strong {
   font-size: clamp(1.1rem, 1.8vw, 1.45rem);
   word-break: break-word;
+}
+
+.model-result-stats strong span {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
 }
 
 .model-price-grid,
