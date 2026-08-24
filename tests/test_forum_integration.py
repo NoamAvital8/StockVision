@@ -3,23 +3,32 @@
 from __future__ import annotations
 
 import threading
+from datetime import timedelta
 from uuid import uuid4
 
 import pytest
 from flask import Flask
 from flask.testing import FlaskClient
+from sqlalchemy.exc import OperationalError
 
 from website import create_app, db
-from website.forum import forum
+from website.forum import (
+    ForumValidationError,
+    _normalized_body,
+    _normalized_subject,
+    forum,
+)
 from website.forum_models import (
     ForumComment,
+    ForumCommentCreation,
     ForumCommentDislike,
     ForumCommentLike,
+    ForumDiscussionCreation,
     ForumPost,
     ForumPostDislike,
     ForumPostLike,
 )
-from website.models import NotificationDelivery, NotificationEvent, User
+from website.models import NotificationDelivery, NotificationEvent, User, utc_now
 from website.services import forum_notification_service, notification_service
 
 from .helpers import create_user, login_as
@@ -133,6 +142,439 @@ def test_authenticated_user_creates_validated_discussion(
     assert oversized.status_code == 400
     with forum_app.app_context():
         assert ForumPost.query.count() == 1
+
+
+@pytest.mark.parametrize("invalid_value", [None, 7, ["text"]])
+def test_forum_text_normalizers_reject_non_strings_before_string_operations(
+    invalid_value: object,
+) -> None:
+    """Reject malformed values without calling regex or string methods.
+
+    :param invalid_value: Non-string value supplied directly to a validator.
+    :return: Nothing. Both validation helpers must raise the defined error.
+    """
+    with pytest.raises(ForumValidationError):
+        _normalized_subject(invalid_value)
+    with pytest.raises(ForumValidationError):
+        _normalized_body(invalid_value, maximum_length=100)
+
+
+def test_discussion_quota_allows_ten_and_deletion_cannot_reset_it(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Allow ten discussions in 24 hours and reject a delete/create bypass.
+
+    :param forum_app: Isolated forum application and database.
+    :param forum_client: Authenticated-capable test client.
+    :return: Nothing. Assertions cover the positive boundary, HTTP 429,
+        durable ledgers, and per-user isolation.
+    """
+    author = create_user(forum_app, "DailyDiscussionAuthor")
+    create_user(forum_app, "IndependentDiscussionAuthor")
+    login_as(forum_client, "DailyDiscussionAuthor")
+
+    responses = [
+        forum_client.post(
+            "/forum/posts",
+            data={"subject": f"Daily discussion {index}", "body": "Body"},
+        )
+        for index in range(10)
+    ]
+    assert [response.status_code for response in responses] == [302] * 10
+
+    with forum_app.app_context():
+        first_post_id = ForumPost.query.filter_by(author_id=author.id).first().id
+        assert ForumPost.query.filter_by(author_id=author.id).count() == 10
+        assert ForumDiscussionCreation.query.filter_by(user_id=author.id).count() == 10
+
+    assert forum_client.post(f"/forum/posts/{first_post_id}/delete").status_code == 302
+    limited = forum_client.post(
+        "/forum/posts",
+        data={"subject": "Deletion must not reset quota", "body": "Body"},
+    )
+    assert limited.status_code == 429
+    assert "10" in limited.get_data(as_text=True)
+    assert int(limited.headers["Retry-After"]) > 0
+    with forum_app.app_context():
+        assert ForumPost.query.filter_by(author_id=author.id).count() == 9
+        assert ForumDiscussionCreation.query.filter_by(user_id=author.id).count() == 10
+        assert ForumDiscussionCreation.query.filter_by(
+            user_id=author.id,
+            post_id=None,
+        ).count() == 1
+
+    _switch_user(forum_client, "IndependentDiscussionAuthor")
+    independent = forum_client.post(
+        "/forum/posts",
+        data={"subject": "Independent daily allowance", "body": "Body"},
+    )
+    assert independent.status_code == 302
+
+
+def test_discussion_quota_expires_after_the_rolling_24_hour_window(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Ignore and prune creation events older than the rolling window.
+
+    :param forum_app: Isolated forum application and database.
+    :param forum_client: Client authenticated as the quota test author.
+    :return: Nothing. A post after ten expired events must succeed.
+    """
+    author = create_user(forum_app, "ExpiredDiscussionQuota")
+    expired_at = utc_now() - timedelta(hours=24, seconds=5)
+    with forum_app.app_context():
+        db.session.add_all(
+            [
+                ForumDiscussionCreation(
+                    user_id=author.id,
+                    created_at=expired_at,
+                )
+                for _ in range(10)
+            ]
+        )
+        db.session.commit()
+
+    login_as(forum_client, "ExpiredDiscussionQuota")
+    response = forum_client.post(
+        "/forum/posts",
+        data={"subject": "Window expired successfully", "body": "Body"},
+    )
+
+    assert response.status_code == 302
+    with forum_app.app_context():
+        assert ForumPost.query.filter_by(author_id=author.id).count() == 1
+        assert ForumDiscussionCreation.query.filter_by(user_id=author.id).count() == 1
+
+
+def test_concurrent_discussions_cannot_both_claim_the_tenth_quota_slot(
+    forum_app: Flask,
+) -> None:
+    """Serialize the final rolling-quota slot on production PostgreSQL.
+
+    :param forum_app: Forum application backed by the configured test engine.
+    :return: Nothing. Two simultaneous requests at nine existing creations
+        yield exactly one success and one HTTP 429 response.
+    """
+    with forum_app.app_context():
+        if db.engine.dialect.name != "postgresql":
+            pytest.skip("SELECT FOR UPDATE quota race requires PostgreSQL")
+    author = create_user(forum_app, "ConcurrentDiscussionQuota")
+    with forum_app.app_context():
+        db.session.add_all(
+            [
+                ForumDiscussionCreation(
+                    user_id=author.id,
+                    created_at=utc_now(),
+                )
+                for _ in range(9)
+            ]
+        )
+        db.session.commit()
+        db.session.remove()
+
+    clients = [forum_app.test_client(), forum_app.test_client()]
+    for client in clients:
+        login_as(client, "ConcurrentDiscussionQuota")
+    barrier = threading.Barrier(2)
+    statuses: list[int] = []
+    failures: list[BaseException] = []
+
+    def create_discussion(client: FlaskClient, index: int) -> None:
+        """Submit one discussion at the shared quota boundary.
+
+        :param client: Independently authenticated Flask test client.
+        :param index: Distinguishing number used in the valid subject.
+        :return: Nothing. The response status is appended for the assertion.
+        """
+        try:
+            barrier.wait(timeout=10)
+            response = client.post(
+                "/forum/posts",
+                data={
+                    "subject": f"Concurrent quota subject {index}",
+                    "body": "Body",
+                },
+            )
+            statuses.append(response.status_code)
+        except BaseException as exc:  # pragma: no cover - surfaced below
+            failures.append(exc)
+
+    threads = [
+        threading.Thread(target=create_discussion, args=(client, index))
+        for index, client in enumerate(clients)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+
+    assert failures == []
+    assert sorted(statuses) == [302, 429]
+    with forum_app.app_context():
+        assert ForumPost.query.filter_by(author_id=author.id).count() == 1
+        assert ForumDiscussionCreation.query.filter_by(user_id=author.id).count() == 10
+
+
+def test_comment_quota_is_scoped_and_survives_comment_deletion(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Cap one user at ten comments per discussion without cross-user bleed.
+
+    :param forum_app: Isolated forum application and database.
+    :param forum_client: Client used to switch between two comment authors.
+    :return: Nothing. Direct comments, replies, deletion resistance, a second
+        discussion, another user, and notification non-creation are checked.
+    """
+    owner = create_user(forum_app, "CommentQuotaOwner")
+    commenter = create_user(forum_app, "CommentQuotaWriter")
+    other = create_user(forum_app, "CommentQuotaOther")
+    first_post_id = _post_id(forum_app, owner.id, subject="First quota post")
+    second_post_id = _post_id(forum_app, owner.id, subject="Second quota post")
+    login_as(forum_client, "CommentQuotaWriter")
+
+    direct = forum_client.post(
+        f"/forum/posts/{first_post_id}/comments",
+        data={"body": "Quota comment 0"},
+    )
+    assert direct.status_code == 302
+    with forum_app.app_context():
+        direct_id = ForumComment.query.filter_by(
+            post_id=first_post_id,
+            author_id=commenter.id,
+        ).one().id
+
+    replies = [
+        forum_client.post(
+            f"/forum/posts/{first_post_id}/comments",
+            data={
+                "body": f"Quota reply {index}",
+                "parent_comment_id": str(direct_id),
+            },
+        )
+        for index in range(1, 10)
+    ]
+    assert [response.status_code for response in replies] == [302] * 9
+
+    with forum_app.app_context():
+        leaf_id = ForumComment.query.filter_by(
+            post_id=first_post_id,
+            author_id=commenter.id,
+        ).order_by(ForumComment.id.desc()).first().id
+        assert ForumCommentCreation.query.filter_by(
+            user_id=commenter.id,
+            post_id=first_post_id,
+        ).count() == 10
+        event_count = NotificationEvent.query.count()
+
+    assert forum_client.post(f"/forum/comments/{leaf_id}/delete").status_code == 302
+    limited = forum_client.post(
+        f"/forum/posts/{first_post_id}/comments",
+        data={"body": "Deletion cannot reset this quota"},
+    )
+    assert limited.status_code == 429
+    assert "10" in limited.get_data(as_text=True)
+    assert "Retry-After" not in limited.headers
+    with forum_app.app_context():
+        assert ForumComment.query.filter_by(
+            post_id=first_post_id,
+            author_id=commenter.id,
+        ).count() == 9
+        assert ForumCommentCreation.query.filter_by(
+            user_id=commenter.id,
+            post_id=first_post_id,
+        ).count() == 10
+        assert ForumCommentCreation.query.filter_by(
+            user_id=commenter.id,
+            post_id=first_post_id,
+            comment_id=None,
+        ).count() == 1
+        assert NotificationEvent.query.count() == event_count
+
+    independent_post = forum_client.post(
+        f"/forum/posts/{second_post_id}/comments",
+        data={"body": "A separate discussion has its own allowance"},
+    )
+    assert independent_post.status_code == 302
+    _switch_user(forum_client, "CommentQuotaOther")
+    independent_user = forum_client.post(
+        f"/forum/posts/{first_post_id}/comments",
+        data={"body": "Another user has an independent allowance"},
+    )
+    assert independent_user.status_code == 302
+    with forum_app.app_context():
+        assert ForumCommentCreation.query.filter_by(
+            user_id=other.id,
+            post_id=first_post_id,
+        ).count() == 1
+
+
+def test_concurrent_comments_cannot_both_claim_the_tenth_quota_slot(
+    forum_app: Flask,
+) -> None:
+    """Serialize the final per-discussion comment slot on PostgreSQL.
+
+    :param forum_app: Forum application backed by the configured test engine.
+    :return: Nothing. At nine ledger rows, simultaneous comments produce one
+        success, one HTTP 429 response, and one notification transaction.
+    """
+    with forum_app.app_context():
+        if db.engine.dialect.name != "postgresql":
+            pytest.skip("SELECT FOR UPDATE quota race requires PostgreSQL")
+    owner = create_user(forum_app, "ConcurrentCommentOwner")
+    commenter = create_user(forum_app, "ConcurrentCommentWriter")
+    post_id = _post_id(forum_app, owner.id)
+    with forum_app.app_context():
+        db.session.add_all(
+            [
+                ForumCommentCreation(
+                    user_id=commenter.id,
+                    post_id=post_id,
+                    created_at=utc_now(),
+                )
+                for _ in range(9)
+            ]
+        )
+        db.session.commit()
+        db.session.remove()
+
+    clients = [forum_app.test_client(), forum_app.test_client()]
+    for client in clients:
+        login_as(client, "ConcurrentCommentWriter")
+    barrier = threading.Barrier(2)
+    statuses: list[int] = []
+    failures: list[BaseException] = []
+
+    def create_comment_at_boundary(client: FlaskClient, index: int) -> None:
+        """Submit one comment at the shared per-discussion quota boundary.
+
+        :param client: Independently authenticated Flask test client.
+        :param index: Distinguishing number used in the valid comment body.
+        :return: Nothing. The response status is appended for the assertion.
+        """
+        try:
+            barrier.wait(timeout=10)
+            response = client.post(
+                f"/forum/posts/{post_id}/comments",
+                data={"body": f"Concurrent quota comment {index}"},
+            )
+            statuses.append(response.status_code)
+        except BaseException as exc:  # pragma: no cover - surfaced below
+            failures.append(exc)
+
+    threads = [
+        threading.Thread(
+            target=create_comment_at_boundary,
+            args=(client, index),
+        )
+        for index, client in enumerate(clients)
+    ]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+
+    assert failures == []
+    assert sorted(statuses) == [302, 429]
+    with forum_app.app_context():
+        assert ForumComment.query.filter_by(
+            author_id=commenter.id,
+            post_id=post_id,
+        ).count() == 1
+        assert ForumCommentCreation.query.filter_by(
+            user_id=commenter.id,
+            post_id=post_id,
+        ).count() == 10
+        assert NotificationEvent.query.filter_by(user_id=owner.id).count() == 1
+
+
+def test_comment_database_failure_returns_503_and_rolls_back_quota_and_event(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Return a defined outage response without partially stored comment data.
+
+    :param forum_app: Isolated forum application and database.
+    :param forum_client: Authenticated client submitting the comment.
+    :param monkeypatch: Pytest helper replacing the commit boundary.
+    :return: Nothing. Comment, ledger, event, and delivery inserts roll back.
+    """
+    owner = create_user(forum_app, "FailedCommentOwner")
+    create_user(forum_app, "FailedCommentWriter")
+    post_id = _post_id(forum_app, owner.id)
+    login_as(forum_client, "FailedCommentWriter")
+    with forum_app.app_context():
+        session_class = type(db.session())
+
+    def fail_commit(session: object) -> None:
+        """Raise a controlled database outage at the comment commit boundary.
+
+        :param session: SQLAlchemy session supplied by the patched method.
+        :return: Nothing; this helper always raises ``OperationalError``.
+        """
+        del session
+        raise OperationalError("INSERT forum_comment", {}, RuntimeError("offline"))
+
+    monkeypatch.setattr(session_class, "commit", fail_commit)
+    response = forum_client.post(
+        f"/forum/posts/{post_id}/comments",
+        data={"body": "This transaction must roll back"},
+    )
+
+    assert response.status_code == 503
+    with forum_app.app_context():
+        assert ForumComment.query.count() == 0
+        assert ForumCommentCreation.query.count() == 0
+        assert NotificationEvent.query.count() == 0
+        assert NotificationDelivery.query.count() == 0
+
+
+def test_comment_notification_domain_failure_returns_defined_503(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Roll back content when notification-domain validation unexpectedly fails.
+
+    :param forum_app: Isolated forum application and database.
+    :param forum_client: Authenticated client submitting the comment.
+    :param monkeypatch: Pytest helper injecting a domain validation failure.
+    :return: Nothing. The route returns 503 with no partial database rows.
+    """
+    owner = create_user(forum_app, "FailedNotificationOwner")
+    create_user(forum_app, "FailedNotificationWriter")
+    post_id = _post_id(forum_app, owner.id)
+    login_as(forum_client, "FailedNotificationWriter")
+
+    def fail_notification(*args: object, **kwargs: object) -> None:
+        """Simulate an invalid notification-domain state.
+
+        :param args: Positional notification arguments, intentionally unused.
+        :param kwargs: Keyword notification arguments, intentionally unused.
+        :return: Nothing; this helper always raises ``ValueError``.
+        """
+        del args, kwargs
+        raise ValueError("notification invariant failed")
+
+    monkeypatch.setattr(
+        forum_notification_service,
+        "record_comment_notification",
+        fail_notification,
+    )
+    response = forum_client.post(
+        f"/forum/posts/{post_id}/comments",
+        data={"body": "This notification transaction must roll back"},
+    )
+
+    assert response.status_code == 503
+    with forum_app.app_context():
+        assert ForumComment.query.count() == 0
+        assert ForumCommentCreation.query.count() == 0
+        assert NotificationEvent.query.count() == 0
+        assert NotificationDelivery.query.count() == 0
 
 
 def test_forum_image_picker_exposes_preview_change_and_remove_controls(
@@ -735,7 +1177,7 @@ def test_forum_event_uses_web_push_for_subscribed_recipient(
 
 
 def test_forum_post_creation_is_rate_limited() -> None:
-    """Enforce the per-user discussion creation budget at the route boundary."""
+    """Throttle malformed post attempts separately from successful quotas."""
     application = create_app(
         {
             "TESTING": True,
@@ -754,13 +1196,16 @@ def test_forum_post_creation_is_rate_limited() -> None:
     responses = [
         client.post(
             "/forum/posts",
-            data={"subject": f"Rate limited post {index}", "body": "Body"},
+            data={"subject": "", "body": f"Invalid attempt {index}"},
         )
-        for index in range(7)
+        for index in range(21)
     ]
 
-    assert [response.status_code for response in responses[:6]] == [302] * 6
-    assert responses[6].status_code == 429
+    assert [response.status_code for response in responses[:20]] == [400] * 20
+    assert responses[20].status_code == 429
+    with application.app_context():
+        assert ForumPost.query.count() == 0
+        assert ForumDiscussionCreation.query.count() == 0
 
 
 def _rate_limited_app(prefix: str) -> Flask:
@@ -790,14 +1235,17 @@ def test_forum_comment_creation_is_rate_limited() -> None:
     """
     application = _rate_limited_app("comments")
     author = create_user(application, "CommentRateAuthor")
-    post_id = _post_id(application, author.id)
+    post_ids = [
+        _post_id(application, author.id, subject=f"Comment rate post {index}")
+        for index in range(4)
+    ]
     client = application.test_client()
     create_user(application, "CommentRateWriter")
     login_as(client, "CommentRateWriter")
 
     responses = [
         client.post(
-            f"/forum/posts/{post_id}/comments",
+            f"/forum/posts/{post_ids[index % len(post_ids)]}/comments",
             data={"body": f"Comment {index}"},
         )
         for index in range(31)
@@ -822,8 +1270,6 @@ def test_forum_reaction_toggles_are_rate_limited() -> None:
     post_id = _post_id(application, author.id)
     comment_id = _comment_id(application, post_id, author.id)
     client = application.test_client()
-    create_user(application, "ReactionRateUser")
-    login_as(client, "ReactionRateUser")
 
     routes = {
         "post like": f"/forum/posts/{post_id}/like",
@@ -831,10 +1277,45 @@ def test_forum_reaction_toggles_are_rate_limited() -> None:
         "comment like": f"/forum/comments/{comment_id}/like",
         "comment dislike": f"/forum/comments/{comment_id}/dislike",
     }
-    for label, route in routes.items():
+    for index, (label, route) in enumerate(routes.items()):
+        user_name = f"ReactionRateUser{index}"
+        create_user(application, user_name)
+        if index:
+            client.post("/logout")
+        login_as(client, user_name)
         responses = [client.post(route) for _ in range(31)]
         assert [response.status_code for response in responses[:30]] == [302] * 30, label
         assert responses[30].status_code == 429, label
+
+
+def test_forum_reactions_share_one_cross_endpoint_spam_budget() -> None:
+    """Limit mixed like/dislike churn while isolating another user.
+
+    :return: Nothing. Sixty mixed reaction requests succeed, request 61 is
+        HTTP 429, and a different account retains its own allowance.
+    """
+    application = _rate_limited_app("shared-reactions")
+    author = create_user(application, "SharedReactionAuthor")
+    post_id = _post_id(application, author.id)
+    comment_id = _comment_id(application, post_id, author.id)
+    client = application.test_client()
+    create_user(application, "SharedReactionActor")
+    create_user(application, "IndependentReactionActor")
+    login_as(client, "SharedReactionActor")
+    routes = [
+        f"/forum/posts/{post_id}/like",
+        f"/forum/posts/{post_id}/dislike",
+        f"/forum/comments/{comment_id}/like",
+        f"/forum/comments/{comment_id}/dislike",
+    ]
+
+    responses = [client.post(routes[index % len(routes)]) for index in range(61)]
+    assert [response.status_code for response in responses[:60]] == [302] * 60
+    assert responses[60].status_code == 429
+
+    client.post("/logout")
+    login_as(client, "IndependentReactionActor")
+    assert client.post(routes[0]).status_code == 302
 
 
 def test_forum_deletion_routes_are_rate_limited() -> None:

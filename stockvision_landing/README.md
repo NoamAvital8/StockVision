@@ -27,13 +27,21 @@ The project is for research and learning. Its output is not investment advice.
   stock from the site.
 - Public threaded forum with authenticated posts, replies, mutually exclusive
   likes/dislikes, an optional post image attachment, validation, rate
-  limiting, safe HTML rendering, and author-scoped deletion.
+  limiting, safe HTML rendering, and author-scoped deletion. A user may create
+  at most 10 discussions in a rolling 24 hours and write at most 10 comments
+  in one discussion; database ledgers keep deletion from resetting the quota.
 - Forum notifications: a direct post comment notifies only the post author; a
   reply notifies only the immediate parent-comment author. Self-notifications
   are suppressed.
 - Persistent authenticated bug reports with shared-SMTP team email, per-user
-  history, administrator resolution, closure timestamps, and durable owner
-  notifications. Fixed records are retained.
+  history, a maximum of five simultaneously open requests per user,
+  administrator resolution with an optional plain-text note, Israel-local
+  closure timestamps, and durable owner notifications. Fixed records are
+  retained.
+- Real homepage prices, index values, cryptocurrency/VIX data, chart history,
+  and technical indicators loaded in one cached allowlisted market-data batch.
+  Provider failures show an explicit unavailable or stale-real state; the UI
+  never substitutes mock numbers.
 - Ten base-model predictions and two meta-model scores, with a five-minute live
   refresh aligned to the NYSE calendar.
 - Three-service Docker architecture: web, prediction worker, and PostgreSQL.
@@ -104,11 +112,16 @@ BUG_REPORT_EMAIL_TO=
 
 # Cloudflare Turnstile registration human check (recommended for deployment).
 TURNSTILE_ENABLED=1
+TURNSTILE_TEST_MODE=0
 TURNSTILE_SITE_KEY=replace-with-the-public-site-key
 TURNSTILE_SECRET_KEY=replace-with-the-private-secret-key
 TURNSTILE_EXPECTED_ACTION=register
 # Use the exact public host in production; it may stay blank for local testing.
 TURNSTILE_EXPECTED_HOSTNAME=
+
+# Real homepage data; 300 seconds is the default cache duration.
+HOME_MARKET_DATA_ENABLED=1
+HOME_MARKET_CACHE_TTL_SECONDS=300
 ```
 
 For Gmail, `SMTP_PASSWORD` must be an app password, not the normal account
@@ -129,6 +142,11 @@ VAPID_CLAIMS_SUBJECT=mailto:testing-account@example.com
 `stockvision_landing/.env` is intentionally ignored by Git. Never commit real
 passwords, app passwords, VAPID private keys, database passwords, or Flask
 secrets. `.env.example` contains names and safe placeholders only.
+
+For local UI testing without a Cloudflare account, the ignored `.env` may use
+Cloudflare's documented always-pass dummy site/secret pair together with
+`TURNSTILE_TEST_MODE=1`. The server accepts those keys only in that explicit
+mode. Production must use a real widget pair and `TURNSTILE_TEST_MODE=0`.
 
 Optional settings are documented in `.env.example`, including image tags, web
 port, prediction cadence, market-data timeout, model paths, and the upload
@@ -182,6 +200,30 @@ Invoke-WebRequest http://localhost:5000/status
 checks schema, email-dispatcher state, local Turnstile configuration, and the
 configured prediction state.
 
+## Real homepage market data
+
+The landing page requests one allowlisted Yahoo Finance batch for AAPL,
+NASDAQ Composite (`^IXIC`), S&P 500 (`^GSPC`), Dow Jones (`^DJI`), Bitcoin
+(`BTC-USD`), and VIX (`^VIX`). It derives the visible current/previous prices,
+percentage changes, AAPL history chart, RSI, MACD, 20-period moving average and
+latest volume only from those returned rows. The previous hard-coded
+prices, index values, chart points, indicators and Fear & Greed number have
+been removed.
+
+The normalized snapshot is cached in-process for 300 seconds by default, so a
+page view does not create six sequential provider requests. A refresh failure
+may retain the last real snapshot and label it stale; if no real snapshot has
+ever loaded, the cards say unavailable and contain no numeric substitute.
+Daily rows show their provider trading date without inventing a close time; a
+row over seven calendar days old is labeled stale. The volume card requires
+the newest row's volume, and a worker model result must have a real generation
+time: results over 15 minutes old are explicitly labeled saved rather than
+current.
+`HOME_MARKET_DATA_ENABLED=0` provides the same explicit unavailable state for
+deterministic CI or an intentionally offline environment. Horizontally scaled
+web replicas should move this cache to a shared store or a small data service
+to avoid duplicate provider batches.
+
 ## First database startup and upgrades
 
 PostgreSQL starts with a health check. On an empty database the web process
@@ -194,11 +236,13 @@ delivery and observation fields and replaces the old duplicate constraint with
 one direction per user/stock. If duplicate legacy rules exist, the newest rule
 for each direction is retained.
 
-It also upgrades existing `bug_report` tables in place with nullable `fixed`
-and `closed_at` fields and the natural unique key `(user_id, created_at)`.
-Existing report text and delivery audit fields are preserved. A short internal
-surrogate ID remains for safe administrator action URLs and notification source
-references.
+It also upgrades existing `bug_report` tables in place with nullable `fixed`,
+`closed_at`, and `resolution_note` fields and the natural unique key
+`(user_id, created_at)`. Existing report text and delivery audit fields are
+preserved. Forum quota-ledger tables are created/backfilled so post deletion
+does not erase the 24-hour discussion count and comment deletion does not erase
+the per-discussion comment count. A short internal report surrogate ID remains
+for safe administrator action URLs and notification source references.
 
 For production, take a PostgreSQL backup before deployment and test restoration.
 The local Compose volume is persistence, not a backup.
@@ -262,6 +306,9 @@ per affected owner. If any part fails, the removal rolls back.
 - Only authenticated users can submit the shared "דווח על באג" form. CSRF is
   required, duplicate browser submissions share a 64-character idempotency key,
   and the rate limit is 3 attempts per authenticated user per 10 minutes.
+- Each user may have at most five open requests at once. A sixth returns HTTP
+  409 without storing or emailing it. Closing a request frees one open slot;
+  all fixed records remain in the user's history.
 - Report text must contain 10-4,000 characters. Short or non-text input returns
   HTTP 400, over-limit text returns 413, and rate limiting returns 429.
 - User input is stored as a parameterized database value, rendered through
@@ -275,13 +322,20 @@ per affected owner. If any part fails, the removal rolls back.
   configuration/delivery failures are recorded and return defined HTTP 503/502
   responses; database storage failures return 503.
 - The combined notifications/support page shows report number, opened time,
-  original text, open/fixed status, and closed time. Results are isolated by
-  user ID and paginated at 25 records because fixed records are not deleted.
+  original text, open/fixed status, closed time, and any administrator note.
+  Results are isolated by user ID and paginated at 25 records because fixed
+  records are not deleted.
 - `/admin` shows all currently open user reports. The admin-only, CSRF-protected
   "טופל" action is limited to 30 requests per minute. It sets `fixed = true`,
-  records `closed_at`, and queues the user's Web Push/email notification in the
-  same transaction. Missing/already-fixed reports return HTTP 404/409; a
-  persistence/outbox failure returns 503 and leaves the report open.
+  records `closed_at`, stores an optional escaped plain-text note of at most
+  1,000 characters, and queues the user's Web Push/email notification in the
+  same transaction. A non-text note returns HTTP 400 and an oversized note
+  returns 413. Missing/already-fixed reports return HTTP 404/409; a persistence
+  or outbox failure returns 503 and leaves the report open.
+- Database timestamps remain UTC for unambiguous persistence. Every timestamp
+  presented in the web UI or support email is converted through
+  `Asia/Jerusalem`, including automatic daylight-saving changes; this fixes the
+  former UTC display of bug-report closure times.
 
 ## Install as a web app and enable push
 
@@ -308,6 +362,13 @@ both the rendered page and server configuration.
   user and target" on its own.
 - Content length validation, global request-size limits, CSRF, escaping, and
   per-user/IP rate limits reduce spam and malicious input.
+- Discussion creation is additionally capped at 10 per user in a rolling
+  24-hour window, and comments at 10 per user in each discussion. Both limits
+  use durable database ledgers and return HTTP 429, so deleting content cannot
+  reset the counters. The ordinary route-attempt limits remain in place to
+  throttle invalid submissions before they consume substantial work.
+- A combined reaction limiter bounds rapid switching across all four post and
+  comment like/dislike endpoints, in addition to each endpoint's own limiter.
 - A post author may delete their post. A comment author may delete only a leaf
   comment, which prevents silently deleting other users' replies.
 - Direct comments notify only the post author. Replies notify only the author
@@ -370,11 +431,19 @@ documentation.
 
 To enable it, create a Turnstile widget in Cloudflare, add the real site and
 secret keys to the ignored `stockvision_landing/.env`, and set
-`TURNSTILE_ENABLED=1`. The public site key is rendered in the page; the secret
-key stays server-side in the environment and is never included in HTML or
-logs. Set `TURNSTILE_EXPECTED_HOSTNAME` to the exact production hostname for
-claim binding. No additional Python dependency is required because verification
-uses the standard-library HTTPS client.
+`TURNSTILE_ENABLED=1` and `TURNSTILE_TEST_MODE=0`. The widget is configured to
+remain visibly present on the registration form. The public site key is
+rendered in the page; the secret key stays server-side in the environment and
+is never included in HTML or logs. Set `TURNSTILE_EXPECTED_HOSTNAME` to the
+exact production hostname for claim binding. No additional Python dependency
+is required because verification uses the standard-library HTTPS client.
+
+The server validates the human token after ordinary field validation and
+before it inserts a user or queues the verification email. Tests explicitly
+record that order and prove that missing/rejected proof creates no user and
+queues no email. Official dummy keys are rejected unless explicit local test
+mode is enabled, preventing an always-pass development widget from being used
+silently in production.
 
 The failure contract is explicit and fail-closed: a missing, malformed,
 expired, duplicated, or rejected visitor token returns HTTP 400 without a user
@@ -382,9 +451,11 @@ record; missing keys, invalid provider data, timeout, or Cloudflare failure
 returns HTTP 503 with `Retry-After: 5`. `/status` also becomes unhealthy when
 Turnstile is enabled but locally misconfigured. A Cloudflare outage blocks only
 new registrations; existing login and the rest of the site remain available.
-CI keeps Turnstile disabled at the environment boundary and exercises every
-success/failure branch with mocked provider responses, so it never sends a
-secret or depends on the external service.
+CI's unit-test job disables external verification and exercises every
+success/failure branch with mocked provider responses. The container smoke job
+enables explicit test mode with Cloudflare's official dummy key pair and checks
+that the widget is visible, without submitting registration or calling
+`Siteverify`. Neither job sends a real secret or depends on the live service.
 
 ## Email flows
 
@@ -477,9 +548,13 @@ GitHub Actions runs on pushes and pull requests. The pipeline:
 3. validates role separation, private backend networking, and published ports;
 4. runs dependency checks, non-root checks, and prediction-model loading;
 5. starts PostgreSQL, web, and worker with health checks;
-6. checks status (including Turnstile mode), public pages, registration, and
-   PostgreSQL persistence after a database-container replacement; and
-7. tears the test stack down even after a failure.
+6. checks the Israel timezone database plus support-note and forum-quota schema
+   upgrades in both images;
+7. checks status, an enabled visible Turnstile widget using Cloudflare's
+   official dummy pair without contacting Siteverify, public pages, the
+   homepage's provider-attributed offline state with no legacy mock constants,
+   and PostgreSQL persistence after a database-container replacement; and
+8. tears the test stack down even after a failure.
 
 Deployment is deliberately not automated yet. A production Azure job should be
 added only after repository secrets, TLS, a managed database/backup plan, and
@@ -518,8 +593,21 @@ load is unaffected and still gets Flask's normal HTML error page.
 - Rotate testing credentials before any public deployment.
 - Use a persistent shared rate-limit store (for example Redis) when horizontally
   scaling; the local default is process-local.
+- The anti-spam audit found a limiter on every current state-changing route.
+  Database-backed caps additionally protect watchlists (20), active price rules
+  (10), open support requests (5), discussions (10/rolling 24 h), and comments
+  (10/user/discussion). Remaining production concerns are distributed-source
+  traffic, process-local counters, accumulated inactive push endpoints/symbol
+  requests, total image storage, and very large aggregate discussion trees;
+  monitor these and add shared/edge quotas from measured use before public
+  scale-out.
 - Keep Turnstile enabled on the public registration route and restrict the
   widget to the deployment hostname in both Cloudflare and `.env`.
+- Before placing the app behind Azure or another reverse proxy, configure and
+  test the exact trusted proxy-hop policy. The application intentionally does
+  not trust arbitrary `X-Forwarded-For` headers; without a trusted proxy setup,
+  client-IP rate limits and Turnstile's `remoteip` can see the proxy address
+  instead of the visitor address.
 - Run the worker as a single logical publisher or retain event idempotency when
   adding replicas.
 - Add metrics/alerts for outbox backlog, failed mail/push deliveries, worker

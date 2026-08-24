@@ -22,6 +22,18 @@ CONFIGURATION_ERROR_CODES = {
     "invalid-input-secret",
 }
 TRANSIENT_ERROR_CODES = {"internal-error"}
+TURNSTILE_TEST_SITE_KEYS = {
+    "1x00000000000000000000AA",
+    "2x00000000000000000000AB",
+    "1x00000000000000000000BB",
+    "2x00000000000000000000BB",
+    "3x00000000000000000000FF",
+}
+TURNSTILE_TEST_SECRET_KEYS = {
+    "1x0000000000000000000000000000000AA",
+    "2x0000000000000000000000000000000AA",
+    "3x0000000000000000000000000000000AA",
+}
 
 
 class HumanVerificationConfigurationError(RuntimeError):
@@ -52,6 +64,17 @@ def turnstile_is_enabled() -> bool:
     :return: ``True`` when the configured value enables human verification.
     """
     configured = current_app.config.get("TURNSTILE_ENABLED", False)
+    if isinstance(configured, str):
+        return configured.strip().lower() in {"1", "true", "yes", "on"}
+    return bool(configured)
+
+
+def turnstile_test_mode_is_enabled() -> bool:
+    """Return whether official Cloudflare dummy keys may be used locally.
+
+    :return: ``True`` only when the explicit development/test flag is enabled.
+    """
+    configured = current_app.config.get("TURNSTILE_TEST_MODE", False)
     if isinstance(configured, str):
         return configured.strip().lower() in {"1", "true", "yes", "on"}
     return bool(configured)
@@ -267,8 +290,27 @@ def _turnstile_settings() -> TurnstileSettings:
         raise HumanVerificationConfigurationError(
             "TURNSTILE_TIMEOUT_SECONDS must be between 0 and 30."
         )
+    normalized_secret = secret_value.strip()
+    uses_test_key = (
+        site_key in TURNSTILE_TEST_SITE_KEYS
+        or normalized_secret in TURNSTILE_TEST_SECRET_KEYS
+    )
+    if uses_test_key and not turnstile_test_mode_is_enabled():
+        raise HumanVerificationConfigurationError(
+            "Official Turnstile test keys require TURNSTILE_TEST_MODE."
+        )
+    if (
+        turnstile_test_mode_is_enabled()
+        and not (
+            site_key in TURNSTILE_TEST_SITE_KEYS
+            and normalized_secret in TURNSTILE_TEST_SECRET_KEYS
+        )
+    ):
+        raise HumanVerificationConfigurationError(
+            "TURNSTILE_TEST_MODE requires an official test key pair."
+        )
     return TurnstileSettings(
-        secret_key=secret_value.strip(),
+        secret_key=normalized_secret,
         timeout_seconds=timeout_seconds,
         expected_action=action_value.strip(),
         expected_hostname=hostname_value.strip(),

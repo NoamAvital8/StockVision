@@ -206,6 +206,8 @@ def test_private_rows_make_a_seed_invalid(tmp_path: Path) -> None:
         "account_email_throttle",
         "forum_post_dislike",
         "forum_comment_dislike",
+        "forum_discussion_creation",
+        "forum_comment_creation",
     ],
 )
 def test_private_rows_make_a_future_seed_invalid(

@@ -175,12 +175,71 @@ def test_format_datetime_drops_midnight_time_component():
 
 
 def test_format_datetime_keeps_time_when_not_midnight():
-    assert svc.format_datetime("2024-01-01T13:45:00") == "2024-01-01 13:45"
+    """Convert a naive UTC timestamp with the winter Israel UTC+2 offset.
+
+    :return: Nothing. The fixed input must render in Israel standard time.
+    """
+    assert svc.format_datetime("2024-01-01T13:45:00") == "2024-01-01 15:45"
+
+
+def test_format_datetime_uses_summer_israel_offset():
+    """Convert a naive UTC market timestamp with the summer UTC+3 offset.
+
+    :return: Nothing. The fixed input must render in Israel daylight time.
+    """
+    assert svc.format_datetime("2024-08-01T13:45:00") == "2024-08-01 16:45"
 
 
 def test_format_datetime_returns_none_for_empty_input():
     assert svc.format_datetime(None) is None
     assert svc.format_datetime("") is None
+
+
+def test_candlestick_chart_uses_israel_time_for_axis_and_hover_labels(
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Convert chart x-axis and hover timestamps to Israel daylight time.
+
+    :param monkeypatch: Pytest helper capturing the Plotly figure without
+        serializing its multi-megabyte JavaScript bundle.
+    :return: Nothing. The rendered Plotly payload contains the local wall time
+        and UTC+3 offset for one deterministic summer candle.
+    """
+    captured: dict[str, object] = {}
+
+    def capture_chart(figure: object, **options: object) -> str:
+        """Capture one Plotly figure and its post-script options.
+
+        :param figure: Configured Plotly figure under test.
+        :param options: Serialization flags and generated post script.
+        :return: Small deterministic replacement for serialized chart HTML.
+        """
+        captured.update(figure=figure, options=options)
+        return "<div>captured chart</div>"
+
+    monkeypatch.setattr(svc, "to_html", capture_chart)
+
+    html = svc.build_candlestick_chart(
+        "AAPL",
+        [
+            {
+                "date": "2026-08-24T12:00:00+00:00",
+                "open": 100.0,
+                "high": 102.0,
+                "low": 99.0,
+                "close": 101.0,
+                "volume": 1_000,
+            }
+        ],
+    )
+
+    assert html == "<div>captured chart</div>"
+    figure = captured["figure"]
+    assert list(figure.data[0].x) == ["2026-08-24T15:00:00+0300"]
+    assert list(figure.data[0].customdata) == ["Aug 24, 2026 15:00"]
+    post_script = captured["options"]["post_script"]
+    assert "2026-08-24T15:00:00+0300" in post_script
+    assert "Asia/Jerusalem" in post_script
 
 
 def test_describe_source_maps_known_sources():

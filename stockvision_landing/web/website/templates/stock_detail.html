@@ -106,8 +106,8 @@
             <p>{{ result.pair_display }}</p>
             <h3>Reach +{{ result.tp_pct }}% before -{{ result.sl_pct }}%</h3>
             <small>
-              Candle:
-              <span class="datetime-value" data-candle-time>{{ result.candle_time or "Waiting for data" }}</span>
+              Candle (Israel):
+              <span class="datetime-value" data-candle-time data-candle-time-value="{{ result.candle_time or '' }}">{{ result.candle_time or "Waiting for data" }}</span>
             </small>
           </div>
           <div class="model-result-stats">
@@ -172,6 +172,27 @@
             return Number.isFinite(Number(value)) ? `$${Number(value).toFixed(2)}` : "לא זמין";
           }
 
+          function formatIsraelDateTime(value) {
+            if (!value) {
+              return "Waiting for data";
+            }
+            const hasExplicitOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+            const date = new Date(hasExplicitOffset ? value : `${value}Z`);
+            if (Number.isNaN(date.getTime())) {
+              return "Waiting for data";
+            }
+            return new Intl.DateTimeFormat("he-IL", {
+              timeZone: "Asia/Jerusalem",
+              year: "numeric",
+              month: "2-digit",
+              day: "2-digit",
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+              hour12: false
+            }).format(date);
+          }
+
           function updatePredictionCard(card, prediction, snapshot) {
             const score = Number(prediction.display_score);
             const ring = card.querySelector("[data-score-ring]");
@@ -179,7 +200,7 @@
             ring.classList.toggle("is-buy", Boolean(prediction.buy));
             ring.setAttribute("aria-label", `Signal score ${formatPercent(score)}`);
             card.querySelector("[data-display-score]").textContent = formatPercent(score);
-            card.querySelector("[data-candle-time]").textContent = snapshot.candle_time || "-";
+            card.querySelector("[data-candle-time]").textContent = formatIsraelDateTime(snapshot.candle_time);
             card.querySelector("[data-entry-price]").textContent = formatPrice(prediction.entry_close);
             card.querySelector("[data-cutoff]").textContent = formatPercent(prediction.cutoff);
             card.querySelector("[data-tp-price]").textContent = formatPrice(prediction.tp_price);
@@ -225,6 +246,10 @@
           }
 
           select.addEventListener("change", updateModelResult);
+          cards.forEach((card) => {
+            const candleTime = card.querySelector("[data-candle-time]");
+            candleTime.textContent = formatIsraelDateTime(candleTime.dataset.candleTimeValue);
+          });
           updateModelResult();
           window.setInterval(refreshPredictions, 10000);
         })();

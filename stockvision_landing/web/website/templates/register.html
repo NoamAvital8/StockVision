@@ -4,6 +4,7 @@
 
 {% block head_extra %}
   {% if turnstile_widget_ready %}
+  <link rel="preconnect" href="https://challenges.cloudflare.com">
   <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
   {% endif %}
 {% endblock %}
@@ -73,6 +74,7 @@
           data-theme="auto"
           data-language="he"
           data-size="flexible"
+          data-appearance="always"
           aria-label="בדיקת אבטחה לאישור משתמש אנושי"
         ></div>
         <small class="human-check-help">Cloudflare Turnstile בודק שההרשמה נשלחה על ידי אדם ולא על ידי בוט.</small>

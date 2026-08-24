@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 from flask import current_app, has_app_context
 
+from . import time_service
 from .live_prediction_service import (
     BASE_MODEL_NAMES,
     LIVE_PAIR_SPECS,
@@ -740,14 +741,27 @@ def build_fibonacci_signal(local_features):
 
 
 def build_candlestick_chart(symbol, candles):
+    """Build one interactive stock chart with Israel-local display times.
+
+    Candle timestamps remain UTC in the data pipeline. Only the Plotly x-axis
+    and hover labels are converted to ``Asia/Jerusalem``, preserving correct
+    daylight-saving offsets without changing market-data persistence.
+
+    :param symbol: Normalized stock symbol used in the chart title.
+    :param candles: Sequence of timestamped OHLCV candle mappings.
+    :return: Embeddable Plotly HTML, or an empty string without usable data.
+    """
     if not candles or go is None or make_subplots is None or to_html is None:
         return ""
 
     frame = candles_to_frame(candles)
     if frame.empty:
         return ""
-    frame["chart_date"] = frame["date"].dt.strftime("%Y-%m-%dT%H:%M:%S")
-    frame["hover_date"] = frame["date"].dt.strftime("%b %d, %Y %H:%M")
+    display_dates = frame["date"].dt.tz_convert(
+        time_service.ISRAEL_TIMEZONE_NAME
+    )
+    frame["chart_date"] = display_dates.dt.strftime("%Y-%m-%dT%H:%M:%S%z")
+    frame["hover_date"] = display_dates.dt.strftime("%b %d, %Y %H:%M")
 
     fig = make_subplots(
         rows=2,
@@ -829,11 +843,17 @@ def build_candlestick_chart(symbol, candles):
 
 
 def build_chart_post_script(frame):
+    """Build responsive Plotly controls with Israel-local tick formatting.
+
+    :param frame: Chart data frame containing offset-bearing Israel labels.
+    :return: Browser script that preserves zoom behavior and formats every
+        visible calendar/time label explicitly in ``Asia/Jerusalem``.
+    """
     labels = frame["chart_date"].tolist()
     highs = [safe_float(value) for value in frame["high"].tolist()]
     lows = [safe_float(value) for value in frame["low"].tolist()]
     volumes = [safe_float(value) or 0 for value in frame["volume"].tolist()]
-    dates = frame["date"].dt.strftime("%Y-%m-%dT%H:%M:%S").tolist()
+    dates = frame["chart_date"].tolist()
 
     return f"""
     (function() {{
@@ -843,9 +863,16 @@ def build_chart_post_script(frame):
       const lows = {json.dumps(lows)};
       const volumes = {json.dumps(volumes)};
       const dates = {json.dumps(dates)}.map((value) => new Date(value));
-      const monthFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short' }});
-      const dayFormatter = new Intl.DateTimeFormat('en-US', {{ day: 'numeric' }});
-      const timeFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }});
+      const dateParts = labels.map((value) => {{
+        const match = /^(\\d{{4}})-(\\d{{2}})-(\\d{{2}})/.exec(value);
+        return match
+          ? {{ year: Number(match[1]), month: Number(match[2]), day: Number(match[3]) }}
+          : null;
+      }});
+      const israelTimeZone = 'Asia/Jerusalem';
+      const monthFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short', timeZone: israelTimeZone }});
+      const dayFormatter = new Intl.DateTimeFormat('en-US', {{ day: 'numeric', timeZone: israelTimeZone }});
+      const timeFormatter = new Intl.DateTimeFormat('en-US', {{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: israelTimeZone }});
 
       function clamp(index) {{
         return Math.max(0, Math.min(labels.length - 1, index));
@@ -913,9 +940,9 @@ def build_chart_post_script(frame):
       }}
 
       function isNewMonth(index, previousIndex) {{
-        const date = dates[index];
-        const previous = dates[previousIndex];
-        return !previous || previous.getMonth() !== date.getMonth() || previous.getFullYear() !== date.getFullYear();
+        const current = dateParts[index];
+        const previous = dateParts[previousIndex];
+        return !current || !previous || previous.month !== current.month || previous.year !== current.year;
       }}
 
       function formatTick(index, daysVisible, previousIndex) {{
@@ -924,9 +951,13 @@ def build_chart_post_script(frame):
           return labels[index];
         }}
         if (daysVisible > 90) {{
-          const previous = dates[previousIndex];
-          if (!previous || previous.getFullYear() !== date.getFullYear()) {{
-            return String(date.getFullYear());
+          const currentParts = dateParts[index];
+          const previousParts = dateParts[previousIndex];
+          if (!currentParts) {{
+            return labels[index];
+          }}
+          if (!previousParts || previousParts.year !== currentParts.year) {{
+            return String(currentParts.year);
           }}
           return monthFormatter.format(date);
         }}
@@ -948,9 +979,9 @@ def build_chart_post_script(frame):
 
         if (daysVisible > 90) {{
           for (let index = start; index <= end; index += 1) {{
-            const current = dates[index];
-            const previous = dates[index - 1];
-            if (!previous || current.getMonth() !== previous.getMonth() || current.getFullYear() !== previous.getFullYear()) {{
+            const current = dateParts[index];
+            const previous = dateParts[index - 1];
+            if (!current || !previous || current.month !== previous.month || current.year !== previous.year) {{
               tickIndexes.push(index);
             }}
           }}
@@ -1233,7 +1264,17 @@ def format_compact_number(value):
     return f"{value:,.0f}"
 
 
-def format_datetime(value):
+def format_datetime(value: object) -> str | None:
+    """Format one market timestamp for Israel-local presentation.
+
+    A midnight candle represents a whole trading date and therefore keeps its
+    date-only display. Intraday timestamps are converted with the IANA Israel
+    timezone so both winter UTC+2 and summer UTC+3 are handled correctly.
+
+    :param value: Scalar date/time accepted by ``pandas.to_datetime``.
+    :return: Date-only or Israel-local date/time text, ``None`` for an empty
+        value, or the original text when parsing is impossible.
+    """
     if not value:
         return None
     parsed = pd.to_datetime(value, errors="coerce")
@@ -1241,7 +1282,10 @@ def format_datetime(value):
         return str(value)
     if parsed.hour == 0 and parsed.minute == 0 and parsed.second == 0:
         return parsed.strftime("%Y-%m-%d")
-    return parsed.strftime("%Y-%m-%d %H:%M")
+    return time_service.format_israel_datetime(
+        parsed.to_pydatetime(),
+        "%Y-%m-%d %H:%M",
+    )
 
 
 def indicator_class(value):

@@ -15,7 +15,7 @@
       </div>
       <div class="forum-post-meta">
         <strong>{{ post.author.username }}</strong>
-        <time datetime="{{ post.created_at.isoformat() }}">{{ post.created_at.strftime('%d/%m/%Y %H:%M') }}</time>
+        <time datetime="{{ post.created_at|israel_datetime_iso }}">{{ post.created_at|israel_datetime }}</time>
       </div>
     </header>
     {% if post.image_filename %}

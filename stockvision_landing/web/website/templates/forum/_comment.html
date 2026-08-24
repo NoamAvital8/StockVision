@@ -3,7 +3,7 @@
   <article class="forum-comment" id="comment-{{ comment.id }}">
     <header class="forum-comment-header">
       <strong>{{ comment.author.username }}</strong>
-      <time datetime="{{ comment.created_at.isoformat() }}">{{ comment.created_at.strftime('%d/%m/%Y %H:%M') }}</time>
+      <time datetime="{{ comment.created_at|israel_datetime_iso }}">{{ comment.created_at|israel_datetime }}</time>
     </header>
     <p class="forum-comment-body">{{ comment.body }}</p>
 

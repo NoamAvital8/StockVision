@@ -16,7 +16,7 @@
         <strong>Predicting...</strong>
       </div>
       <div class="stocks-last-update"{% if prediction_summary.status.running %} hidden{% endif %} data-stocks-last-update>
-        <span>Last update:</span>
+        <span>Last update (Israel):</span>
         <time data-last-update-time>Not available</time>
       </div>
     </div>
@@ -126,15 +126,17 @@
       const lastUpdate = page.querySelector("[data-stocks-last-update]");
       const lastUpdateTime = page.querySelector("[data-last-update-time]");
 
-      function formatLocalTime(value) {
+      function formatIsraelTime(value) {
         if (!value) {
           return "Not available";
         }
-        const date = new Date(value);
+        const hasExplicitOffset = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(value);
+        const date = new Date(hasExplicitOffset ? value : `${value}Z`);
         if (Number.isNaN(date.getTime())) {
           return "Not available";
         }
-        return date.toLocaleTimeString([], {
+        return date.toLocaleTimeString("he-IL", {
+          timeZone: "Asia/Jerusalem",
           hour: "2-digit",
           minute: "2-digit",
           second: "2-digit",
@@ -147,7 +149,7 @@
         const isRunning = status.phase === "running";
         predicting.hidden = !isRunning;
         lastUpdate.hidden = isRunning;
-        lastUpdateTime.textContent = formatLocalTime(status.last_completed_at);
+        lastUpdateTime.textContent = formatIsraelTime(status.last_completed_at);
 
         if (!grid) {
           return;
@@ -197,7 +199,7 @@
         }
       }
 
-      lastUpdateTime.textContent = formatLocalTime(page.dataset.lastCompleted);
+      lastUpdateTime.textContent = formatIsraelTime(page.dataset.lastCompleted);
       window.setInterval(refreshSummary, 2000);
     })();
   </script>

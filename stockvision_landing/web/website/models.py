@@ -551,7 +551,7 @@ class BugReport(db.Model):
             name="uq_bug_report_user_created_at",
         ),
         db.CheckConstraint(
-            "(fixed IS NULL AND closed_at IS NULL) OR "
+            "(fixed IS NULL AND closed_at IS NULL AND resolution_note IS NULL) OR "
             "(fixed = TRUE AND closed_at IS NOT NULL)",
             name="ck_bug_report_resolution_state",
         ),
@@ -567,6 +567,7 @@ class BugReport(db.Model):
     fixed = db.Column(db.Boolean, nullable=True, default=None, index=True)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
     closed_at = db.Column(db.DateTime, nullable=True)
+    resolution_note = db.Column(db.Text, nullable=True)
     delivered_at = db.Column(db.DateTime, nullable=True)
 
     user = db.relationship("User", back_populates="bug_reports")

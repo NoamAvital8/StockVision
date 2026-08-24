@@ -53,7 +53,7 @@ RISKS = [
     },
     {
         "id": "R04", "category": "Availability", "scenario": "Market-data source, exchange calendar, model artifacts, or live refresh becomes unavailable or stale.",
-        "initial": (4, 3), "controls": "Provider timeouts; last-known snapshot; worker-only inference; readiness exposes prediction state; atomic snapshot publication.",
+        "initial": (4, 3), "controls": "Provider timeouts; date-only daily bars; seven-day source-age and 15-minute model-age labels; latest-row volume requirement; cached real homepage snapshot with explicit stale/unavailable state; worker-only inference; readiness exposes prediction state; atomic prediction publication; no mock numeric fallback.",
         "detect": "Snapshot age, refresh failure count, provider latency, model-load startup check.", "recover": "Serve labeled last-known data; restart worker; repair provider/model configuration; do not fabricate scores.",
         "residual": (3, 2), "owner": "ML / Backend", "evidence": "live-prediction unit/integration and image model-load checks",
     },
@@ -77,19 +77,19 @@ RISKS = [
     },
     {
         "id": "R08", "category": "Scalability", "scenario": "Unbounded queries, deep forum threads, or poor indexing increase database latency and contention.",
-        "initial": (3, 4), "controls": "Bounded input lengths; capped notification rules; relationship ownership; targeted queries; short transactions.",
+        "initial": (3, 4), "controls": "Bounded inputs; capped rules/support requests; durable 10-discussions/24h and 10-comments/user/discussion ledgers; targeted queries; short transactions.",
         "detect": "Slow-query log, lock waits, pool saturation, thread-render timing.", "recover": "Add pagination/indexes from measured plans; bound thread depth/page size; cancel pathological queries.",
         "residual": (3, 3), "owner": "Backend / DBA", "evidence": "forum model/integration and DB concurrency tests",
     },
     {
         "id": "R09", "category": "Spam & cost", "scenario": "Automated registration, reset, forum, notification, or report requests create email/push/provider cost and user spam.",
-        "initial": (4, 4), "controls": "Cooldowns, bounded queue, route rate limits, verified ownership, 10-rule cap, crossing/BUY transition idempotency.",
-        "detect": "Requests and sends per account/IP; throttle rows; duplicate/idempotency conflict rate.", "recover": "Block/throttle source; disable affected channel; purge only confirmed malicious pending work; preserve audit evidence.",
+        "initial": (4, 4), "controls": "Server-validated Turnstile before email queueing; cooldowns; bounded queue; every-write route limits; shared reaction limit; verified ownership; 5-open-support, 10-rule and durable forum caps; event idempotency.",
+        "detect": "Requests and sends per account/IP; throttle rows; duplicate/idempotency conflict rate; proxy/client-IP distribution.", "recover": "Block/throttle source; configure an exact trusted proxy-hop policy before reverse-proxy deployment; disable affected channel; purge only confirmed malicious pending work; preserve audit evidence.",
         "residual": (2, 4), "owner": "Security / Backend", "evidence": "recovery, security, notification and forum tests",
     },
     {
         "id": "R10", "category": "Spam & cost", "scenario": "Huge payloads, wrong input types, or future uploads consume memory/storage or reach unsafe parsers.",
-        "initial": (3, 4), "controls": "Global request-size cap; field length/type validation; no forum media uploads in current scope; controlled 4xx responses.",
+        "initial": (3, 4), "controls": "Global/request-specific size caps; type checks before string operations; Pillow content/pixel verification; random stored image names; controlled 4xx/503 responses.",
         "detect": "413/400/422 rates, request bytes, memory spikes.", "recover": "Reject before parsing/storage; lower endpoint-specific caps; quarantine future media through a scanning pipeline.",
         "residual": (1, 3), "owner": "Backend / Security", "evidence": "bug-report, forum and web-security tests",
     },
@@ -143,7 +143,7 @@ RISKS = [
     },
     {
         "id": "R19", "category": "Forum", "scenario": "Forum spam, malicious markup, reply misdirection, or deletion removes another user's discussion context.",
-        "initial": (4, 3), "controls": "Escaping; validation; auth/ownership; rate limits; same-post parent validation; leaf-only comment deletion; self-notification suppression.",
+        "initial": (4, 3), "controls": "Escaping; image/content validation; auth/ownership; route plus shared-reaction limits; durable discussion/comment caps; same-post parents; cascade/leaf deletion rules; self-notification suppression.",
         "detect": "Moderation reports, 4xx/429 rates, abnormal post/comment/like volume.", "recover": "Remove abusive author-owned content via controlled moderation; suspend accounts; preserve evidence; tighten limits.",
         "residual": (2, 3), "owner": "Product / Backend", "evidence": "forum model and integration tests",
     },
@@ -224,6 +224,11 @@ def prevent_row_split(row) -> None:
 
 
 def set_repeat_section_header(section) -> None:
+    """Create the branded header used independently by one report section.
+
+    :param section: ``python-docx`` section receiving the two-cell header band.
+    :return: Nothing after applying the title, revision label, colors, and widths.
+    """
     header = section.header
     header.is_linked_to_previous = False
     table = header.add_table(rows=1, cols=2, width=Inches(6.9 if section.orientation != WD_ORIENT.LANDSCAPE else 10.2))
@@ -245,7 +250,7 @@ def set_repeat_section_header(section) -> None:
     p = right.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     p.paragraph_format.space_after = Pt(0)
-    run = p.add_run("v1.0  •  20 AUG 2026")
+    run = p.add_run("v1.1  •  24 AUG 2026")
     run.font.name = "Aptos"
     run.font.size = Pt(8.5)
     run.font.color.rgb = RGBColor.from_string("D8E5EE")
@@ -391,6 +396,10 @@ def format_score(pair: tuple[int, int]) -> str:
 
 
 def create_report() -> Path:
+    """Build the complete versioned StockVision backend risk report.
+
+    :return: Absolute path of the generated Word report after it is saved.
+    """
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     doc = Document()
     doc.core_properties.title = "StockVision Backend Risk Management"
@@ -440,7 +449,7 @@ def create_report() -> Path:
     p = mast.cell(0, 1).paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     p.paragraph_format.space_after = Pt(0)
-    r = p.add_run("COURSE DELIVERABLE\n20 AUGUST 2026")
+    r = p.add_run("COURSE DELIVERABLE\n24 AUGUST 2026")
     r.font.name = "Aptos"
     r.font.size = Pt(8.5)
     r.font.color.rgb = RGBColor.from_string("D9E7EF")
@@ -474,13 +483,13 @@ def create_report() -> Path:
 
     doc.add_paragraph().paragraph_format.space_after = Pt(28)
     add_body(doc, "Scope. Availability and redundancy, scalability and concurrency, spam/cost exposure, security boundaries, persistent-data safety, feature correctness, operational abuse, and recovery.", bold_lead="Scope.")
-    add_body(doc, "System baseline. Flask web image, separate prediction-worker image, PostgreSQL 17, durable notification outbox, verified-account email, Web Push, and threaded forum.", bold_lead="System baseline.")
+    add_body(doc, "System baseline. Flask web image with cached real homepage data, separate prediction-worker image, PostgreSQL 17, durable notification outbox, Turnstile-verified registration, verified-account email, Web Push, support workflow, and threaded forum.", bold_lead="System baseline.")
 
     doc.add_paragraph().paragraph_format.space_after = Pt(42)
     cover_table = doc.add_table(rows=4, cols=2)
     cover_table.alignment = WD_TABLE_ALIGNMENT.LEFT
     labels = ["Document owner", "Version / status", "Assessment date", "Classification"]
-    values = ["StockVision project team", "1.0 / implementation baseline", "20 August 2026", "Course project • no credentials"]
+    values = ["StockVision project team", "1.1 / implementation baseline", "24 August 2026", "Course project • no credentials"]
     for index, (label, value) in enumerate(zip(labels, values)):
         cover_table.cell(index, 0).text = label.upper()
         cover_table.cell(index, 1).text = value
@@ -546,7 +555,7 @@ def create_report() -> Path:
         ("Purpose", "Meet the course backend risk-assessment requirement and define actionable production controls."),
         ("In scope", "Web, prediction worker, PostgreSQL, SMTP/Web Push, notifications, forum, CI and operating procedures."),
         ("Out of scope", "Broker execution, financial advice, cloud-provider contract selection and formal penetration-test certification."),
-        ("Evidence baseline", "Implementation and automated tests on branch codex/notifications-forum-postgres, plus isolated Docker and real test-mail smoke checks."),
+        ("Evidence baseline", "Implementation and automated tests on branch forum-code, plus isolated Docker and real test-mail smoke checks."),
         ("Review trigger", "Before public deployment; after material architecture/security change; after an incident; at least each project release."),
         ("Risk owner rule", "The named role accepts the residual risk or supplies a dated treatment and evidence."),
     ]
@@ -579,7 +588,7 @@ def create_report() -> Path:
     style_table(matrix, header=True, font_size=8)
 
     add_heading(doc, "3. System boundary and protected assets", 1)
-    add_body(doc, "The only client-facing component is the Flask web container. The prediction worker and PostgreSQL are reachable only on an internal Compose backend network; neither publishes a host port. The worker has outbound connectivity for market data and is the only prediction-snapshot writer. Web reads that snapshot and uses PostgreSQL for account and feature state.")
+    add_body(doc, "The only client-facing component is the Flask web container. The prediction worker and PostgreSQL are reachable only on an internal Compose backend network; neither publishes a host port. The worker is the only prediction-snapshot writer. Web reads that snapshot, fetches one small allowlisted/cached Yahoo Finance batch for the public homepage, and uses PostgreSQL for account and feature state.")
     boundary = doc.add_table(rows=5, cols=4)
     for col, text in enumerate(("ZONE", "COMPONENTS", "TRUST / DATA", "ENFORCED BOUNDARY")):
         boundary.cell(0, col).text = text
@@ -601,7 +610,7 @@ def create_report() -> Path:
     add_heading(doc, "Critical assets", 2)
     for item in (
         "Account identity: password hashes, verification/reset token hashes, session state and email address.",
-        "Private user data: watchlists, price rules, push subscriptions, forum authorship/likes and reports.",
+        "Private user data: watchlists, price rules, push subscriptions, forum authorship/likes, support reports and administrator resolution notes.",
         "Integrity state: managed symbol catalog, last observed prices, BUY transition state, event and delivery idempotency keys.",
         "Availability state: PostgreSQL data, prediction snapshot/model artifacts, delivery backlog and configuration.",
         "Secrets: Flask signing key, database password, SMTP app password, VAPID private key and deployment credentials.",
@@ -650,7 +659,7 @@ def create_report() -> Path:
         ("Prediction worker", "Pages retain last-known snapshot; new signals pause", "Rules/outbox remain; snapshot volume retained", "Restart worker; inspect model/provider; verify freshness", "No fabricated data; live-prediction tests"),
         ("PostgreSQL", "Readiness 503; stateful actions unavailable", "Volume/backup is authoritative", "Restart or restore to replacement; validate schema", "RPO/RTO must be approved after restore drill"),
         ("SMTP / Push", "Request succeeds only after event is committed; delivery may be delayed", "Outbox records pending/retrying/failed state", "Provider/config fix; retry; re-subscribe endpoint", "No duplicate logical event; dispatcher tests"),
-        ("Market provider", "Last-known data is labeled; refresh error visible", "No partial snapshot publication", "Retry later/change provider config; model remains isolated", "Snapshot age alert planned"),
+        ("Market provider", "Last real data is labeled stale, or unavailable before first success", "No fabricated homepage number or partial prediction snapshot", "Retry later/change provider config; model remains isolated", "Cache/failure tests; age alert planned"),
         ("Deployment", "Old release remains until checks pass", "DB backup precedes destructive migration", "Redeploy known-good images; restore only if migration changed data", "Automated rollback drill open"),
     ]
     for values in recovery_rows:
@@ -682,7 +691,7 @@ def create_report() -> Path:
         ("Prediction", "Separate worker; atomic publication; one logical snapshot writer", "Coordinate leader/partition if replicas are introduced", "Duplicate publisher/failover exercise"),
         ("Notifications", "Durable outbox, idempotency, claim/retry/backoff", "Scale dispatcher consumers against DB locks/provider quotas", "Backlog drain and provider outage test"),
         ("PostgreSQL", "Transactions, constraints, health gate, persistent volume", "Tune pool/indexes; managed HA for public use", "Slow-query, failover and restore tests"),
-        ("Forum", "Length/type validation, escaping, auth, rate limits, no media", "Paginate and add moderation before large audience", "Large-thread and moderation tests"),
+        ("Forum", "Length/type/image validation, escaping, auth, route/shared-reaction limits, durable 10/24h discussion and 10/user/thread comment caps", "Paginate and add moderation/object storage before large audience", "Large-thread, image-capacity and moderation tests"),
     ]
     for values in scale_rows:
         row = scale.add_row()
@@ -696,7 +705,7 @@ def create_report() -> Path:
         "Rapid/random clicks: prove unique constraints, CSRF, idempotency and transactions prevent duplicate or cross-owner effects.",
         "Abort mid-service: terminate web/worker during a committed event and show durable delivery can resume; abort before commit and show no partial state.",
         "Mass request spam: verify shared rate limits, provider quota protection, bounded queues and cost alerts once production infrastructure exists.",
-        "Wrong types and huge bodies: return controlled 4xx before persistence/provider calls; future media must add explicit size/type/scanning/storage controls.",
+        "Wrong types and huge bodies: return controlled 4xx before persistence/provider calls; current post images have size/type/content/pixel/path checks, while future media types require their own scanning/storage controls.",
     ):
         add_bullet(doc, item)
 
@@ -731,6 +740,8 @@ def create_report() -> Path:
         ("One external logical event", "Event and delivery idempotency keys", "Retry same row, not new message", "dispatcher/generic-event tests"),
         ("Removed stock cleans affected state", "Single transaction; per-owner event then delete", "Rollback complete removal on queue failure", "symbol deactivation lifecycle"),
         ("Correct forum recipient", "Direct post versus immediate parent author; self suppression", "No notification for unrelated nested reply", "forum integration tests"),
+        ("Forum creation budgets", "Durable per-user discussion/comment ledgers plus owner-row locking", "429 with no post/comment/event; deletion cannot reset count", "forum quota, deletion and isolation tests"),
+        ("Support resolution", "Five-open cap; atomic fixed timestamp/note/owner event; Israel-time presentation", "400/409/413/503 without partial closure", "support resolution, migration and timezone tests"),
         ("Correct Web Push endpoint", "Authenticated subscription ownership/rebinding; VAPID validation", "Reject unsafe endpoint; revoke expired endpoint", "routes/service/dispatcher tests"),
     ]
     for values in correctness_rows:
@@ -740,15 +751,17 @@ def create_report() -> Path:
     style_table(correctness, header=True, font_size=7.7)
 
     add_heading(doc, "9. Verification evidence", 1)
-    add_body(doc, "Evidence was collected on 20 August 2026 from the implementation baseline. Automated test totals are recorded in docs/TEST_REPORT.md so the report remains auditable when the suite grows.")
+    add_body(doc, "Evidence was refreshed on 24 August 2026 from the forum-code implementation baseline. Automated test totals are recorded in docs/TEST_REPORT.md so the report remains auditable when the suite grows.")
     verification = doc.add_table(rows=1, cols=4)
     for col, text in enumerate(("EVIDENCE", "SCOPE", "RESULT", "LIMITATION / FOLLOW-UP")):
         verification.cell(0, col).text = text
     verification_rows = [
-        ("Full pytest suite", "Unit, integration, system/E2E, concurrency/load, security and architecture", "Complete suite passes; one explicitly skipped case", "See versioned TEST_REPORT for exact count/command"),
+        ("Full pytest suite", "Unit, integration, system/E2E, concurrency/load, security and architecture", "597 passed; seven documented skips; two non-failing warnings", "See versioned TEST_REPORT for exact count/command"),
         ("Three-image Docker smoke", "PostgreSQL, web and prediction worker health; internal network; only web port", "All three services healthy in isolated Compose project", "Repeat in deployment environment with production resources"),
         ("Prediction image", "CPU inference dependency and bundled two-pair model", "Dependency check and model load succeed", "Performance/drift acceptance remains environment-specific"),
         ("Account email", "Registration verification and forgot-password reset", "Both messages arrived at configured testing mailbox", "Provider deliverability/quota/failover not load-tested"),
+        ("Human verification", "Visible Turnstile widget, server-side verification before user/email creation, dummy-key production guard", "Positive and fail-closed tests pass without live secrets", "Use real hostname-bound keys in production"),
+        ("Homepage market data", "Coalesced allowlisted batch, date-only bars, source/model age, latest volume, cache, indicators and provider failure", "Only real/current-or-labeled-stale values or explicit unavailable state", "Provider SLA and shared cache remain production choices"),
         ("VAPID configuration", "Public/private key compatibility in container", "Key pair validates; manifest/service worker routes respond", "Real phone matrix over trusted HTTPS remains open"),
         ("PostgreSQL persistence", "Data survives database-container replacement", "CI scenario defined; isolated stack uses named volume", "Complete scheduled backup-restore drill before production"),
     ]
@@ -765,7 +778,7 @@ def create_report() -> Path:
     treatment_rows = [
         ("P0", "R11", "Rotate test credentials; scan Git history/images/logs; move deployment secrets to managed storage.", "Security / DevOps", "Zero valid leaked values; rotation record; scan passes", "Before any public exposure"),
         ("P0", "R01, R15, R16", "Managed/replicated PostgreSQL, encrypted off-host backups and timed restore/migration drill.", "DBA / DevOps", "Approved RPO/RTO; successful restore and rollback", "Before production data"),
-        ("P0", "R07, R09", "Shared limiter plus cost/abuse alerts; run expected/peak/spam load profiles.", "DevOps / Security", "Cross-replica limits and acceptable SLO/cost", "Before horizontal scale"),
+        ("P0", "R07, R09", "Shared limiter, exact trusted-proxy-hop policy and cost/abuse alerts; run expected/peak/spam load profiles.", "DevOps / Security", "Correct client identity, cross-replica limits and acceptable SLO/cost", "Before horizontal scale"),
         ("P0", "R22", "Central metrics/log alerts and gated Azure deploy/rollback workflow over trusted TLS.", "DevOps", "Alert delivery and known-good rollback drill", "Before public release"),
         ("P1", "R14", "Lock dependencies; SBOM, CVE/image scan and update policy.", "Security / DevOps", "No unaccepted critical finding", "Before release candidate"),
         ("P1", "R03, R05, R17, R18", "Backlog/snapshot alerts and phone push/provider outage acceptance.", "Backend / DevOps", "Mobile matrix; retry/backlog and stale-state drills", "Before relying on notifications"),
@@ -819,7 +832,7 @@ def create_report() -> Path:
     p.paragraph_format.space_before = Pt(8)
     p.paragraph_format.space_after = Pt(0)
     p.paragraph_format.keep_together = True
-    r = p.add_run("REVISION 1.0  •  20 AUG 2026  •  IMPLEMENTED BASELINE\n")
+    r = p.add_run("REVISION 1.1  •  24 AUG 2026  •  IMPLEMENTED BASELINE\n")
     r.bold = True
     r.font.color.rgb = RGBColor.from_string(TEAL)
     r = p.add_run("Review this register whenever the architecture, providers, deployment environment, model artifacts or user-data scope changes.")

@@ -590,12 +590,16 @@ def test_notification_failure_rolls_back_report_closure(
             reject_notification,
         )
         with pytest.raises(report_service.ReportPersistenceError):
-            report_service.mark_bug_report_fixed(report_id)
+            report_service.mark_bug_report_fixed(
+                report_id,
+                "This note must roll back with the failed notification.",
+            )
 
         unchanged = db.session.get(BugReport, report_id)
         assert unchanged is not None
         assert unchanged.fixed is None
         assert unchanged.closed_at is None
+        assert unchanged.resolution_note is None
 
 
 def test_user_timestamp_pair_is_a_unique_natural_report_key(app: Flask) -> None:

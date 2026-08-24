@@ -383,6 +383,7 @@ def test_required_account_email_worker_is_part_of_readiness(
             "SQLALCHEMY_DATABASE_URI": f"sqlite:///{database_path.as_posix()}",
             "WTF_CSRF_ENABLED": False,
             "RATELIMIT_ENABLED": False,
+            "TURNSTILE_ENABLED": False,
             "EMAIL_VERIFICATION_REQUIRED": True,
             "SMTP_HOST": "smtp.example.test",
             "SMTP_PORT": 587,

@@ -5,7 +5,7 @@ import shutil
 import sqlite3
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from filelock import FileLock
@@ -48,6 +48,8 @@ PRIVATE_SEED_TABLES = frozenset(
         "forum_comment_like",
         "forum_post_dislike",
         "forum_comment_dislike",
+        "forum_discussion_creation",
+        "forum_comment_creation",
     }
 )
 REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
@@ -64,6 +66,8 @@ REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
         "forum_comment_like",
         "forum_post_dislike",
         "forum_comment_dislike",
+        "forum_discussion_creation",
+        "forum_comment_creation",
     }
 )
 
@@ -591,21 +595,72 @@ def ensure_account_schema() -> None:
 
 
 def ensure_forum_schema() -> None:
-    """Add the optional forum-post image column to an existing deployment.
-    create_all only creates missing tables, so a forum_post table created
-    before image attachments existed is upgraded in place with a nullable
-    image_filename column; a fresh database already has it from the current
-    model definition.
+    """Upgrade forum storage and backfill durable anti-spam quota ledgers.
+
+    ``create_all`` creates the two quota-ledger tables on a fresh or existing
+    deployment but does not populate them for discussions and comments that
+    predate the quota feature. This migration records discussions from the
+    active 24-hour window and every surviving comment. Unique source-ID
+    indexes plus dialect-appropriate conflict-ignore inserts make concurrent
+    or repeated startup calls idempotent on both SQLite and PostgreSQL.
+
     :return: Nothing.
     """
     schema = inspect(db.engine)
-    if "forum_post" not in schema.get_table_names():
+    table_names = set(schema.get_table_names())
+    if "forum_post" not in table_names:
         return
     columns = {column["name"] for column in schema.get_columns("forum_post")}
-    if "image_filename" in columns:
+    if "image_filename" not in columns:
+        db.session.execute(
+            text("ALTER TABLE forum_post ADD COLUMN image_filename VARCHAR(80)")
+        )
+
+    ledger_tables = {
+        "forum_discussion_creation",
+        "forum_comment_creation",
+    }
+    if not ledger_tables <= table_names:
+        # This can only occur when create_all was intentionally skipped by an
+        # external migration runner. Avoid issuing partial backfill SQL against
+        # a schema that does not yet contain both current model tables.
+        db.session.commit()
         return
+
+    discussion_cutoff = datetime.now(timezone.utc).replace(
+        tzinfo=None
+    ) - timedelta(hours=24)
+    insert_prefix = (
+        "INSERT OR IGNORE INTO"
+        if db.engine.dialect.name == "sqlite"
+        else "INSERT INTO"
+    )
+    conflict_suffix = (
+        "" if db.engine.dialect.name == "sqlite" else " ON CONFLICT(post_id) DO NOTHING"
+    )
     db.session.execute(
-        text("ALTER TABLE forum_post ADD COLUMN image_filename VARCHAR(80)")
+        text(
+            f"{insert_prefix} forum_discussion_creation "
+            "(user_id, post_id, created_at) "
+            "SELECT post.author_id, post.id, post.created_at "
+            "FROM forum_post AS post "
+            "WHERE post.created_at >= :discussion_cutoff "
+            f"{conflict_suffix}"
+        ),
+        {"discussion_cutoff": discussion_cutoff},
+    )
+    conflict_suffix = (
+        "" if db.engine.dialect.name == "sqlite" else " ON CONFLICT(comment_id) DO NOTHING"
+    )
+    db.session.execute(
+        text(
+            f"{insert_prefix} forum_comment_creation "
+            "(user_id, post_id, comment_id, created_at) "
+            "SELECT comment.author_id, comment.post_id, comment.id, "
+            "comment.created_at "
+            "FROM forum_comment AS comment "
+            f"{conflict_suffix}"
+        )
     )
     db.session.commit()
 
@@ -615,8 +670,8 @@ def ensure_bug_report_schema() -> None:
 
     ``db.create_all`` creates the complete table on a fresh installation but
     cannot add columns or keys to a table from an older release. This migration
-    preserves every report, adds the nullable fixed/closed fields, and enforces
-    the requested natural key of user ID plus opening timestamp.
+    preserves every report, adds nullable fixed/closed/note fields, and
+    enforces the requested natural key of user ID plus opening timestamp.
 
     :return: Nothing. The active database schema is upgraded in place.
     :raises sqlalchemy.exc.SQLAlchemyError: If the database rejects the
@@ -640,6 +695,10 @@ def ensure_bug_report_schema() -> None:
                 "ALTER TABLE bug_report ADD COLUMN closed_at "
                 f"{timestamp_type}"
             )
+        )
+    if "resolution_note" not in columns:
+        db.session.execute(
+            text("ALTER TABLE bug_report ADD COLUMN resolution_note TEXT")
         )
     db.session.execute(
         text(

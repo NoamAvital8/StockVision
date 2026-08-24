@@ -91,10 +91,10 @@ def test_json_client_receives_a_structured_429_envelope(app: Flask) -> None:
     responses = [
         client.post(
             "/forum/posts",
-            data={"subject": f"post {index}", "body": "body"},
+            data={"subject": "", "body": f"invalid attempt {index}"},
             headers={"Accept": "application/json"},
         )
-        for index in range(7)
+        for index in range(21)
     ]
     limited = responses[-1]
     assert limited.status_code == 429

@@ -518,7 +518,7 @@ svg {
   background: rgba(4, 12, 24, 0.56);
 }
 
-/* dashboard mockup */
+/* real home-market dashboard */
 .dashboard-card {
   grid-area: visual;
   min-width: 0;
@@ -530,6 +530,46 @@ svg {
     linear-gradient(180deg, rgba(15, 27, 48, 0.86), rgba(7, 15, 28, 0.82)),
     rgba(8, 17, 31, 0.88);
   box-shadow: var(--shadow);
+}
+
+.market-data-banner {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  gap: 8px 14px;
+}
+
+.market-state-badge {
+  padding: 4px 8px;
+  border: 1px solid rgba(129, 159, 213, 0.18);
+  border-radius: 999px;
+  font-size: 0.7rem;
+}
+
+.market-state-badge.fresh {
+  color: var(--green);
+  background: rgba(33, 220, 139, 0.09);
+}
+
+.market-state-badge.partial,
+.market-state-badge.stale,
+.market-stale-label {
+  color: var(--amber) !important;
+  background: rgba(255, 184, 77, 0.1);
+}
+
+.market-data-notice {
+  padding: 8px 10px;
+  margin: 0 0 12px;
+  color: #f6d49b;
+  border: 1px solid rgba(255, 184, 77, 0.2);
+  border-radius: 7px;
+  background: rgba(255, 184, 77, 0.07);
+  font-size: 0.78rem;
 }
 
 .dashboard-header {
@@ -634,7 +674,10 @@ svg {
   border-radius: 50%;
   background:
     radial-gradient(circle at center, #091424 55%, transparent 57%),
-    conic-gradient(var(--green) 0 78%, var(--amber) 78% 90%, rgba(129, 159, 213, 0.2) 90% 100%);
+    conic-gradient(
+      var(--green) 0 var(--confidence-angle, 0deg),
+      rgba(129, 159, 213, 0.2) var(--confidence-angle, 0deg) 360deg
+    );
 }
 
 .confidence-ring b {
@@ -682,6 +725,11 @@ svg {
   background: rgba(75, 141, 255, 0.28);
 }
 
+.chart-range {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
 .main-chart {
   width: 100%;
   min-height: 230px;
@@ -706,6 +754,22 @@ svg {
   stroke-width: 4;
 }
 
+.price-line.negative {
+  stroke: var(--red);
+}
+
+.price-line.muted {
+  stroke: var(--blue);
+}
+
+.price-shadow.negative {
+  stroke: rgba(255, 85, 111, 0.18);
+}
+
+.price-shadow.muted {
+  stroke: rgba(75, 141, 255, 0.18);
+}
+
 .chart-dots circle {
   fill: #ffffff;
   stroke: var(--green);
@@ -723,6 +787,15 @@ svg {
 .chart-labels text {
   fill: #d4dcea;
   font-size: 13px;
+}
+
+.market-chart-unavailable {
+  display: grid;
+  min-height: 230px;
+  padding: 24px;
+  color: var(--muted);
+  text-align: center;
+  place-items: center;
 }
 
 .metric-grid {
@@ -889,7 +962,7 @@ svg {
 /* market strip */
 .market-strip {
   display: grid;
-  grid-template-columns: repeat(6, minmax(126px, 1fr));
+  grid-template-columns: repeat(5, minmax(126px, 1fr));
   max-width: 1480px;
   padding: 14px;
   margin: 0 auto 20px;
@@ -898,6 +971,32 @@ svg {
   background: rgba(8, 17, 31, 0.74);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.035);
   gap: 12px;
+}
+
+.market-strip-header {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 2px 2px 8px;
+  color: var(--muted);
+  gap: 8px 18px;
+}
+
+.market-strip-header strong,
+.market-strip-header span {
+  display: block;
+}
+
+.market-strip-header strong {
+  color: #ffffff;
+  font-size: 1rem;
+}
+
+.market-strip-header span,
+.market-strip-header time {
+  font-size: 0.76rem;
 }
 
 .market-card {
@@ -923,48 +1022,47 @@ svg {
   font-size: 1.15rem;
 }
 
+.market-card strong .market-unit {
+  display: inline;
+  font-size: 0.68rem;
+}
+
 .market-card svg {
   width: 100%;
   height: 28px;
   margin-top: 4px;
 }
 
-.fear-card {
-  position: relative;
-  overflow: hidden;
+.market-spark {
+  fill: none;
+  stroke: var(--blue);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 3;
 }
 
-.fear-gauge {
-  position: absolute;
-  left: 14px;
-  bottom: 13px;
-  width: 74px;
-  height: 38px;
-  overflow: hidden;
-  border: 0;
-  border-radius: 74px 74px 0 0;
+.market-spark.positive {
+  stroke: var(--green);
 }
 
-.fear-gauge::before {
-  position: absolute;
-  inset: 0;
-  content: "";
-  border: 10px solid rgba(129, 159, 213, 0.18);
-  border-bottom: 0;
-  border-radius: 74px 74px 0 0;
+.market-spark.negative {
+  stroke: var(--red);
 }
 
-.fear-gauge::after {
-  position: absolute;
-  inset: 0;
-  content: "";
-  border: 10px solid transparent;
-  border-top-color: var(--green);
-  border-right-color: var(--green);
-  border-bottom: 0;
-  border-radius: 74px 74px 0 0;
-  transform: rotate(18deg);
-  transform-origin: center bottom;
+.market-card.unavailable {
+  border-style: dashed;
+}
+
+.market-card-unavailable {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  line-height: 1.45;
+}
+
+.market-as-of {
+  margin-top: 4px;
+  font-size: 0.68rem !important;
 }
 
 /* placeholder pages */
@@ -1497,6 +1595,49 @@ svg {
   line-height: 1.65;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.support-resolution-note {
+  min-width: 180px;
+  max-width: 380px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.support-resolution-form {
+  display: grid;
+  min-width: 230px;
+  gap: 8px;
+}
+
+.support-resolution-form label {
+  color: #d9e1f2;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.support-resolution-form textarea {
+  width: 100%;
+  min-height: 82px;
+  padding: 9px 10px;
+  color: #ffffff;
+  border: 1px solid rgba(129, 159, 213, 0.24);
+  border-radius: 8px;
+  outline: 0;
+  background: rgba(5, 12, 24, 0.74);
+  font: inherit;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.support-resolution-form textarea:focus {
+  border-color: rgba(75, 141, 255, 0.74);
+  box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.16);
+}
+
+.support-resolution-form .fixed-button {
+  justify-self: start;
 }
 
 .support-user-email {
@@ -2488,6 +2629,12 @@ svg {
   }
 
   .support-request-text {
+    min-width: 0;
+    max-width: none;
+  }
+
+  .support-resolution-note,
+  .support-resolution-form {
     min-width: 0;
     max-width: none;
   }

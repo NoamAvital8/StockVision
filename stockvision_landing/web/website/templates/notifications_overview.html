@@ -70,13 +70,14 @@
             <th scope="col">תיאור</th>
             <th scope="col">סטטוס</th>
             <th scope="col">נסגרה</th>
+            <th scope="col">הערת הצוות</th>
           </tr>
         </thead>
         <tbody>
           {% for item in bug_report_rows %}
           <tr>
             <td data-label="מספר פנייה">{{ item.number }}</td>
-            <td data-label="נפתחה"><time class="datetime-value" datetime="{{ item.report.created_at.isoformat() }}">{{ item.report.created_at.strftime('%d/%m/%Y %H:%M') }}</time></td>
+            <td data-label="נפתחה"><time class="datetime-value" datetime="{{ item.report.created_at|israel_datetime_iso }}">{{ item.report.created_at|israel_datetime }}</time></td>
             <td class="support-request-text" data-label="תיאור">{{ item.report.description }}</td>
             <td data-label="סטטוס">
               {% if item.report.fixed is true %}
@@ -87,9 +88,16 @@
             </td>
             <td data-label="נסגרה">
               {% if item.report.closed_at %}
-              <time class="datetime-value" datetime="{{ item.report.closed_at.isoformat() }}">{{ item.report.closed_at.strftime('%d/%m/%Y %H:%M') }}</time>
+              <time class="datetime-value" datetime="{{ item.report.closed_at|israel_datetime_iso }}">{{ item.report.closed_at|israel_datetime }}</time>
               {% else %}
               <span aria-label="טרם נסגרה">—</span>
+              {% endif %}
+            </td>
+            <td class="support-resolution-note" data-label="הערת הצוות">
+              {% if item.report.resolution_note %}
+              {{ item.report.resolution_note }}
+              {% else %}
+              <span aria-label="לא נכתבה הערה">—</span>
               {% endif %}
             </td>
           </tr>

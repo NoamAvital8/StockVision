@@ -26,3 +26,4 @@ psycopg[binary]>=3.2,<4
 # the worker crashes on startup with ModuleNotFoundError: No module named
 # 'PIL', even though it never actually handles an image upload itself.
 Pillow>=10,<12
+tzdata>=2025.2

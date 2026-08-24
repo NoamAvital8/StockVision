@@ -11,6 +11,7 @@ from flask import Flask
 from flask.testing import FlaskClient
 
 from website.models import User
+from website import auth as auth_module
 from website.services import human_verification_service
 
 from .helpers import registration_data
@@ -62,6 +63,7 @@ def configure_turnstile(app: Flask, *, hostname: str = "") -> None:
     """
     app.config.update(
         TURNSTILE_ENABLED=True,
+        TURNSTILE_TEST_MODE=False,
         TURNSTILE_SITE_KEY="test-public-site-key",
         TURNSTILE_SECRET_KEY="test-secret-key",
         TURNSTILE_EXPECTED_ACTION="register",
@@ -403,9 +405,49 @@ def test_registration_page_renders_public_widget_and_restrictive_csp(
     assert "https://challenges.cloudflare.com/turnstile/v0/api.js" in html
     assert 'data-sitekey="test-public-site-key"' in html
     assert 'data-action="register"' in html
+    assert 'data-appearance="always"' in html
     assert "test-secret-key" not in html
     assert "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com" in csp
     assert "frame-src 'self' https://challenges.cloudflare.com" in csp
+
+
+def test_official_dummy_keys_require_explicit_test_mode(app: Flask) -> None:
+    """Cloudflare dummy credentials cannot accidentally reach production.
+
+    :param app: Isolated Flask application fixture.
+    :return: Nothing. Assertions require explicit development authorization.
+    """
+    app.config.update(
+        TURNSTILE_ENABLED=True,
+        TURNSTILE_TEST_MODE=False,
+        TURNSTILE_SITE_KEY="1x00000000000000000000AA",
+        TURNSTILE_SECRET_KEY="1x0000000000000000000000000000000AA",
+        TURNSTILE_EXPECTED_ACTION="register",
+        TURNSTILE_EXPECTED_HOSTNAME="",
+        TURNSTILE_TIMEOUT_SECONDS=2,
+    )
+
+    with app.app_context(), pytest.raises(
+        human_verification_service.HumanVerificationConfigurationError
+    ):
+        human_verification_service.verify_turnstile_token("dummy-token")
+
+    app.config["TURNSTILE_TEST_MODE"] = True
+    with app.app_context():
+        assert human_verification_service.turnstile_configuration_is_ready()
+
+
+def test_turnstile_test_mode_rejects_non_dummy_credentials(app: Flask) -> None:
+    """Explicit dummy mode accepts only Cloudflare's documented test keys.
+
+    :param app: Isolated Flask application fixture.
+    :return: Nothing. Assertions prevent mixing production and dummy settings.
+    """
+    configure_turnstile(app)
+    app.config["TURNSTILE_TEST_MODE"] = True
+
+    with app.app_context():
+        assert not human_verification_service.turnstile_configuration_is_ready()
 
 
 def test_successful_registration_requires_server_verified_token(
@@ -439,6 +481,97 @@ def test_successful_registration_requires_server_verified_token(
     assert response.headers["Location"].endswith("/")
     with app.app_context():
         assert User.query.filter_by(username="TurnstileUser").count() == 1
+
+
+def test_human_check_runs_before_verification_email_is_queued(
+    app: Flask,
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Registration verifies humanity before queuing an ownership email.
+
+    :param app: Isolated Flask application fixture.
+    :param client: Flask client submitting the registration form.
+    :param monkeypatch: Pytest helper recording verification and queue order.
+    :return: Nothing. Assertions cover order and successful persistence.
+    """
+    configure_turnstile(app)
+    app.config["EMAIL_VERIFICATION_REQUIRED"] = True
+    events: list[str] = []
+
+    def accept_human_check(*args: object, **kwargs: object) -> None:
+        """Record successful server-side human verification.
+
+        :param args: Verification call values, intentionally unused.
+        :param kwargs: Verification keyword values, intentionally unused.
+        :return: Nothing.
+        """
+        events.append("human-verified")
+
+    def queue_email(email: object, purpose: object) -> bool:
+        """Record email dispatch and require prior human verification.
+
+        :param email: Destination account email.
+        :param purpose: Account-email purpose identifier.
+        :return: ``True`` to model a successful queue operation.
+        """
+        assert isinstance(email, str)
+        assert purpose
+        assert events == ["human-verified"]
+        events.append("email-queued")
+        return True
+
+    monkeypatch.setattr(
+        human_verification_service,
+        "verify_turnstile_token",
+        accept_human_check,
+    )
+    monkeypatch.setattr(auth_module, "_email_delivery_unavailable", lambda: False)
+    monkeypatch.setattr(auth_module, "_enqueue_account_email", queue_email)
+    payload = registration_data("HumanBeforeEmail")
+    payload["cf-turnstile-response"] = "browser-token"
+
+    response = client.post("/register", data=payload)
+
+    assert response.status_code == 302
+    assert response.headers["Location"].endswith("/login")
+    assert events == ["human-verified", "email-queued"]
+
+
+def test_rejected_human_check_never_queues_verification_email(
+    app: Flask,
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A missing CAPTCHA response blocks both persistence and email dispatch.
+
+    :param app: Isolated Flask application fixture.
+    :param client: Flask client submitting the registration form.
+    :param monkeypatch: Pytest helper that fails on unexpected email dispatch.
+    :return: Nothing. Assertions cover the defined HTTP 400 rejection path.
+    """
+    configure_turnstile(app)
+    app.config["EMAIL_VERIFICATION_REQUIRED"] = True
+    monkeypatch.setattr(auth_module, "_email_delivery_unavailable", lambda: False)
+
+    def unexpected_queue(*args: object, **kwargs: object) -> bool:
+        """Fail if an unverified registration reaches email dispatch.
+
+        :param args: Unexpected queue values.
+        :param kwargs: Unexpected queue keyword values.
+        :return: This helper never returns successfully.
+        :raises AssertionError: Always, because queuing is forbidden here.
+        """
+        raise AssertionError("verification email must not be queued")
+
+    monkeypatch.setattr(auth_module, "_enqueue_account_email", unexpected_queue)
+    payload = registration_data("BotBeforeEmail")
+
+    response = client.post("/register", data=payload)
+
+    assert response.status_code == 400
+    with app.app_context():
+        assert User.query.filter_by(username="BotBeforeEmail").count() == 0
 
 
 def test_rejected_registration_token_returns_400_without_creating_user(

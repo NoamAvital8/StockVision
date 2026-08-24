@@ -20,7 +20,7 @@ from werkzeug.datastructures import FileStorage
 
 from website import create_app, db
 from website.forum import ForumImageError, _store_forum_image, forum
-from website.forum_models import ForumPost
+from website.forum_models import ForumDiscussionCreation, ForumPost
 
 from .helpers import create_user, login_as
 
@@ -192,6 +192,7 @@ def test_unsupported_file_extension_is_rejected(
     assert response.status_code == 415
     with forum_app.app_context():
         assert ForumPost.query.count() == 0
+        assert ForumDiscussionCreation.query.count() == 0
 
 
 def test_disguised_non_image_with_allowed_extension_is_rejected(
@@ -567,6 +568,7 @@ def test_post_database_failure_returns_503_and_removes_written_image(
     assert {path.name for path in upload_dir.iterdir()} == files_before_request
     with forum_app.app_context():
         assert ForumPost.query.count() == 0
+        assert ForumDiscussionCreation.query.count() == 0
 
 
 def test_forum_upload_endpoint_is_rate_limited_without_sleeping() -> None:
@@ -602,11 +604,12 @@ def test_forum_upload_endpoint_is_rate_limited_without_sleeping() -> None:
             },
             content_type="multipart/form-data",
         )
-        for index in range(7)
+        for index in range(21)
     ]
 
-    # The first 6 requests are validated normally (and rejected as bad
-    # images, 422) — the budget is enforced regardless of payload
-    # validity, so the 7th is blocked before any image decoding happens.
-    assert [response.status_code for response in responses[:6]] == [422] * 6
-    assert responses[6].status_code == 429
+    # The first 20 requests are validated normally (and rejected as bad
+    # images, 422). The separate attempt budget is intentionally higher than
+    # the ten-success rolling quota, so malformed traffic is still stopped
+    # without making successful-quota accounting depend on validation errors.
+    assert [response.status_code for response in responses[:20]] == [422] * 20
+    assert responses[20].status_code == 429

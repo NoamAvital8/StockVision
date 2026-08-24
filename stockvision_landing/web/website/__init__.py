@@ -144,6 +144,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     app.config["RATELIMIT_HEADERS_ENABLED"] = True
     app.config["TURNSTILE_ENABLED"] = environment_flag(
         "TURNSTILE_ENABLED",
+        True,
+    )
+    app.config["TURNSTILE_TEST_MODE"] = environment_flag(
+        "TURNSTILE_TEST_MODE",
         False,
     )
     app.config["TURNSTILE_SITE_KEY"] = os.environ.get(
@@ -166,6 +170,15 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "TURNSTILE_TIMEOUT_SECONDS",
         "5",
     ).strip()
+    app.config["HOME_MARKET_DATA_ENABLED"] = environment_flag(
+        "HOME_MARKET_DATA_ENABLED",
+        True,
+    )
+    app.config["HOME_MARKET_CACHE_TTL_SECONDS"] = os.environ.get(
+        "HOME_MARKET_CACHE_TTL_SECONDS",
+        "300",
+    ).strip()
+    app.config["DISPLAY_TIMEZONE"] = "Asia/Jerusalem"
     app.config["HTTPS_SECURITY_ENABLED"] = environment_flag(
         "HTTPS_SECURITY_ENABLED",
     )
@@ -239,6 +252,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             app.config["RATELIMIT_ENABLED"] = False
         if not test_config or "EMAIL_VERIFICATION_REQUIRED" not in test_config:
             app.config["EMAIL_VERIFICATION_REQUIRED"] = False
+        if not test_config or "TURNSTILE_ENABLED" not in test_config:
+            app.config["TURNSTILE_ENABLED"] = False
+        if not test_config or "HOME_MARKET_DATA_ENABLED" not in test_config:
+            app.config["HOME_MARKET_DATA_ENABLED"] = False
         if not test_config or "LIVE_PREDICTION_STATE_PATH" not in test_config:
             app.config["LIVE_PREDICTION_STATE_PATH"] = str(
                 instance_path
@@ -249,6 +266,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         database_service,
         email_service,
         human_verification_service,
+        time_service,
     )
 
     uses_default_runtime_database = (
@@ -305,6 +323,14 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     app.register_blueprint(admin)
     app.register_blueprint(notifications)
     app.register_blueprint(forum)
+    app.add_template_filter(
+        time_service.format_israel_datetime,
+        "israel_datetime",
+    )
+    app.add_template_filter(
+        time_service.israel_datetime_iso,
+        "israel_datetime_iso",
+    )
 
     @app.cli.command("refresh-symbol-catalog")
     def refresh_symbol_catalog_command() -> None:

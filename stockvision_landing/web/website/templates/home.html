@@ -32,132 +32,109 @@
         </div>
       </div>
 
-      <article class="dashboard-card" aria-label="תצוגת המניות שלי סטטית">
+      {% set hero = market.hero %}
+      {% set prediction = hero.prediction %}
+      <article class="dashboard-card" aria-label="נתוני שוק אמיתיים עבור AAPL">
+        <div class="market-data-banner" dir="rtl">
+          <span>מקור: {{ market.provider }}</span>
+          {% if market.fetched_at and market.fetched_at_display %}
+          <time datetime="{{ market.fetched_at }}">עדכון אתר: {{ market.fetched_at_display }} (שעון ישראל)</time>
+          {% endif %}
+          {% if market.state == "stale" %}
+          <strong class="market-state-badge stale">נתונים שמורים</strong>
+          {% elif market.state == "partial" %}
+          <strong class="market-state-badge partial">מידע חלקי</strong>
+          {% elif market.state == "fresh" %}
+          <strong class="market-state-badge fresh">נתונים אמיתיים</strong>
+          {% endif %}
+        </div>
+        {% if market.notice %}
+        <p class="market-data-notice" role="status" dir="rtl">{{ market.notice }}</p>
+        {% endif %}
+
         <div class="dashboard-header">
           <div class="stock-mark" aria-hidden="true">A</div>
           <div class="stock-identity">
-            <strong>AAPL</strong>
-            <span>Apple Inc.</span>
+            <strong>{{ hero.symbol }}</strong>
+            <span>{{ hero.company_name }}</span>
             <div class="stock-tags">
               <span>טכנולוגיה</span>
-              <span>NASDAQ</span>
+              <span>{{ hero.exchange }}</span>
             </div>
           </div>
           <div class="stock-price">
-            <strong>175.43 <span>USD</span></strong>
-            <span class="positive">+2.45 (1.42%) ↗</span>
-            <small>NASDAQ · סגירה 16:00</small>
+            <strong dir="ltr">{{ hero.price_display }} <span>{{ hero.unit }}</span></strong>
+            <span class="{{ hero.change_class }}" dir="ltr">{{ hero.change_display }}</span>
+            {% if hero.as_of and hero.as_of_display %}
+            <small><time datetime="{{ hero.as_of }}">תאריך סגירה אחרונה: {{ hero.as_of_display }}</time></small>
+            {% else %}
+            <small>מחיר סגירה לא זמין כרגע</small>
+            {% endif %}
           </div>
           <div class="recommendation" dir="rtl">
-            <span>המלצה כללית</span>
-            <strong>קנייה</strong>
-            <small>רמת ביטחון גבוהה</small>
-            <div class="confidence-ring" aria-label="ציון ביטחון 78">
-              <b>78</b>
-              <span>מתוך 100</span>
+            <span>תוצאת המודל</span>
+            <strong class="{{ prediction.signal_class }}">{{ prediction.label }}</strong>
+            {% if prediction.available %}
+            <small>ביטחון מכויל: {{ prediction.confidence_display }}</small>
+            <div
+              class="confidence-ring"
+              style="--confidence-angle: {{ prediction.confidence_angle }}deg"
+              aria-label="רמת ביטחון {{ prediction.confidence_display }}"
+            >
+              <b>{{ prediction.confidence_display }}</b>
+              <span>{% if prediction.is_stale %}מודל שמור{% else %}מודל עדכני{% endif %}</span>
             </div>
+            {% if prediction.is_stale %}<small class="market-stale-label">התוצאה ישנה מהצפוי</small>{% endif %}
+            {% if prediction.generated_at and prediction.generated_at_display %}
+            <small><time datetime="{{ prediction.generated_at }}">{{ prediction.generated_at_display }}</time></small>
+            {% endif %}
+            {% else %}
+            <small>אין כרגע תוצאת מודל עדכנית.</small>
+            {% endif %}
           </div>
         </div>
 
         <div class="chart-panel">
           <div class="chart-topline" dir="rtl">
-            <strong>גרף מחיר</strong>
-            <div class="chart-tabs">
-              <span>1D</span>
-              <span>1W</span>
-              <span>1M</span>
-              <span>3M</span>
-              <span>6M</span>
-              <span class="active">1Y</span>
-              <span>YTD</span>
-              <span>ALL</span>
-            </div>
+            <strong>מחירי סגירה אמיתיים</strong>
+            <span class="chart-range">טווח: 3 חודשים · תדירות יומית</span>
           </div>
-          <svg class="main-chart" viewBox="0 0 760 260" role="img" aria-label="גרף מניה סטטי">
+          {% if hero.available and hero.chart_points %}
+          <svg class="main-chart" viewBox="0 0 760 230" role="img" aria-label="גרף מחירי AAPL מנתוני Yahoo Finance">
             <g class="chart-grid">
-              <line x1="40" y1="40" x2="720" y2="40"></line>
-              <line x1="40" y1="90" x2="720" y2="90"></line>
-              <line x1="40" y1="140" x2="720" y2="140"></line>
-              <line x1="40" y1="190" x2="720" y2="190"></line>
-              <line x1="120" y1="25" x2="120" y2="215"></line>
-              <line x1="280" y1="25" x2="280" y2="215"></line>
-              <line x1="440" y1="25" x2="440" y2="215"></line>
-              <line x1="600" y1="25" x2="600" y2="215"></line>
+              <line x1="0" y1="0" x2="720" y2="0"></line>
+              <line x1="0" y1="105" x2="720" y2="105"></line>
+              <line x1="0" y1="210" x2="720" y2="210"></line>
+              <line x1="180" y1="0" x2="180" y2="210"></line>
+              <line x1="360" y1="0" x2="360" y2="210"></line>
+              <line x1="540" y1="0" x2="540" y2="210"></line>
             </g>
-            <polyline class="price-shadow" points="45,166 85,148 124,156 170,132 214,114 260,102 304,147 350,140 397,126 440,142 486,118 530,104 574,86 618,76 662,58 706,70 724,52"></polyline>
-            <polyline class="price-line" points="45,166 85,148 124,156 170,132 214,114 260,102 304,147 350,140 397,126 440,142 486,118 530,104 574,86 618,76 662,58 706,70 724,52"></polyline>
-            <g class="chart-dots">
-              <circle cx="260" cy="102" r="4"></circle>
-              <circle cx="440" cy="142" r="4"></circle>
-              <circle cx="662" cy="58" r="4"></circle>
-            </g>
-            <g class="volume-bars">
-              <rect x="48" y="205" width="8" height="22"></rect>
-              <rect x="70" y="196" width="8" height="31"></rect>
-              <rect x="92" y="201" width="8" height="26"></rect>
-              <rect x="114" y="188" width="8" height="39"></rect>
-              <rect x="136" y="199" width="8" height="28"></rect>
-              <rect x="158" y="194" width="8" height="33"></rect>
-              <rect x="180" y="182" width="8" height="45"></rect>
-              <rect x="202" y="190" width="8" height="37"></rect>
-              <rect x="224" y="174" width="8" height="53"></rect>
-              <rect x="246" y="198" width="8" height="29"></rect>
-              <rect x="268" y="203" width="8" height="24"></rect>
-              <rect x="290" y="186" width="8" height="41"></rect>
-              <rect x="312" y="201" width="8" height="26"></rect>
-              <rect x="334" y="194" width="8" height="33"></rect>
-              <rect x="356" y="202" width="8" height="25"></rect>
-              <rect x="378" y="197" width="8" height="30"></rect>
-              <rect x="400" y="181" width="8" height="46"></rect>
-              <rect x="422" y="201" width="8" height="26"></rect>
-              <rect x="444" y="190" width="8" height="37"></rect>
-              <rect x="466" y="198" width="8" height="29"></rect>
-              <rect x="488" y="184" width="8" height="43"></rect>
-              <rect x="510" y="196" width="8" height="31"></rect>
-              <rect x="532" y="176" width="8" height="51"></rect>
-              <rect x="554" y="188" width="8" height="39"></rect>
-              <rect x="576" y="169" width="8" height="58"></rect>
-              <rect x="598" y="195" width="8" height="32"></rect>
-              <rect x="620" y="184" width="8" height="43"></rect>
-              <rect x="642" y="172" width="8" height="55"></rect>
-              <rect x="664" y="192" width="8" height="35"></rect>
-              <rect x="686" y="180" width="8" height="47"></rect>
-              <rect x="708" y="164" width="8" height="63"></rect>
-            </g>
+            <polyline class="price-shadow {{ hero.chart_class }}" points="{{ hero.chart_points }}"></polyline>
+            <polyline class="price-line {{ hero.chart_class }}" points="{{ hero.chart_points }}"></polyline>
             <g class="chart-labels">
-              <text x="724" y="54">175.43</text>
-              <text x="724" y="94">200</text>
-              <text x="724" y="145">160</text>
-              <text x="724" y="194">120</text>
+              <text x="752" y="12" text-anchor="end">{{ hero.chart_high_display }}</text>
+              <text x="752" y="110" text-anchor="end">{{ hero.chart_middle_display }}</text>
+              <text x="752" y="210" text-anchor="end">{{ hero.chart_low_display }}</text>
             </g>
           </svg>
+          {% else %}
+          <div class="market-chart-unavailable" role="status">
+            גרף המחיר לא זמין כרגע; לא מוצגים נתוני דוגמה.
+          </div>
+          {% endif %}
         </div>
 
         <div class="metric-grid">
+          {% for metric in hero.metrics %}
           <div class="metric-card">
-            <span>RSI</span>
-            <strong>62.3</strong>
-            <small class="accent-purple">ניטרלי</small>
-            <svg viewBox="0 0 120 34" aria-hidden="true"><polyline class="spark-purple" points="2,25 18,18 34,21 50,16 66,19 82,14 98,16 118,7"></polyline></svg>
+            <span>{{ metric.label }}</span>
+            <strong dir="ltr">{{ metric.value_display }}</strong>
+            <small class="{{ metric.status_class }}">{{ metric.description }}</small>
+            {% if metric.available and metric.chart_points %}
+            <svg viewBox="0 0 120 30" aria-hidden="true"><polyline class="{{ metric.spark_class }}" points="{{ metric.chart_points }}"></polyline></svg>
+            {% endif %}
           </div>
-          <div class="metric-card">
-            <span>MACD</span>
-            <strong>1.25</strong>
-            <small class="positive">חיובי</small>
-            <svg viewBox="0 0 120 34" aria-hidden="true"><polyline class="spark-green" points="2,26 20,26 38,25 56,18 74,22 92,16 118,5"></polyline></svg>
-          </div>
-          <div class="metric-card">
-            <span>Moving Avg</span>
-            <strong>172.45</strong>
-            <small class="positive">חיובי</small>
-            <svg viewBox="0 0 120 34" aria-hidden="true"><polyline class="spark-green" points="2,28 22,27 42,27 62,22 82,24 100,19 118,6"></polyline></svg>
-          </div>
-          <div class="metric-card">
-            <span>Volume</span>
-            <strong>1.32</strong>
-            <small class="accent-blue">גבוה</small>
-            <svg viewBox="0 0 120 34" aria-hidden="true"><polyline class="spark-blue" points="2,29 20,27 38,28 56,20 74,23 92,22 118,8"></polyline></svg>
-          </div>
+          {% endfor %}
         </div>
       </article>
     </div>
@@ -199,43 +176,34 @@
     </div>
   </section>
 
-  <section class="market-strip" aria-label="מדדי שוק סטטיים">
-    <div class="market-card">
-      <span>NASDAQ</span>
-      <strong>17,689.66</strong>
-      <small class="positive">+0.81%</small>
-      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-green" points="2,21 18,18 34,20 50,17 66,16 82,12 98,14 118,5"></polyline></svg>
+  <section class="market-strip" aria-label="מדדי שוק מנתונים אמיתיים">
+    <div class="market-strip-header" dir="rtl">
+      <div>
+        <strong>תמונת שוק אחרונה</strong>
+        <span>מקור: {{ market.provider }} · מחירי סגירה בתדירות יומית</span>
+      </div>
+      {% if market.fetched_at and market.fetched_at_display %}
+      <time datetime="{{ market.fetched_at }}">רענון אתר: {{ market.fetched_at_display }} (שעון ישראל)</time>
+      {% endif %}
     </div>
-    <div class="market-card">
-      <span>S&amp;P 500</span>
-      <strong>5,475.09</strong>
-      <small class="positive">+0.72%</small>
-      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-green" points="2,22 18,20 34,21 50,19 66,15 82,17 98,9 118,6"></polyline></svg>
-    </div>
-    <div class="market-card">
-      <span>DOW JONES</span>
-      <strong>38,868.04</strong>
-      <small class="positive">+0.35%</small>
-      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-green" points="2,23 20,22 38,18 56,19 74,14 92,12 118,8"></polyline></svg>
-    </div>
-    <div class="market-card fear-card">
-      <span>Fear &amp; Greed</span>
-      <strong>72</strong>
-      <small class="positive">Greed</small>
-      <span class="fear-gauge" aria-hidden="true"></span>
-    </div>
-    <div class="market-card">
-      <span>Bitcoin</span>
-      <strong>67,842</strong>
-      <small class="positive">+1.35%</small>
-      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-amber" points="2,20 20,17 38,19 56,13 74,16 92,10 118,7"></polyline></svg>
-    </div>
-    <div class="market-card">
-      <span>VIX</span>
-      <strong>12.8</strong>
-      <small class="positive">-1.2%</small>
-      <svg viewBox="0 0 120 28" aria-hidden="true"><polyline class="spark-blue" points="2,9 20,12 38,13 56,17 74,18 92,21 118,22"></polyline></svg>
-    </div>
+    {% for item in market.market_items %}
+    <article class="market-card{% if not item.available %} unavailable{% endif %}">
+      <span>{{ item.label }}</span>
+      <strong dir="ltr">{{ item.value_display }}{% if item.available and item.unit %} <small class="market-unit">{{ item.unit }}</small>{% endif %}</strong>
+      <small class="{{ item.change_class }}" dir="ltr">{{ item.change_display }}</small>
+      {% if item.is_stale %}
+      <small class="market-stale-label">נתון שמור</small>
+      {% endif %}
+      {% if item.available and item.chart_points %}
+      <svg viewBox="0 0 120 30" aria-hidden="true"><polyline class="market-spark {{ item.change_class }}" points="{{ item.chart_points }}"></polyline></svg>
+      {% else %}
+      <p class="market-card-unavailable">לא התקבלו נתונים אמינים.</p>
+      {% endif %}
+      {% if item.as_of and item.as_of_display %}
+      <small class="market-as-of"><time datetime="{{ item.as_of }}">{{ item.as_of_display }}</time></small>
+      {% endif %}
+    </article>
+    {% endfor %}
   </section>
 </main>
 {% endblock %}

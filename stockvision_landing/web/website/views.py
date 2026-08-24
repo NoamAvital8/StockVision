@@ -3,13 +3,15 @@ from datetime import datetime
 
 from flask import Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from . import db, limiter
-from .models import BugReport, ManagedSymbol, SymbolRequest, Watchlist, utc_now
+from .models import BugReport, ManagedSymbol, SymbolRequest, User, Watchlist, utc_now
 from .services import database_service
 from .services import email_service
 from .services import human_verification_service
+from .services import home_market_service
 from .services import live_prediction_service
 from .services import report_service
 from .services import stock_service
@@ -22,12 +24,34 @@ from .services.account_email_dispatcher import (
 views = Blueprint("views", __name__)
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 MAX_WATCHLIST_STOCKS = 20
+MAX_OPEN_BUG_REPORTS = 5
 
 
 @views.route("/")
 @limiter.limit("120 per minute")
-def home():
-    return render_template("home.html", active_page="home")
+def home() -> str:
+    """Render the public home page with cached, allowlisted real market data.
+
+    Live provider access defaults off for isolated tests and on for normal
+    runtime. Provider failures are represented by the service's stale or
+    unavailable context, so the public page remains usable without displaying
+    fabricated financial values.
+
+    :return: Rendered home page with its real-data presentation context.
+    """
+    market_data_enabled = current_app.config.get(
+        "HOME_MARKET_DATA_ENABLED",
+        not current_app.testing,
+    )
+    if market_data_enabled:
+        market_snapshot = home_market_service.get_home_market_snapshot()
+    else:
+        market_snapshot = home_market_service.unavailable_home_market_snapshot()
+    return render_template(
+        "home.html",
+        active_page="home",
+        market=market_snapshot,
+    )
 
 
 @views.route("/dashboard")
@@ -404,6 +428,8 @@ def report_bug() -> Response:
         flash("This bug report was already submitted.", "success")
         return redirect_after_report()
 
+    _enforce_open_bug_report_quota(current_user.id)
+
     bug_report = BugReport(
         user_id=current_user.id,
         idempotency_key=idempotency_key,
@@ -446,6 +472,43 @@ def report_bug() -> Response:
         flash("הדיווח נשלח. תודה שעזרת לשפר את StockVision.", "success")
 
     return redirect_after_report()
+
+
+def _enforce_open_bug_report_quota(user_id: int) -> None:
+    """Lock one reporter and reject a sixth simultaneously open request.
+
+    The database-backed count remains authoritative across web replicas. The
+    user row lock serializes concurrent submissions on PostgreSQL, while fixed
+    records remain in history without consuming an open-request slot.
+
+    :param user_id: Authenticated reporter identifier to lock and count.
+    :return: Nothing when another support request may be created.
+    """
+    try:
+        locked_user = db.session.execute(
+            select(User).where(User.id == user_id).with_for_update()
+        ).scalar_one_or_none()
+        open_count = (
+            BugReport.query.filter(
+                BugReport.user_id == user_id,
+                BugReport.fixed.is_(None),
+            ).count()
+        )
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The support-request quota could not be checked.")
+    if locked_user is None:
+        db.session.rollback()
+        abort(401, description="The reporting user no longer exists.")
+    if open_count >= MAX_OPEN_BUG_REPORTS:
+        db.session.rollback()
+        abort(
+            409,
+            description=(
+                f"A user may have at most {MAX_OPEN_BUG_REPORTS} open "
+                "support requests."
+            ),
+        )
 
 
 def _commit_bug_report_delivery_status(

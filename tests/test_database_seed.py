@@ -59,6 +59,8 @@ def test_distributable_database_contains_only_public_seed_data() -> None:
             "forum_comment_like",
             "forum_post_dislike",
             "forum_comment_dislike",
+            "forum_discussion_creation",
+            "forum_comment_creation",
         }
         for table_name in sorted(private_tables & tables):
             assert connection.execute(

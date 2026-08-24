@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
-
 from flask import current_app
 from sqlalchemy.exc import SQLAlchemyError
 
 from .. import db
 from ..models import BugReport, NotificationEvent, User, utc_now
-from . import email_service, notification_service
+from . import email_service, notification_service, time_service
+
+
+MAX_RESOLUTION_NOTE_LENGTH = 1000
 
 
 class ReportConfigurationError(RuntimeError):
@@ -30,6 +31,20 @@ class ReportAlreadyFixedError(RuntimeError):
 
 class ReportPersistenceError(RuntimeError):
     """Raised when report resolution and its notification cannot commit."""
+
+
+class ReportValidationError(ValueError):
+    """Raised when administrator-supplied resolution data is invalid."""
+
+    def __init__(self, message: str, *, status_code: int = 400) -> None:
+        """Store a controlled message and its matching HTTP status.
+
+        :param message: Safe validation detail suitable for an error response.
+        :param status_code: Defined HTTP status returned by the admin route.
+        :return: Nothing after initializing the exception.
+        """
+        super().__init__(message)
+        self.status_code = status_code
 
 
 def send_bug_report(
@@ -71,7 +86,8 @@ def send_bug_report(
             f"User: {user.username}",
             f"Email: {user.email}",
             f"Page: {page_url or 'Unknown'}",
-            f"Submitted: {datetime.now(timezone.utc).isoformat()}",
+            "Submitted (Israel time): "
+            f"{time_service.format_israel_datetime(utc_now(), '%Y-%m-%d %H:%M:%S %Z')}",
             f"User agent: {user_agent or 'Unknown'}",
             "",
             "Report:",
@@ -88,7 +104,36 @@ def send_bug_report(
         raise ReportDeliveryError("Could not send bug-report email.") from exc
 
 
-def mark_bug_report_fixed(report_id: int) -> tuple[BugReport, NotificationEvent]:
+def normalize_resolution_note(value: object | None) -> str | None:
+    """Validate and normalize an optional administrator resolution note.
+
+    The value is type-checked before any string operation. Blank text becomes
+    ``None`` so unresolved and note-free records retain a compact database
+    representation; non-empty notes remain plain text for escaped rendering.
+
+    :param value: Submitted form value, an empty value, or ``None``.
+    :return: Trimmed plain text, or ``None`` when no note was supplied.
+    :raises ReportValidationError: For non-text or oversized note values.
+    """
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise ReportValidationError("The resolution note must be plain text.")
+    normalized = value.strip()
+    if not normalized:
+        return None
+    if len(normalized) > MAX_RESOLUTION_NOTE_LENGTH:
+        raise ReportValidationError(
+            f"The resolution note exceeds {MAX_RESOLUTION_NOTE_LENGTH} characters.",
+            status_code=413,
+        )
+    return normalized
+
+
+def mark_bug_report_fixed(
+    report_id: int,
+    resolution_note: object | None = None,
+) -> tuple[BugReport, NotificationEvent]:
     """Close one open report and queue its owner's durable notification.
 
     Resolution state and the notification outbox entry commit in one database
@@ -97,6 +142,7 @@ def mark_bug_report_fixed(report_id: int) -> tuple[BugReport, NotificationEvent]
     behavior.
 
     :param report_id: Internal report identifier selected by an administrator.
+    :param resolution_note: Optional plain-text answer shown to the reporter.
     :return: The fixed report and queued user notification event.
     :raises ReportNotFoundError: If no report has the supplied identifier.
     :raises ReportAlreadyFixedError: If the report was previously closed.
@@ -109,6 +155,7 @@ def mark_bug_report_fixed(report_id: int) -> tuple[BugReport, NotificationEvent]
         or report_id <= 0
     ):
         raise ReportNotFoundError("The bug report was not found.")
+    normalized_note = normalize_resolution_note(resolution_note)
 
     try:
         report = BugReport.query.filter_by(id=report_id).with_for_update().first()
@@ -125,26 +172,33 @@ def mark_bug_report_fixed(report_id: int) -> tuple[BugReport, NotificationEvent]
     closed_at = utc_now()
     report.fixed = True
     report.closed_at = closed_at
+    report.resolution_note = normalized_note
     try:
         channel = (
             notification_service.WEB_PUSH_CHANNEL
             if notification_service.user_has_active_push_subscription(report.user_id)
             else notification_service.EMAIL_CHANNEL
         )
+        notification_body = "הפנייה ששלחת לצוות StockVision סומנה כטופלה."
+        if normalized_note is not None:
+            notification_body += f"\nהערת הצוות: {normalized_note}"
+        payload: dict[str, object] = {
+            "bug_report_id": report.id,
+            "closed_at": closed_at.isoformat(),
+        }
+        if normalized_note is not None:
+            payload["resolution_note"] = normalized_note
         event = notification_service.queue_notification_event(
             user_id=report.user_id,
             event_type=notification_service.BUG_REPORT_FIXED_EVENT,
             idempotency_key=f"bug-report-fixed:{report.id}",
             title="הפנייה שלך טופלה",
-            body="הפנייה ששלחת לצוות StockVision סומנה כטופלה.",
+            body=notification_body,
             target_url="/notifications",
             channels=(channel,),
             source_type="bug_report",
             source_id=str(report.id),
-            payload={
-                "bug_report_id": report.id,
-                "closed_at": closed_at.isoformat(),
-            },
+            payload=payload,
             fallback_email_when_push_unavailable=True,
             commit=False,
         )

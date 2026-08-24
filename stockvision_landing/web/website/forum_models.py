@@ -150,6 +150,82 @@ class ForumComment(db.Model):
     )
 
 
+class ForumDiscussionCreation(db.Model):
+    """Record one successful discussion creation for rolling quota checks.
+
+    The ledger is intentionally separate from :class:`ForumPost`. Deleting a
+    post sets ``post_id`` to ``NULL`` but keeps this row, so an author cannot
+    evade the ten-per-24-hours anti-spam quota by repeatedly creating and
+    deleting discussions.
+    """
+
+    __tablename__ = "forum_discussion_creation"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "post_id",
+            name="uq_forum_discussion_creation_post_id",
+        ),
+        db.Index(
+            "ix_forum_discussion_creation_user_created",
+            "user_id",
+            "created_at",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    post_id = db.Column(
+        db.Integer,
+        db.ForeignKey("forum_post.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
+class ForumCommentCreation(db.Model):
+    """Record one successful comment or reply for a discussion quota.
+
+    Deleting an individual comment sets ``comment_id`` to ``NULL`` while the
+    quota record remains. Deleting the containing discussion cascades through
+    ``post_id`` and removes the now-irrelevant ledger rows.
+    """
+
+    __tablename__ = "forum_comment_creation"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "comment_id",
+            name="uq_forum_comment_creation_comment_id",
+        ),
+        db.Index(
+            "ix_forum_comment_creation_user_post",
+            "user_id",
+            "post_id",
+        ),
+    )
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    post_id = db.Column(
+        db.Integer,
+        db.ForeignKey("forum_post.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    comment_id = db.Column(
+        db.Integer,
+        db.ForeignKey("forum_comment.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
 class ForumPostLike(db.Model):
     """Represent one user's like on one discussion."""
 

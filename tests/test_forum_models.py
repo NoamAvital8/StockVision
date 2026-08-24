@@ -10,13 +10,16 @@ from sqlalchemy.exc import DataError, IntegrityError
 from website import db
 from website.forum_models import (
     ForumComment,
+    ForumCommentCreation,
     ForumCommentDislike,
     ForumCommentLike,
+    ForumDiscussionCreation,
     ForumPost,
     ForumPostDislike,
     ForumPostLike,
 )
 from website.models import NotificationEvent, User, utc_now
+from website.services import database_service
 
 
 def _user(name: str) -> User:
@@ -42,7 +45,62 @@ def test_forum_tables_are_registered_with_shared_metadata(app: Flask) -> None:
         "forum_comment_like",
         "forum_post_dislike",
         "forum_comment_dislike",
+        "forum_discussion_creation",
+        "forum_comment_creation",
     } <= table_names
+
+
+def test_forum_schema_backfills_quota_ledgers_and_preserves_delete_history(
+    app: Flask,
+) -> None:
+    """Backfill existing content and prevent deletion-based quota evasion.
+
+    :param app: Isolated Flask application owning the forum schema.
+    :return: Nothing. The migration is idempotent, an individual comment
+        leaves its ledger, a deleted post leaves its 24-hour creation record,
+        and post-scoped comment ledgers are removed with the discussion.
+    """
+    with app.app_context():
+        author = _user("QuotaBackfillAuthor")
+        db.session.add(author)
+        db.session.flush()
+        post = ForumPost(
+            author_id=author.id,
+            subject="Quota backfill",
+            body="Body",
+        )
+        db.session.add(post)
+        db.session.flush()
+        comment = ForumComment(
+            post_id=post.id,
+            author_id=author.id,
+            body="Backfilled comment",
+        )
+        db.session.add(comment)
+        db.session.commit()
+        post_id = post.id
+        comment_id = comment.id
+
+        assert ForumDiscussionCreation.query.count() == 0
+        assert ForumCommentCreation.query.count() == 0
+        database_service.ensure_forum_schema()
+        database_service.ensure_forum_schema()
+        assert ForumDiscussionCreation.query.count() == 1
+        assert ForumCommentCreation.query.count() == 1
+
+        db.session.delete(comment)
+        db.session.commit()
+        comment_ledger = ForumCommentCreation.query.one()
+        assert comment_ledger.comment_id is None
+
+        db.session.delete(post)
+        db.session.commit()
+        discussion_ledger = ForumDiscussionCreation.query.one()
+        assert discussion_ledger.post_id is None
+        assert discussion_ledger.user_id == author.id
+        assert ForumCommentCreation.query.count() == 0
+        assert db.session.get(ForumPost, post_id) is None
+        assert db.session.get(ForumComment, comment_id) is None
 
 
 def test_forum_models_persist_thread_and_unique_likes(app: Flask) -> None:

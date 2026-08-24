@@ -98,14 +98,19 @@ def index() -> str:
 @admin_required
 @limiter.limit("30 per minute")
 def mark_bug_report_fixed(report_id: int) -> Response:
-    """Close one report and queue a notification for the reporting user.
+    """Close one report with an optional note and notify its reporting user.
 
     :param report_id: Internal identifier of the open report selected by the
         administrator.
-    :return: A redirect to the admin page after an atomic close operation.
+    :return: A redirect after an atomic close, or a defined validation error.
     """
+    if "resolution_note" in request.files:
+        abort(400, description="The resolution note must be plain text.")
+    raw_resolution_note = request.form.get("resolution_note", "")
     try:
-        report_service.mark_bug_report_fixed(report_id)
+        report_service.mark_bug_report_fixed(report_id, raw_resolution_note)
+    except report_service.ReportValidationError as exc:
+        abort(exc.status_code, description=str(exc))
     except report_service.ReportNotFoundError as exc:
         abort(404, description=str(exc))
     except report_service.ReportAlreadyFixedError as exc:

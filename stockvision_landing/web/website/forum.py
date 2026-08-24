@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import io
+import math
 import re
 import uuid
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from flask import (
@@ -14,6 +16,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    make_response,
     redirect,
     render_template,
     request,
@@ -29,21 +32,31 @@ from werkzeug.utils import secure_filename
 from . import db, limiter
 from .forum_models import (
     ForumComment,
+    ForumCommentCreation,
     ForumCommentDislike,
     ForumCommentLike,
+    ForumDiscussionCreation,
     ForumPost,
     ForumPostDislike,
     ForumPostLike,
 )
+from .models import User, utc_now
 from .services import forum_notification_service
 
 
 forum = Blueprint("forum", __name__, url_prefix="/forum")
+forum_reaction_limit = limiter.shared_limit(
+    "60 per minute",
+    scope="forum-reactions",
+)
 
 POSTS_PER_PAGE = 30
 MAX_SUBJECT_LENGTH = 160
 MAX_POST_BODY_LENGTH = 10_000
 MAX_COMMENT_BODY_LENGTH = 5_000
+MAX_DISCUSSIONS_PER_24_HOURS = 10
+DISCUSSION_QUOTA_WINDOW = timedelta(hours=24)
+MAX_COMMENTS_PER_USER_PER_DISCUSSION = 10
 ALLOWED_IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp"}
 IMAGE_FORMAT_EXTENSIONS = {
     "PNG": {"png"},
@@ -70,6 +83,34 @@ class ForumValidationError(ValueError):
     """Signal that user-supplied forum content is invalid."""
 
 
+class ForumQuotaError(ForumValidationError):
+    """Signal that an authenticated user exhausted a forum content quota.
+
+    The creation routes map this domain error to HTTP 429 and render the
+    rejected text back to the author without persisting content, quota ledger
+    rows, uploads, or notification events.
+    """
+
+    status_code = 429
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        retry_after_seconds: int | None = None,
+    ) -> None:
+        """Create one defined quota failure.
+
+        :param message: User-visible explanation rendered as plain text.
+        :param retry_after_seconds: Whole seconds until a time-based quota may
+            accept another request, or ``None`` for the lifetime-per-discussion
+            comment quota, which has no time-based reset.
+        :return: Nothing after initializing the exception.
+        """
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
 class ForumImageError(ForumValidationError):
     """Signal that an uploaded forum image failed validation.
     Carries the HTTP status code the route should respond with, since
@@ -91,8 +132,16 @@ class CommentNode:
     children: list["CommentNode"] = field(default_factory=list)
 
 
-def _normalized_subject(raw_subject: str) -> str:
-    """Validate and normalize one discussion subject."""
+def _normalized_subject(raw_subject: object) -> str:
+    """Validate and normalize one discussion subject.
+
+    :param raw_subject: Untrusted submitted subject value.
+    :return: A whitespace-normalized subject safe to persist as plain text.
+    :raises ForumValidationError: If the value is not text or violates the
+        configured subject-length bounds.
+    """
+    if not isinstance(raw_subject, str):
+        raise ForumValidationError("נושא הדיון חייב להיות טקסט.")
     subject = re.sub(r"\s+", " ", raw_subject).strip()
     if len(subject) < 3:
         raise ForumValidationError("נושא הדיון חייב להכיל לפחות 3 תווים.")
@@ -101,14 +150,130 @@ def _normalized_subject(raw_subject: str) -> str:
     return subject
 
 
-def _normalized_body(raw_body: str, *, maximum_length: int) -> str:
-    """Validate forum text while preserving intentional line breaks."""
+def _normalized_body(raw_body: object, *, maximum_length: int) -> str:
+    """Validate forum text while preserving intentional line breaks.
+
+    :param raw_body: Untrusted submitted post or comment body.
+    :param maximum_length: Maximum accepted number of Unicode characters.
+    :return: Normalized plain text with intentional line breaks preserved.
+    :raises ForumValidationError: If the value is not text, is empty, or is
+        longer than ``maximum_length``.
+    """
+    if not isinstance(raw_body, str):
+        raise ForumValidationError("תוכן הדיון חייב להיות טקסט.")
     body = raw_body.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not body:
         raise ForumValidationError("יש להזין תוכן.")
     if len(body) > maximum_length:
         raise ForumValidationError("התוכן ארוך מדי.")
     return body
+
+
+def _safe_draft_text(value: object) -> str:
+    """Return a stripped form draft without calling string methods on data.
+
+    :param value: Untrusted form value that may not be a string.
+    :return: Stripped text for form re-rendering, or an empty string for a
+        non-text value.
+    """
+    return value.strip() if isinstance(value, str) else ""
+
+
+def _quota_response(
+    rendered: str | tuple[str, int],
+    error: ForumQuotaError,
+) -> Response:
+    """Build a defined quota response and optional retry guidance header.
+
+    :param rendered: Rendered forum page, optionally paired with HTTP status.
+    :param error: Quota failure whose reset information should be exposed.
+    :return: HTTP response carrying ``Retry-After`` only for a time-based
+        quota. The lifetime per-discussion comment cap intentionally omits it.
+    """
+    response = make_response(rendered)
+    if error.retry_after_seconds is not None:
+        response.headers["Retry-After"] = str(error.retry_after_seconds)
+    return response
+
+
+def _lock_forum_user(user_id: int) -> User:
+    """Lock and return one forum actor for an atomic quota transaction.
+
+    :param user_id: Authenticated user's integer database identifier.
+    :return: The matching user row locked until the current transaction ends.
+    :raises werkzeug.exceptions.Unauthorized: If the session references a user
+        that no longer exists.
+    """
+    user = db.session.execute(
+        db.select(User).where(User.id == user_id).with_for_update()
+    ).scalar_one_or_none()
+    if user is None:
+        abort(401, description="The authenticated forum user no longer exists.")
+    return user
+
+
+def _enforce_discussion_creation_quota(
+    user_id: int,
+    moment: datetime,
+) -> None:
+    """Enforce ten successful discussion creations in a rolling 24 hours.
+
+    The actor row is locked before counting, so concurrent requests from the
+    same account cannot both claim the final slot on PostgreSQL. Expired ledger
+    rows are removed in the same transaction to keep storage bounded.
+
+    :param user_id: Authenticated discussion author's database identifier.
+    :param moment: Naive UTC timestamp used for the rolling-window boundary.
+    :return: Nothing when another discussion may be created.
+    :raises ForumQuotaError: If ten creation ledger rows remain in the active
+        24-hour window.
+    """
+    _lock_forum_user(user_id)
+    cutoff = moment - DISCUSSION_QUOTA_WINDOW
+    ForumDiscussionCreation.query.filter(
+        ForumDiscussionCreation.user_id == user_id,
+        ForumDiscussionCreation.created_at < cutoff,
+    ).delete(synchronize_session=False)
+    active_creations = ForumDiscussionCreation.query.filter(
+        ForumDiscussionCreation.user_id == user_id,
+        ForumDiscussionCreation.created_at >= cutoff,
+    ).order_by(ForumDiscussionCreation.created_at.asc()).limit(
+        MAX_DISCUSSIONS_PER_24_HOURS
+    ).all()
+    if len(active_creations) >= MAX_DISCUSSIONS_PER_24_HOURS:
+        reset_at = active_creations[0].created_at + DISCUSSION_QUOTA_WINDOW
+        retry_after_seconds = max(
+            1,
+            math.ceil((reset_at - moment).total_seconds()),
+        )
+        raise ForumQuotaError(
+            "ניתן לפתוח עד 10 דיונים בכל 24 שעות.",
+            retry_after_seconds=retry_after_seconds,
+        )
+
+
+def _enforce_comment_creation_quota(user_id: int, post_id: int) -> None:
+    """Enforce ten successful comments per user in one discussion.
+
+    Direct comments and nested replies share this durable quota. Individual
+    comment deletion does not delete its ledger row and therefore cannot reset
+    the allowance.
+
+    :param user_id: Authenticated comment author's database identifier.
+    :param post_id: Discussion receiving the direct comment or reply.
+    :return: Nothing when the user may add another comment to the discussion.
+    :raises ForumQuotaError: If the user already created ten comments or
+        replies in this discussion.
+    """
+    _lock_forum_user(user_id)
+    creation_count = ForumCommentCreation.query.filter_by(
+        user_id=user_id,
+        post_id=post_id,
+    ).count()
+    if creation_count >= MAX_COMMENTS_PER_USER_PER_DISCUSSION:
+        raise ForumQuotaError(
+            "ניתן לפרסם עד 10 תגובות בכל דיון."
+        )
 
 
 def _store_forum_image(file_storage: FileStorage | None) -> str | None:
@@ -235,7 +400,10 @@ def _remove_stored_forum_image(filename: object | None) -> None:
 
 def _requested_page() -> int:
     """Return a validated one-based forum page number."""
-    raw_page = request.args.get("page", "1").strip()
+    raw_page_value = request.args.get("page", "1")
+    if not isinstance(raw_page_value, str):
+        abort(400, description="Forum page must be a positive integer.")
+    raw_page = raw_page_value.strip()
     try:
         page = int(raw_page)
     except ValueError:
@@ -379,15 +547,18 @@ def index() -> str | tuple[str, int]:
 
 @forum.post("/posts")
 @login_required
-@limiter.limit("6 per hour")
+@limiter.limit("20 per hour")
 def create_post() -> Response | tuple[str, int]:
     """Validate and persist one authenticated user's discussion.
 
     If persistence fails after an image was written, the image is removed so
-    rejected posts cannot consume upload storage indefinitely.
+    rejected posts cannot consume upload storage indefinitely. A durable
+    creation ledger and user-row lock enforce ten successful discussions per
+    rolling 24 hours even after deletion or across web replicas.
 
     :return: A redirect to the new discussion, a rendered validation response,
-        or HTTP 503 when the database cannot persist the post.
+        HTTP 429 when the author exhausted the quota, or HTTP 503 when the
+        database cannot persist the post and its ledger atomically.
     """
     raw_subject = request.form.get("subject", "")
     raw_body = request.form.get("body", "")
@@ -399,19 +570,42 @@ def create_post() -> Response | tuple[str, int]:
         flash(str(exc), "error")
         return _render_index(
             status_code=getattr(exc, "status_code", 400),
-            draft_subject=raw_subject.strip(),
-            draft_body=raw_body.strip(),
+            draft_subject=_safe_draft_text(raw_subject),
+            draft_body=_safe_draft_text(raw_body),
         )
 
+    moment = utc_now()
     post = ForumPost(
         author_id=current_user.id,
         subject=subject,
         body=body,
         image_filename=image_filename,
+        created_at=moment,
     )
-    db.session.add(post)
     try:
+        _enforce_discussion_creation_quota(current_user.id, moment)
+        db.session.add(post)
+        db.session.flush()
+        db.session.add(
+            ForumDiscussionCreation(
+                user_id=current_user.id,
+                post_id=post.id,
+                created_at=moment,
+            )
+        )
         db.session.commit()
+    except ForumQuotaError as exc:
+        db.session.rollback()
+        _remove_stored_forum_image(image_filename)
+        flash(str(exc), "error")
+        return _quota_response(
+            _render_index(
+                status_code=exc.status_code,
+                draft_subject=_safe_draft_text(raw_subject),
+                draft_body=_safe_draft_text(raw_body),
+            ),
+            exc,
+        )
     except SQLAlchemyError:
         db.session.rollback()
         _remove_stored_forum_image(image_filename)
@@ -450,10 +644,27 @@ def post_detail(post_id: int) -> str | tuple[str, int]:
 @login_required
 @limiter.limit("30 per hour")
 def create_comment(post_id: int) -> Response | tuple[str, int]:
-    """Create a direct post comment or reply and its single notification."""
+    """Create a direct comment or reply with quota and delivery atomicity.
+
+    Direct comments and replies share a maximum of ten successful creations
+    per user in this discussion. The comment, durable quota ledger, and its
+    one notification event commit together or all roll back.
+
+    :param post_id: Discussion receiving the new comment or reply.
+    :return: A redirect after success, a rendered HTTP 400/429 response for
+        invalid or over-quota input, or HTTP 503 for a database failure.
+    """
     post = _post_or_404(post_id)
     raw_body = request.form.get("body", "")
-    raw_parent_id = request.form.get("parent_comment_id", "").strip()
+    raw_parent_value = request.form.get("parent_comment_id", "")
+    if not isinstance(raw_parent_value, str):
+        flash("התגובה שאליה ניסית להגיב אינה תקינה.", "error")
+        return _render_post(
+            post,
+            status_code=400,
+            draft_comment=_safe_draft_text(raw_body),
+        )
+    raw_parent_id = raw_parent_value.strip()
     parent: ForumComment | None = None
     if raw_parent_id:
         try:
@@ -463,7 +674,7 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
             return _render_post(
                 post,
                 status_code=400,
-                draft_comment=raw_body.strip(),
+                draft_comment=_safe_draft_text(raw_body),
             )
         parent = db.session.get(ForumComment, parent_id)
         if parent is None or parent.post_id != post.id:
@@ -471,7 +682,7 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
             return _render_post(
                 post,
                 status_code=400,
-                draft_comment=raw_body.strip(),
+                draft_comment=_safe_draft_text(raw_body),
             )
 
     try:
@@ -481,24 +692,54 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
         return _render_post(
             post,
             status_code=400,
-            draft_comment=raw_body.strip(),
+            draft_comment=_safe_draft_text(raw_body),
             draft_parent_id=parent.id if parent is not None else None,
         )
 
+    moment = utc_now()
     comment = ForumComment(
         post_id=post.id,
         author_id=current_user.id,
         parent_comment_id=parent.id if parent is not None else None,
         body=body,
+        created_at=moment,
     )
-    db.session.add(comment)
-    db.session.flush()
-    forum_notification_service.record_comment_notification(
-        post,
-        comment,
-        current_user,
-    )
-    db.session.commit()
+    try:
+        _enforce_comment_creation_quota(current_user.id, post.id)
+        db.session.add(comment)
+        db.session.flush()
+        db.session.add(
+            ForumCommentCreation(
+                user_id=current_user.id,
+                post_id=post.id,
+                comment_id=comment.id,
+                created_at=moment,
+            )
+        )
+        forum_notification_service.record_comment_notification(
+            post,
+            comment,
+            current_user,
+        )
+        db.session.commit()
+    except ForumQuotaError as exc:
+        db.session.rollback()
+        flash(str(exc), "error")
+        return _quota_response(
+            _render_post(
+                post,
+                status_code=exc.status_code,
+                draft_comment=_safe_draft_text(raw_body),
+                draft_parent_id=parent.id if parent is not None else None,
+            ),
+            exc,
+        )
+    except (SQLAlchemyError, ValueError):
+        db.session.rollback()
+        current_app.logger.exception(
+            "Forum comment transaction or notification creation failed."
+        )
+        abort(503, description="The forum comment could not be saved.")
     flash("התגובה פורסמה בהצלחה.", "success")
     return redirect(
         url_for("forum.post_detail", post_id=post.id, _anchor=f"comment-{comment.id}")
@@ -508,6 +749,7 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
 @forum.post("/posts/<int:post_id>/like")
 @login_required
 @limiter.limit("30 per minute")
+@forum_reaction_limit
 def toggle_post_like(post_id: int) -> Response:
     """Toggle the authenticated user's unique like on one discussion.
     Adding a like clears any existing dislike from the same user on the
@@ -539,6 +781,7 @@ def toggle_post_like(post_id: int) -> Response:
 @forum.post("/posts/<int:post_id>/dislike")
 @login_required
 @limiter.limit("30 per minute")
+@forum_reaction_limit
 def toggle_post_dislike(post_id: int) -> Response:
     """Toggle the authenticated user's unique dislike on one discussion.
     Adding a dislike clears any existing like the same way toggle_post_like
@@ -564,6 +807,7 @@ def toggle_post_dislike(post_id: int) -> Response:
 @forum.post("/comments/<int:comment_id>/like")
 @login_required
 @limiter.limit("30 per minute")
+@forum_reaction_limit
 def toggle_comment_like(comment_id: int) -> Response:
     """Toggle the authenticated user's unique like on one forum comment.
     Adding a like clears any existing dislike the same way toggle_post_like
@@ -603,6 +847,7 @@ def toggle_comment_like(comment_id: int) -> Response:
 @forum.post("/comments/<int:comment_id>/dislike")
 @login_required
 @limiter.limit("30 per minute")
+@forum_reaction_limit
 def toggle_comment_dislike(comment_id: int) -> Response:
     """Toggle the authenticated user's unique dislike on one forum comment.
     Adding a dislike clears any existing like the same way

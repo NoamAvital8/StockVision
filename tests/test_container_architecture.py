@@ -48,6 +48,7 @@ def test_prediction_image_owns_inference_runtime_and_models():
 
 
 def test_compose_declares_three_service_roles_and_one_published_port():
+    """Verify Compose exposes only web and wires CAPTCHA and live-data flags."""
     compose = (
         REPOSITORY_ROOT / "stockvision_landing" / "docker-compose.yml"
     ).read_text(encoding="utf-8")
@@ -58,9 +59,11 @@ def test_compose_declares_three_service_roles_and_one_published_port():
     assert "image: postgres:" in compose
     assert compose.count("    ports:") == 1
     assert 'LIVE_PREDICTIONS_ENABLED: "0"' in compose
-    assert "TURNSTILE_ENABLED: ${TURNSTILE_ENABLED:-0}" in compose
+    assert "TURNSTILE_ENABLED: ${TURNSTILE_ENABLED:-1}" in compose
+    assert "TURNSTILE_TEST_MODE: ${TURNSTILE_TEST_MODE:-0}" in compose
     assert "TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}" in compose
     assert "TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}" in compose
+    assert "HOME_MARKET_DATA_ENABLED: ${HOME_MARKET_DATA_ENABLED:-1}" in compose
     assert "STOCKVISION_SERVICE_ROLE: prediction" in compose
     assert "internal: true" in compose
 

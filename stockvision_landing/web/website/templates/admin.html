@@ -35,7 +35,7 @@
       <div>
         <p class="section-kicker">Open User Bugs</p>
         <h2 id="open-bug-reports-title">פניות משתמשים פתוחות</h2>
-        <p class="muted-copy">כל פנייה נשמרת כטקסט בלבד. סימון כטופלה שולח למשתמש התראה ומתעד את זמן הסגירה.</p>
+        <p class="muted-copy">כל פנייה נשמרת כטקסט בלבד. סימון כטופלה שולח למשתמש התראה, הערת צוות אופציונלית, ומתעד את זמן הסגירה בשעון ישראל.</p>
       </div>
     </div>
 
@@ -57,11 +57,19 @@
               <strong>{{ report.user.username }}</strong>
               <span class="ltr-value support-user-email">{{ report.user.email }}</span>
             </td>
-            <td data-label="נפתחה"><time class="datetime-value" datetime="{{ report.created_at.isoformat() }}">{{ report.created_at.strftime('%d/%m/%Y %H:%M') }}</time></td>
+            <td data-label="נפתחה"><time class="datetime-value" datetime="{{ report.created_at|israel_datetime_iso }}">{{ report.created_at|israel_datetime }}</time></td>
             <td class="support-request-text" data-label="תיאור">{{ report.description }}</td>
             <td data-label="פעולה">
-              <form action="{{ url_for('admin.mark_bug_report_fixed', report_id=report.id) }}" method="post">
+              <form class="support-resolution-form" action="{{ url_for('admin.mark_bug_report_fixed', report_id=report.id) }}" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <label for="resolution-note-{{ report.id }}">הערה למשתמש (לא חובה)</label>
+                <textarea
+                  id="resolution-note-{{ report.id }}"
+                  name="resolution_note"
+                  rows="3"
+                  maxlength="1000"
+                  placeholder="אפשר להסביר בקצרה מה תוקן"
+                ></textarea>
                 <button class="icon-text-button fixed-button" type="submit">טופל</button>
               </form>
             </td>

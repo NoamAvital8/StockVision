@@ -80,7 +80,7 @@ def test_legacy_bug_report_table_gains_resolution_fields_and_natural_key(
         indexes = schema.get_indexes("bug_report")
         report = BugReport.query.one()
 
-        assert {"fixed", "closed_at"}.issubset(columns)
+        assert {"fixed", "closed_at", "resolution_note"}.issubset(columns)
         assert any(
             index["unique"]
             and set(index["column_names"]) == {"user_id", "created_at"}
@@ -89,3 +89,4 @@ def test_legacy_bug_report_table_gains_resolution_fields_and_natural_key(
         assert report.description == "Retain this existing report."
         assert report.fixed is None
         assert report.closed_at is None
+        assert report.resolution_note is None
