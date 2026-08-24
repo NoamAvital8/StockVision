@@ -47,6 +47,49 @@ class ReportValidationError(ValueError):
         self.status_code = status_code
 
 
+def delete_user_bug_report(user_id: int, report_id: int) -> None:
+    """Permanently delete one support request owned by a specific user.
+
+    Both identifiers are validated before the ownership-filtered query. A
+    missing report and a report belonging to another account deliberately
+    produce the same not-found error to avoid leaking record existence.
+
+    :param user_id: Authenticated owner's positive database identifier.
+    :param report_id: Positive identifier of the report selected for deletion.
+    :return: Nothing after the deletion commits successfully.
+    :raises ReportNotFoundError: If either identifier is invalid or the owned
+        report does not exist.
+    :raises ReportPersistenceError: If the database cannot load or commit the
+        deletion.
+    """
+    if (
+        isinstance(user_id, bool)
+        or not isinstance(user_id, int)
+        or user_id <= 0
+        or isinstance(report_id, bool)
+        or not isinstance(report_id, int)
+        or report_id <= 0
+    ):
+        raise ReportNotFoundError("הפנייה לא נמצאה.")
+    try:
+        report = BugReport.query.filter_by(
+            id=report_id,
+            user_id=user_id,
+        ).with_for_update().first()
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        raise ReportPersistenceError("לא ניתן לטעון את הפנייה.") from exc
+    if report is None:
+        raise ReportNotFoundError("הפנייה לא נמצאה.")
+    try:
+        db.session.delete(report)
+        db.session.commit()
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        current_app.logger.exception("Bug-report deletion could not be persisted.")
+        raise ReportPersistenceError("לא ניתן למחוק את הפנייה כרגע.") from exc
+
+
 def send_bug_report(
     user: User,
     description: str,

@@ -1140,6 +1140,11 @@ svg {
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
+.auth-form input[type="email"] {
+  direction: ltr;
+  text-align: left;
+}
+
 .auth-form input:focus {
   border-color: rgba(75, 141, 255, 0.74);
   box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.16);

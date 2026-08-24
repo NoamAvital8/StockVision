@@ -479,6 +479,127 @@ def test_non_admin_cannot_close_report(
         assert unchanged.closed_at is None
 
 
+def test_owner_deletes_report_from_user_and_admin_tables(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Delete one owned request and remove it from both support views.
+
+    :param app: Isolated application containing a reporter and administrator.
+    :param client: Client switched between the two authenticated accounts.
+    :return: Nothing. The database row and both rendered table entries vanish.
+    """
+    reporter = create_user(app, "DeleteReportOwner")
+    administrator = create_user(app, "DeleteReportAdmin")
+    grant_admin(app, administrator.id)
+    description = "Remove this support request from both support tables."
+    with app.app_context():
+        report = BugReport(
+            user_id=reporter.id,
+            idempotency_key="d" * 64,
+            description=description,
+        )
+        db.session.add(report)
+        db.session.commit()
+        report_id = report.id
+
+    login_as(client, "DeleteReportOwner")
+    owner_page = client.get("/notifications").get_data(as_text=True)
+    assert description in owner_page
+    assert f'/notifications/bug-reports/{report_id}/delete' in owner_page
+
+    response = client.post(
+        f"/notifications/bug-reports/{report_id}/delete",
+        follow_redirects=True,
+    )
+    assert response.status_code == 200
+    assert "הפנייה נמחקה." in response.get_data(as_text=True)
+    assert description not in response.get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(BugReport, report_id) is None
+
+    client.post("/logout")
+    login_as(client, "DeleteReportAdmin")
+    assert description not in client.get("/admin/").get_data(as_text=True)
+
+
+def test_user_cannot_delete_another_users_or_missing_report(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Return the same HTTP 404 without revealing report ownership.
+
+    :param app: Isolated application containing two ordinary accounts.
+    :param client: Client authenticated as the account that does not own the row.
+    :return: Nothing. Both negative requests return 404 and retain the report.
+    """
+    owner = create_user(app, "ProtectedReportOwner")
+    create_user(app, "ReportDeletionAttacker")
+    with app.app_context():
+        report = BugReport(
+            user_id=owner.id,
+            idempotency_key="e" * 64,
+            description="Only this report owner may delete the row.",
+        )
+        db.session.add(report)
+        db.session.commit()
+        report_id = report.id
+    login_as(client, "ReportDeletionAttacker")
+
+    foreign_response = client.post(
+        f"/notifications/bug-reports/{report_id}/delete"
+    )
+    missing_response = client.post(
+        "/notifications/bug-reports/999999/delete"
+    )
+
+    assert foreign_response.status_code == 404
+    assert missing_response.status_code == 404
+    assert "העמוד לא נמצא" in foreign_response.get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(BugReport, report_id) is not None
+
+
+def test_report_deletion_database_failure_returns_503_and_rolls_back(
+    app: Flask,
+    client: FlaskClient,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Keep an owned support request when its deletion cannot commit.
+
+    :param app: Isolated application containing one report owner and row.
+    :param client: Client authenticated as the report owner.
+    :param monkeypatch: Pytest helper injecting a deterministic commit failure.
+    :return: Nothing. The route returns HTTP 503 and rollback retains the row.
+    """
+    owner = create_user(app, "ReportDeleteRollback")
+    with app.app_context():
+        report = BugReport(
+            user_id=owner.id,
+            idempotency_key="f" * 64,
+            description="Retain this request when deletion storage fails.",
+        )
+        db.session.add(report)
+        db.session.commit()
+        report_id = report.id
+    login_as(client, "ReportDeleteRollback")
+
+    def fail_commit() -> None:
+        """Raise the persistence exception exercised by the route.
+
+        :return: Nothing. This helper always raises ``IntegrityError``.
+        """
+        raise IntegrityError("forced report deletion failure", {}, None)
+
+    monkeypatch.setattr(db.session, "commit", fail_commit)
+    response = client.post(f"/notifications/bug-reports/{report_id}/delete")
+
+    assert response.status_code == 503
+    assert "השירות אינו זמין" in response.get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(BugReport, report_id) is not None
+
+
 def test_fixed_report_notification_prefers_active_web_push(
     app: Flask,
     client: FlaskClient,

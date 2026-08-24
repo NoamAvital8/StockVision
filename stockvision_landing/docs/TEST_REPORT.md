@@ -15,7 +15,7 @@ python -m pytest -q
 Result:
 
 ```text
-624 passed, 7 skipped, 3 warnings in 730.30s (0:12:10)
+627 passed, 7 skipped, 2 warnings in 435.46s (0:07:15)
 ```
 
 Four skipped cases are explicitly marked opt-in live-service checks. Three more
@@ -25,10 +25,12 @@ write paths differently. The new support boundary case also passed in an
 isolated local PostgreSQL 17 run.
 The account-deletion and support-retention acceptance set was also rerun
 against a separate disposable PostgreSQL 17 container: 10 passed in 18.58s.
-The three warnings are non-failing SQLAlchemy warnings raised while deliberately
-exercising concurrent or duplicate forum reactions: two report identity-key
-collisions and one reports a concurrent delete that another request completed
-first. None changed the asserted database invariants or route behavior.
+After adding the explicit support-deletion commit-failure rollback case, the
+final affected auth/support/error/home set passed separately: 63 passed in
+57.55s.
+The two warnings are non-failing SQLAlchemy identity-key warnings raised while
+deliberately exercising duplicate forum likes and dislikes. Neither changed the
+asserted database invariants or route behavior.
 
 ## Feature acceptance evidence
 
@@ -51,7 +53,9 @@ first. None changed the asserted database invariants or route behavior.
 | Forum abuse/security controls | Authentication, CSRF fixture, durable 10-discussions/24-hours and 10-comments/discussion quotas, shared reaction limits, malformed-request limits, deletion resistance, concurrent PostgreSQL boundary tests, validation, XSS and ownership tests | Pass |
 | Forum image upload and pre-submit controls | Real PNG/JPG/JPEG/GIF/WEBP encodings, exact MIME serving, replacement/removal UI wiring, invalid/empty/mismatched/oversized/bomb uploads, and defined storage-failure status tests | Pass |
 | Persistent bug-report workflow | Shared SMTP recipient fallback, exact plain-text email content, 10-4,000-character bounds, idempotency, maximum five open reports per user including a PostgreSQL concurrent boundary, owner-only history, XSS/SQL-shaped input, natural-key migration, retained records and defined failures | Pass |
+| User support-request deletion | CSRF-protected owner action removes the shared row from both user history and the administrator open table; missing and foreign IDs return the same HTTP 404 and retain data | Pass |
 | Administrator report resolution | Open-report table, admin-only closure, optional 1,000-character plain-text resolution note, nullable resolution state/timestamp, missing/repeated closure errors, atomic rollback, and email/Web-Push owner notification | Pass |
+| Hebrew browser errors and LTR email entry | Ordinary HTML 404 uses the shared Hebrew error page while preserving status; JSON envelope remains stable; registration email uses LTR direction and the database-aligned 255-character maximum | Pass |
 | Israel-local presentation | UTC-at-rest conversion plus Israel-local HTML, ISO and chart-label rendering across support, notifications, forum and stock pages, including daylight-saving boundaries | Pass |
 | Real homepage market data | Single coalesced Yahoo batch, allow-listed instruments, date-only trading labels, real indicators/latest-day volume, age-validated model score, source-age checks, TTL cache, partial/unavailable/stale states, and assertions that legacy mock constants never render | Pass |
 | Responsive home/support UI | Visitor-only registration CTA, prominent unique-features heading, dynamic market cards, mobile viewport/breakpoints, and layout tests | Pass |

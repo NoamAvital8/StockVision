@@ -33,7 +33,9 @@
         id="email"
         name="email"
         type="email"
+        dir="ltr"
         autocomplete="email"
+        maxlength="255"
         value="{{ request.form.get('email', '') }}"
         required
       >

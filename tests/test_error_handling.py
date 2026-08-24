@@ -27,14 +27,14 @@ def test_json_client_receives_a_structured_404_envelope(client: FlaskClient) -> 
     assert "message" in payload
 
 
-def test_browser_request_keeps_the_default_html_error_page(client: FlaskClient) -> None:
-    """An ordinary browser request (no explicit JSON preference) is left on
-    Flask's normal HTML error page, unchanged from before the JSON
-    envelope existed.
-    """
+def test_browser_request_receives_a_hebrew_html_error_page(client: FlaskClient) -> None:
+    """Render website errors in Hebrew while preserving their HTTP status."""
     response = client.get("/forum/posts/999999")
     assert response.status_code == 404
     assert not response.is_json
+    html = response.get_data(as_text=True)
+    assert "העמוד לא נמצא" in html
+    assert "Not Found" not in html
 
 
 def test_json_client_receives_a_structured_403_envelope(

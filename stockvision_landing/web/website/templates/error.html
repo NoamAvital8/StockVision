@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | {{ error_title }}{% endblock %}
+
+{% block content %}
+<main class="placeholder-main">
+  <section class="placeholder-card" role="alert" aria-labelledby="error-title">
+    <p class="section-kicker">שגיאה {{ status_code }}</p>
+    <h1 id="error-title">{{ error_title }}</h1>
+    <p>{{ error_message }}</p>
+    <div class="placeholder-actions">
+      <a class="cta-button cta-primary" href="{{ url_for('views.home') }}">חזרה לדף הבית</a>
+    </div>
+  </section>
+</main>
+{% endblock %}

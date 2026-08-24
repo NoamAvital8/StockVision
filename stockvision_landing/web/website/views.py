@@ -425,7 +425,7 @@ def report_bug() -> Response:
         idempotency_key=idempotency_key,
     ).first()
     if existing_report is not None:
-        flash("This bug report was already submitted.", "success")
+        flash("הפנייה הזו כבר נשלחה.", "success")
         return redirect_after_report()
 
     _enforce_open_bug_report_quota(current_user.id)
@@ -443,7 +443,7 @@ def report_bug() -> Response:
     except IntegrityError:
         db.session.rollback()
         if BugReport.query.filter_by(idempotency_key=idempotency_key).first() is not None:
-            flash("This bug report was already submitted.", "success")
+            flash("הפנייה הזו כבר נשלחה.", "success")
             return redirect_after_report()
         abort(503, description="The bug report could not be saved.")
     except SQLAlchemyError:

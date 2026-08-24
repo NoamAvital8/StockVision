@@ -71,6 +71,7 @@
             <th scope="col">סטטוס</th>
             <th scope="col">נסגרה</th>
             <th scope="col">הערת הצוות</th>
+            <th scope="col">פעולות</th>
           </tr>
         </thead>
         <tbody>
@@ -99,6 +100,12 @@
               {% else %}
               <span aria-label="לא נכתבה הערה">—</span>
               {% endif %}
+            </td>
+            <td data-label="פעולות">
+              <form action="{{ url_for('notifications.delete_bug_report', report_id=item.report.id) }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="icon-text-button danger-button" type="submit">מחק פנייה</button>
+              </form>
             </td>
           </tr>
           {% endfor %}

@@ -18,7 +18,7 @@ from flask_login import current_user, login_required
 
 from . import limiter
 from .models import BugReport, ManagedSymbol, StockNotification
-from .services import notification_service, symbol_service
+from .services import notification_service, report_service, symbol_service
 
 
 notifications = Blueprint("notifications", __name__)
@@ -163,6 +163,31 @@ def notifications_overview() -> str:
     )
 
 
+@notifications.route("/notifications/bug-reports/<int:report_id>/delete", methods=["POST"])
+@login_required
+@limiter.limit("20 per minute")
+def delete_bug_report(report_id: int) -> Response:
+    """Delete one support request owned by the authenticated user.
+
+    Ownership is checked in the same database lookup used for deletion, so a
+    user cannot discover or remove another account's report. Because the
+    administrator page reads the same ``bug_reports`` table, a successful
+    deletion removes the request from both views immediately.
+
+    :param report_id: Database identifier submitted from the user's support
+        request table.
+    :return: Redirect to the combined notifications and support page.
+    """
+    try:
+        report_service.delete_user_bug_report(current_user.id, report_id)
+    except report_service.ReportNotFoundError as exc:
+        abort(404, description=str(exc))
+    except report_service.ReportPersistenceError as exc:
+        abort(503, description=str(exc))
+    flash("הפנייה נמחקה.", "success")
+    return redirect(url_for("notifications.notifications_overview"))
+
+
 @notifications.route("/notifications/stocks/<symbol>/new", methods=["GET", "POST"])
 @login_required
 @limiter.limit("30 per minute")
@@ -183,14 +208,30 @@ def new_stock_notification(symbol: str):
         )
     except notification_service.InactiveStockError as exc:
         abort(404, description=str(exc))
-    except notification_service.DuplicateStockNotificationError as exc:
-        return _render_stock_notification_form(symbol, error=str(exc), status=409)
-    except notification_service.StockNotificationLimitError as exc:
-        return _render_stock_notification_form(symbol, error=str(exc), status=409)
-    except notification_service.WebPushUnavailableError as exc:
-        return _render_stock_notification_form(symbol, error=str(exc), status=422)
-    except notification_service.NotificationValidationError as exc:
-        return _render_stock_notification_form(symbol, error=str(exc), status=400)
+    except notification_service.DuplicateStockNotificationError:
+        return _render_stock_notification_form(
+            symbol,
+            error="כבר קיימת התראה פעילה בכיוון הזה עבור המניה.",
+            status=409,
+        )
+    except notification_service.StockNotificationLimitError:
+        return _render_stock_notification_form(
+            symbol,
+            error=f"ניתן להגדיר עד {notification_service.MAX_STOCK_NOTIFICATIONS} התראות פעילות.",
+            status=409,
+        )
+    except notification_service.WebPushUnavailableError:
+        return _render_stock_notification_form(
+            symbol,
+            error="יש להפעיל התראות באפליקציה המותקנת לפני בחירה בהתראת Web Push.",
+            status=422,
+        )
+    except notification_service.NotificationValidationError:
+        return _render_stock_notification_form(
+            symbol,
+            error="פרטי ההתראה אינם תקינים. בדקו את השדות ונסו שוב.",
+            status=400,
+        )
     flash("ההתראה נשמרה בהצלחה.", "success")
     return redirect(url_for("views.stock_detail", symbol=symbol))
 

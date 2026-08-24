@@ -276,6 +276,10 @@ keys, so repeated worker publications do not produce duplicate sends.
 `/notifications` is labelled "ההתראות והפניות שלי" and lists every active rule
 a user has across every stock plus only that user's persistent support-request
 history. Each rule links back to its stock and is deletable from there directly.
+Each support request also has a CSRF-protected delete action. Deletion is
+ownership-filtered, returns HTTP 404 for both missing and foreign records, and
+removes the shared database row immediately, so it disappears from the user's
+history and from the administrator's open-request table together.
 Creating and managing a rule for one specific stock still happens on that
 stock's own page (`/notifications/stocks/<symbol>/new`), which also shows
 just that stock's existing rules.
@@ -337,7 +341,7 @@ per affected owner. If any part fails, the removal rolls back.
 - The combined notifications/support page shows report number, opened time,
   original text, open/fixed status, closed time, and any administrator note.
   Results are isolated by user ID and paginated at 25 records because fixed
-  records are not deleted.
+  records are retained until their owner explicitly deletes them.
 - Deleting an account never deletes its support records. Their owner key is
   changed atomically to `NULL`, and the administrator table displays
   "חשבון שנמחק" without the former username or email. An administrator may
@@ -372,6 +376,13 @@ comment/reply and like/dislike graph. Support requests remain as anonymous
 records. Administrator/symbol audit references to the deleted user become
 `NULL`, allowing deletion without erasing managed records. The username and
 email are then available for a future new account.
+
+All ordinary browser HTTP errors use the same Hebrew error page and preserve
+their defined status code; JSON-preferring API clients retain the structured
+English machine-readable envelope. Account-deletion and password validation
+messages shown inside forms are Hebrew as well. Email fields are explicitly
+left-to-right and support the database's full 255-character address capacity,
+preventing RTL caret behavior from hiding the final characters of addresses.
 
 ## Install as a web app and enable push
 

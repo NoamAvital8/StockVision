@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 import click
-from flask import Flask, Response, jsonify, request
+from flask import Flask, Response, jsonify, render_template, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_login import LoginManager, current_user
@@ -448,18 +448,48 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         return json_quality > 0 and json_quality >= html_quality
 
     @app.errorhandler(HTTPException)
-    def handle_http_exception(error: HTTPException) -> Response | HTTPException:
-        """Return one consistent error envelope for every aborted request an
-        API-style client can see, instead of leaving some status codes
-        (404/409/413/429/...) on Flask's default HTML error page while
-        others already returned JSON.
+    def handle_http_exception(error: HTTPException) -> Response | tuple[str, int]:
+        """Return consistent JSON API errors or a Hebrew browser error page.
+
+        API clients retain stable machine-readable error names and messages.
+        Ordinary website navigation receives a safe Hebrew explanation instead
+        of Werkzeug's English default page, keeping the visible site's language
+        consistent without exposing internal exception details.
+
         :param error: The HTTP exception Flask/Werkzeug is about to render.
-        :return: A JSON error body for JSON-preferring clients; the
-            exception's normal HTML response is returned unchanged for
-            ordinary browser requests.
+        :return: A JSON error body for JSON-preferring clients or a rendered
+            Hebrew HTML response with the original status code.
         """
         if not _client_prefers_json_error():
-            return error
+            error_copy = {
+                400: ("בקשה לא תקינה", "לא ניתן לעבד את הבקשה. בדקו את הפרטים ונסו שוב."),
+                401: ("נדרשת התחברות", "יש להתחבר כדי לבצע פעולה זו."),
+                403: ("אין הרשאה", "אין לכם הרשאה לבצע פעולה זו."),
+                404: ("העמוד לא נמצא", "העמוד או הפריט שביקשתם אינם קיימים."),
+                405: ("פעולה לא נתמכת", "לא ניתן לבצע פעולה זו בדרך שנבחרה."),
+                409: ("התנגשות בבקשה", "לא ניתן להשלים את הפעולה במצב הנוכחי."),
+                413: ("התוכן גדול מדי", "התוכן שנשלח חורג מהמגבלה המותרת."),
+                415: ("סוג תוכן לא נתמך", "סוג התוכן שנשלח אינו נתמך."),
+                422: ("לא ניתן לעבד את הנתונים", "הנתונים תקינים במבנה אך לא ניתנים לעיבוד."),
+                429: ("יותר מדי בקשות", "נשלחו בקשות רבות מדי. המתינו מעט ונסו שוב."),
+                500: ("שגיאת שרת", "אירעה שגיאה בלתי צפויה. נסו שוב מאוחר יותר."),
+                502: ("שירות חיצוני נכשל", "שירות חיצוני אינו זמין כרגע. נסו שוב מאוחר יותר."),
+                503: ("השירות אינו זמין", "השירות אינו זמין כרגע. נסו שוב מאוחר יותר."),
+            }
+            status_code = error.code or 500
+            error_title, error_message = error_copy.get(
+                status_code,
+                ("לא ניתן להשלים את הבקשה", "אירעה שגיאה. נסו שוב מאוחר יותר."),
+            )
+            return (
+                render_template(
+                    "error.html",
+                    status_code=status_code,
+                    error_title=error_title,
+                    error_message=error_message,
+                ),
+                status_code,
+            )
         code_slug = (error.name or "error").strip().lower().replace(" ", "_").replace("-", "_")
         response = jsonify(
             {

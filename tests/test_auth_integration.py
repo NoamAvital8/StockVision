@@ -12,6 +12,18 @@ from website.services.account_email_dispatcher import AccountEmailDispatcher
 from .helpers import DEFAULT_PASSWORD, create_user, email_for, registration_data
 
 
+def test_registration_email_field_supports_full_ltr_addresses(client: FlaskClient) -> None:
+    """Keep long Latin email input left-to-right and aligned with DB capacity.
+
+    :param client: Anonymous Flask client rendering the registration form.
+    :return: Nothing. Source attributes prevent RTL caret/clipping confusion.
+    """
+    html = client.get("/register").get_data(as_text=True)
+    assert 'id="email"' in html
+    assert 'dir="ltr"' in html
+    assert 'maxlength="255"' in html
+
+
 def test_registration_creates_hashed_unverified_user_and_sends_token(
     app: Flask,
     client: FlaskClient,

@@ -104,32 +104,32 @@ def delete_user_account(
         fails; the transaction is rolled back and no image is removed.
     """
     if isinstance(user_id, bool) or not isinstance(user_id, int) or user_id <= 0:
-        raise AccountDeletionError("The account was not found.", 404)
+        raise AccountDeletionError("החשבון לא נמצא.", 404)
     if not isinstance(password, str) or not isinstance(
         username_confirmation,
         str,
     ):
         raise AccountDeletionError(
-            "Password and username confirmation must be plain text.",
+            "הסיסמה ואישור שם המשתמש חייבים להיות טקסט.",
             400,
         )
     if not password or not username_confirmation.strip():
         raise AccountDeletionError(
-            "Password and username confirmation are required.",
+            "יש להזין סיסמה ואישור של שם המשתמש.",
             400,
         )
 
     try:
         user = User.query.filter_by(id=user_id).with_for_update().first()
         if user is None:
-            raise AccountDeletionError("The account was not found.", 404)
+            raise AccountDeletionError("החשבון לא נמצא.", 404)
         if username_confirmation.strip() != user.username:
             raise AccountDeletionError(
-                "The username confirmation does not match this account.",
+                "שם המשתמש שהוזן אינו תואם לחשבון.",
                 400,
             )
         if not user.check_password(password):
-            raise AccountDeletionError("The current password is incorrect.", 403)
+            raise AccountDeletionError("הסיסמה הנוכחית שגויה.", 403)
 
         admin_records = (
             AdminUser.query.order_by(AdminUser.id.asc())
@@ -139,7 +139,7 @@ def delete_user_account(
         is_admin = any(record.user_id == user.id for record in admin_records)
         if is_admin and len(admin_records) <= 1:
             raise AccountDeletionError(
-                "The final administrator account cannot be deleted.",
+                "לא ניתן למחוק את חשבון המנהל האחרון.",
                 409,
             )
 
@@ -193,18 +193,18 @@ def validate_new_password(password: object, confirmation: object) -> str:
     if not isinstance(password, str) or not isinstance(confirmation, str):
         raise PasswordValidationError(
             "unsupported_data_type",
-            "Password and confirmation must be text values.",
+            "הסיסמה ואישור הסיסמה חייבים להיות טקסט.",
         )
     if password != confirmation:
         raise PasswordValidationError(
             "password_mismatch",
-            "Password and confirmation do not match.",
+            "הסיסמה ואישור הסיסמה אינם תואמים.",
         )
     if not PASSWORD_PATTERN.fullmatch(password):
         raise PasswordValidationError(
             "weak_password",
-            "Password must contain 8-128 characters, including uppercase, "
-            "lowercase, a digit, and a special character, with no whitespace.",
+            "הסיסמה חייבת להכיל 8–128 תווים, כולל אות גדולה, אות קטנה, "
+            "מספר ותו מיוחד, ללא רווחים.",
         )
     return password
 

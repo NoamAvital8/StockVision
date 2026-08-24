@@ -62,7 +62,7 @@ def test_hero_kicker_is_larger_and_kept_on_one_line() -> None:
     css = STYLE_PATH.read_text(encoding="utf-8")
 
     assert ".hero-copy > .section-kicker" in css
-    assert "font-size: clamp(1.05rem, 1.4vw, 1.25rem);" in css
+    assert "font-size: clamp(1.15rem, 1.6vw, 1.4rem);" in css
     assert "white-space: nowrap;" in css
 
 
