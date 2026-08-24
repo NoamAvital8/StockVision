@@ -14,7 +14,7 @@
         <h1>{{ post.subject }}</h1>
       </div>
       <div class="forum-post-meta">
-        <strong>{{ post.author.username }}</strong>
+        <strong>{{ post.author.username if post.author else 'חשבון שנמחק' }}</strong>
         <time datetime="{{ post.created_at|israel_datetime_iso }}">{{ post.created_at|israel_datetime }}</time>
       </div>
     </header>

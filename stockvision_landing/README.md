@@ -12,8 +12,9 @@ The project is for research and learning. Its output is not investment advice.
 - Registration with server-validated Cloudflare Turnstile human verification,
   email verification, login/logout, and forgot/reset password.
 - Authenticated self-service account deletion with current-password and exact
-  username confirmation. Personal account/forum/notification data is removed;
-  support history is retained without username or email attribution.
+  username confirmation. Credentials and private account/notification data are
+  removed; support and forum history remain without username or email
+  attribution so the team and community can keep track of prior activity.
 - Hashed passwords, one-use expiring tokens, reset-session invalidation, CSRF
   protection, secure cookies, browser security headers, and route rate limits.
 - Searchable administrator-managed US stock catalog and detailed stock pages.
@@ -370,12 +371,20 @@ failure returns 503 with rollback and retry guidance.
 
 On success, the account, password hash, email, sessions, tokens, watchlist,
 price/BUY notifications, push endpoints, user notification history, symbol
-requests, forum posts/comments/reactions/quota ledgers, and generated forum
-images are removed. Posts deleted with the account cascade through their full
-comment/reply and like/dislike graph. Support requests remain as anonymous
-records. Administrator/symbol audit references to the deleted user become
-`NULL`, allowing deletion without erasing managed records. The username and
-email are then available for a future new account.
+requests, forum reactions, and quota ledgers are removed. Support requests,
+forum discussions, comments/replies, and attached post images remain, while
+their former `user_id`/`author_id` becomes `NULL`. Every relevant page displays
+`חשבון שנמחק` instead of the former username or email. Administrator/symbol
+audit references also become `NULL`, allowing deletion without erasing managed
+records. The username and email are then available for a future new account.
+
+This is intentional “soft retention of content,” not retention of the account:
+the person can no longer authenticate and no password hash, email, username,
+session, token, or notification destination survives. Only the already-shared
+support/forum content stays so administrators can keep track of reported bugs
+and forum readers do not lose a discussion or reply chain when one participant
+leaves. New comments may continue on an anonymized discussion; no notification
+is attempted for the deleted author.
 
 All ordinary browser HTTP errors use the same Hebrew error page and preserve
 their defined status code; JSON-preferring API clients retain the structured
@@ -425,6 +434,11 @@ both the rendered page and server configuration.
 Comment images, direct messaging, live in-app reaction notifications, and a
 personal likes/dislikes rollup are outside the current requested forum scope
 and are listed as future course-rubric work.
+
+When an account is deleted, its discussions and comments are not removed. Their
+nullable author foreign keys use `ON DELETE SET NULL`, and the templates render
+`חשבון שנמחק`. This preserves the context of public discussions “to keep
+track,” while reactions and other account-private rows are still deleted.
 
 ### Post image uploads
 
@@ -596,8 +610,8 @@ GitHub Actions runs on pushes and pull requests. The pipeline:
 3. validates role separation, private backend networking, and published ports;
 4. runs dependency checks, non-root checks, and prediction-model loading;
 5. starts PostgreSQL, web, and worker with health checks;
-6. checks the Israel timezone database plus support-note and forum-quota schema
-   upgrades in both images;
+6. checks the Israel timezone database plus support-note, forum-quota, and
+   nullable `ON DELETE SET NULL` forum-author schema upgrades in both images;
 7. checks status, an enabled visible Turnstile widget using Cloudflare's
    official dummy pair without contacting Siteverify, public pages, the
    homepage's provider-attributed offline state with no legacy mock constants,

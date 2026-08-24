@@ -2,7 +2,7 @@
   {% set comment = node.comment %}
   <article class="forum-comment" id="comment-{{ comment.id }}">
     <header class="forum-comment-header">
-      <strong>{{ comment.author.username }}</strong>
+      <strong>{{ comment.author.username if comment.author else 'חשבון שנמחק' }}</strong>
       <time datetime="{{ comment.created_at|israel_datetime_iso }}">{{ comment.created_at|israel_datetime }}</time>
     </header>
     <p class="forum-comment-body">{{ comment.body }}</p>
@@ -28,7 +28,7 @@
           <form action="{{ url_for('forum.create_comment', post_id=comment.post_id) }}" method="post" class="forum-form forum-reply-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="parent_comment_id" value="{{ comment.id }}">
-            <label class="sr-only" for="reply-body-{{ comment.id }}">תגובה ל-{{ comment.author.username }}</label>
+            <label class="sr-only" for="reply-body-{{ comment.id }}">תגובה ל-{{ comment.author.username if comment.author else 'חשבון שנמחק' }}</label>
             <textarea
               id="reply-body-{{ comment.id }}"
               name="body"
@@ -49,7 +49,7 @@
     </div>
 
     {% if node.children %}
-      <div class="forum-replies" aria-label="תגובות ל-{{ comment.author.username }}">
+      <div class="forum-replies" aria-label="תגובות ל-{{ comment.author.username if comment.author else 'חשבון שנמחק' }}">
         {% for child in node.children %}
           {{ render_comment(child, liked_comment_ids, disliked_comment_ids) }}
         {% endfor %}

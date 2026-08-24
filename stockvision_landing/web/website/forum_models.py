@@ -13,7 +13,7 @@ from .models import utc_now
 
 
 class ForumPost(db.Model):
-    """Store one discussion created by an authenticated user."""
+    """Store one discussion, retaining it after its author deletes an account."""
 
     __tablename__ = "forum_post"
     __table_args__ = (
@@ -30,8 +30,8 @@ class ForumPost(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     author_id = db.Column(
         db.Integer,
-        db.ForeignKey("user.id", ondelete="CASCADE"),
-        nullable=False,
+        db.ForeignKey("user.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
     subject = db.Column(db.String(160), nullable=False)
@@ -71,7 +71,7 @@ class ForumPost(db.Model):
 
 
 class ForumComment(db.Model):
-    """Store either a direct post comment or a reply to another comment."""
+    """Store a comment or reply, including content from a deleted account."""
 
     __tablename__ = "forum_comment"
     __table_args__ = (
@@ -100,8 +100,8 @@ class ForumComment(db.Model):
     )
     author_id = db.Column(
         db.Integer,
-        db.ForeignKey("user.id", ondelete="CASCADE"),
-        nullable=False,
+        db.ForeignKey("user.id", ondelete="SET NULL"),
+        nullable=True,
         index=True,
     )
     parent_comment_id = db.Column(

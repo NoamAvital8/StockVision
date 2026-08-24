@@ -203,6 +203,16 @@ jobs:
             "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('forum_discussion_creation', 'forum_comment_creation')")"
           test "$forum_quota_table_count" -eq 2
 
+          forum_nullable_author_count="$(docker compose exec -T database \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN ('forum_post', 'forum_comment') AND column_name = 'author_id' AND is_nullable = 'YES'")"
+          test "$forum_nullable_author_count" -eq 2
+
+          forum_set_null_author_fk_count="$(docker compose exec -T database \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            "SELECT COUNT(*) FROM information_schema.referential_constraints AS rc JOIN information_schema.key_column_usage AS kcu ON rc.constraint_catalog = kcu.constraint_catalog AND rc.constraint_schema = kcu.constraint_schema AND rc.constraint_name = kcu.constraint_name WHERE kcu.table_schema = 'public' AND kcu.table_name IN ('forum_post', 'forum_comment') AND kcu.column_name = 'author_id' AND rc.delete_rule = 'SET NULL'")"
+          test "$forum_set_null_author_fk_count" -eq 2
+
           docker compose exec -T prediction-worker \
             python prediction_worker.py --healthcheck
 

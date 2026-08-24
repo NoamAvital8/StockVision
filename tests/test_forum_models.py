@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import sqlite3
+from pathlib import Path
+
 import pytest
 from flask import Flask
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
 from sqlalchemy.exc import DataError, IntegrityError
 
-from website import db
+from website import create_app, db
 from website.forum_models import (
     ForumComment,
     ForumCommentCreation,
@@ -34,9 +37,23 @@ def _user(name: str) -> User:
 
 
 def test_forum_tables_are_registered_with_shared_metadata(app: Flask) -> None:
-    """Create every isolated forum table through the normal application DB."""
+    """Create forum tables with nullable, delete-to-null content authors."""
     with app.app_context():
-        table_names = set(inspect(db.engine).get_table_names())
+        schema = inspect(db.engine)
+        table_names = set(schema.get_table_names())
+
+        for table_name in ("forum_post", "forum_comment"):
+            columns = {
+                column["name"]: column
+                for column in schema.get_columns(table_name)
+            }
+            assert columns["author_id"]["nullable"] is True
+            author_key = next(
+                foreign_key
+                for foreign_key in schema.get_foreign_keys(table_name)
+                if tuple(foreign_key["constrained_columns"]) == ("author_id",)
+            )
+            assert author_key["options"]["ondelete"].upper() == "SET NULL"
 
     assert {
         "forum_post",
@@ -48,6 +65,187 @@ def test_forum_tables_are_registered_with_shared_metadata(app: Flask) -> None:
         "forum_discussion_creation",
         "forum_comment_creation",
     } <= table_names
+
+
+def test_legacy_sqlite_forum_authors_migrate_to_anonymous_retention(
+    tmp_path: Path,
+) -> None:
+    """Upgrade cascade-delete authors without losing legacy forum content.
+
+    :param tmp_path: Isolated directory for a pre-upgrade SQLite database.
+    :return: Nothing. Both author keys become nullable/SET NULL, existing text
+        survives migration, and deleting the user anonymizes both records.
+    """
+    database_path = tmp_path / "legacy-forum.db"
+    timestamp = "2026-08-24 10:00:00"
+    connection = sqlite3.connect(database_path)
+    try:
+        connection.executescript(
+            """
+            PRAGMA foreign_keys=ON;
+            CREATE TABLE user (
+                id INTEGER NOT NULL PRIMARY KEY,
+                username VARCHAR(30) NOT NULL UNIQUE,
+                email VARCHAR(255) NOT NULL UNIQUE,
+                password_hash VARCHAR(255) NOT NULL,
+                email_verified_at DATETIME,
+                session_version INTEGER NOT NULL DEFAULT 0,
+                created_at DATETIME NOT NULL
+            );
+            CREATE TABLE forum_post (
+                id INTEGER NOT NULL PRIMARY KEY,
+                author_id INTEGER NOT NULL,
+                subject VARCHAR(160) NOT NULL,
+                body TEXT NOT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                FOREIGN KEY(author_id) REFERENCES user (id) ON DELETE CASCADE
+            );
+            CREATE TABLE forum_comment (
+                id INTEGER NOT NULL PRIMARY KEY,
+                post_id INTEGER NOT NULL,
+                author_id INTEGER NOT NULL,
+                parent_comment_id INTEGER,
+                body TEXT NOT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                FOREIGN KEY(post_id) REFERENCES forum_post (id) ON DELETE CASCADE,
+                FOREIGN KEY(author_id) REFERENCES user (id) ON DELETE CASCADE,
+                FOREIGN KEY(parent_comment_id)
+                    REFERENCES forum_comment (id) ON DELETE SET NULL
+            );
+            """
+        )
+        connection.execute(
+            "INSERT INTO user VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (1, "LegacyForumAuthor", "legacy@example.com", "hash", timestamp, 0, timestamp),
+        )
+        connection.execute(
+            "INSERT INTO forum_post VALUES (?, ?, ?, ?, ?, ?)",
+            (1, 1, "Legacy retained discussion", "Keep legacy post text.", timestamp, timestamp),
+        )
+        connection.execute(
+            "INSERT INTO forum_comment VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (1, 1, 1, None, "Keep legacy comment text.", timestamp, timestamp),
+        )
+        connection.commit()
+    finally:
+        connection.close()
+
+    migrated_app = create_app(
+        {
+            "TESTING": True,
+            "LIVE_PREDICTIONS_ENABLED": False,
+            "HOME_MARKET_DATA_ENABLED": False,
+            "TURNSTILE_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": f"sqlite:///{database_path.as_posix()}",
+        }
+    )
+    with migrated_app.app_context():
+        schema = inspect(db.engine)
+        for table_name in ("forum_post", "forum_comment"):
+            columns = {
+                column["name"]: column
+                for column in schema.get_columns(table_name)
+            }
+            assert columns["author_id"]["nullable"] is True
+            author_key = next(
+                foreign_key
+                for foreign_key in schema.get_foreign_keys(table_name)
+                if tuple(foreign_key["constrained_columns"]) == ("author_id",)
+            )
+            assert author_key["options"]["ondelete"].upper() == "SET NULL"
+
+        assert db.session.get(ForumPost, 1).body == "Keep legacy post text."
+        assert db.session.get(ForumComment, 1).body == "Keep legacy comment text."
+        db.session.delete(db.session.get(User, 1))
+        db.session.commit()
+        assert db.session.get(ForumPost, 1).author_id is None
+        assert db.session.get(ForumComment, 1).author_id is None
+        db.engine.dispose()
+
+
+def test_legacy_postgresql_forum_authors_migrate_to_anonymous_retention(
+    app: Flask,
+) -> None:
+    """Replace legacy PostgreSQL cascade keys and preserve their content.
+
+    :param app: Test application backed by PostgreSQL in CI.
+    :return: Nothing. The old constraints are upgraded in place and account
+        deletion leaves the post and comment with anonymous authors.
+    """
+    with app.app_context():
+        if db.engine.dialect.name != "postgresql":
+            pytest.skip("PostgreSQL-only forum author migration coverage.")
+        author = _user("LegacyPostgresForumAuthor")
+        db.session.add(author)
+        db.session.flush()
+        post = ForumPost(
+            author_id=author.id,
+            subject="Legacy PostgreSQL retained discussion",
+            body="Keep the PostgreSQL post.",
+        )
+        db.session.add(post)
+        db.session.flush()
+        comment = ForumComment(
+            post_id=post.id,
+            author_id=author.id,
+            body="Keep the PostgreSQL comment.",
+        )
+        db.session.add(comment)
+        db.session.commit()
+        author_id = author.id
+        post_id = post.id
+        comment_id = comment.id
+
+        schema = inspect(db.engine)
+        preparer = db.engine.dialect.identifier_preparer
+        for table_name in ("forum_post", "forum_comment"):
+            author_key = next(
+                foreign_key
+                for foreign_key in schema.get_foreign_keys(table_name)
+                if tuple(foreign_key["constrained_columns"]) == ("author_id",)
+            )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {preparer.quote(table_name)} DROP CONSTRAINT "
+                    f"{preparer.quote(str(author_key['name']))}"
+                )
+            )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {preparer.quote(table_name)} "
+                    "ALTER COLUMN author_id SET NOT NULL"
+                )
+            )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {preparer.quote(table_name)} ADD CONSTRAINT "
+                    f"legacy_{table_name}_author_fk FOREIGN KEY (author_id) "
+                    'REFERENCES "user" (id) ON DELETE CASCADE'
+                )
+            )
+        db.session.commit()
+
+        database_service.ensure_forum_schema()
+        migrated_schema = inspect(db.engine)
+        for table_name in ("forum_post", "forum_comment"):
+            columns = {
+                column["name"]: column
+                for column in migrated_schema.get_columns(table_name)
+            }
+            assert columns["author_id"]["nullable"] is True
+            author_key = next(
+                foreign_key
+                for foreign_key in migrated_schema.get_foreign_keys(table_name)
+                if tuple(foreign_key["constrained_columns"]) == ("author_id",)
+            )
+            assert author_key["options"]["ondelete"].upper() == "SET NULL"
+
+        db.session.delete(db.session.get(User, author_id))
+        db.session.commit()
+        assert db.session.get(ForumPost, post_id).author_id is None
+        assert db.session.get(ForumComment, comment_id).author_id is None
 
 
 def test_forum_schema_backfills_quota_ledgers_and_preserves_delete_history(

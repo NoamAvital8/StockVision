@@ -24,7 +24,7 @@
           {% for post in posts %}
             <article class="forum-post-card">
               <div class="forum-post-meta">
-                <strong>{{ post.author.username }}</strong>
+                <strong>{{ post.author.username if post.author else 'חשבון שנמחק' }}</strong>
                 <time datetime="{{ post.created_at|israel_datetime_iso }}">{{ post.created_at|israel_datetime }}</time>
               </div>
               <h3><a href="{{ url_for('forum.post_detail', post_id=post.id) }}">{{ post.subject }}</a></h3>

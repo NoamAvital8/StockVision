@@ -861,6 +861,61 @@ def test_forum_suppresses_self_notifications(
         assert NotificationEvent.query.count() == 0
 
 
+def test_comments_on_anonymous_forum_content_skip_deleted_recipient(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Keep anonymized threads interactive without notifying a deleted user.
+
+    :param forum_app: Isolated forum application with nullable author links.
+    :param forum_client: Client authenticated as a continuing participant.
+    :return: Nothing. Direct comments and replies succeed, remain stored, and
+        create no event for the nonexistent original author.
+    """
+    deleted_author = create_user(forum_app, "DeletedThreadAuthor")
+    participant = create_user(forum_app, "ContinuingParticipant")
+    anonymous_post_id = _post_id(
+        forum_app,
+        deleted_author.id,
+        subject="Continue this anonymous discussion",
+    )
+    active_post_id = _post_id(
+        forum_app,
+        participant.id,
+        subject="Reply to an anonymous comment",
+    )
+    anonymous_parent_id = _comment_id(
+        forum_app,
+        active_post_id,
+        deleted_author.id,
+        body="This parent comment will become anonymous.",
+    )
+    with forum_app.app_context():
+        db.session.delete(db.session.get(User, deleted_author.id))
+        db.session.commit()
+        assert db.session.get(ForumPost, anonymous_post_id).author_id is None
+        assert db.session.get(ForumComment, anonymous_parent_id).author_id is None
+    login_as(forum_client, "ContinuingParticipant")
+
+    direct_response = forum_client.post(
+        f"/forum/posts/{anonymous_post_id}/comments",
+        data={"body": "The community can continue this retained discussion."},
+    )
+    reply_response = forum_client.post(
+        f"/forum/posts/{active_post_id}/comments",
+        data={
+            "body": "This reply must not target a deleted account.",
+            "parent_comment_id": str(anonymous_parent_id),
+        },
+    )
+
+    assert direct_response.status_code == 302
+    assert reply_response.status_code == 302
+    with forum_app.app_context():
+        assert ForumComment.query.count() == 3
+        assert NotificationEvent.query.count() == 0
+
+
 def test_reply_cannot_reference_comment_from_another_post(
     forum_app: Flask,
     forum_client: FlaskClient,

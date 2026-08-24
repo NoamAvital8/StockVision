@@ -469,10 +469,10 @@ def account() -> Response:
 def delete_account() -> Response:
     """Permanently delete the authenticated account after reauthentication.
 
-    Support records survive with no user link, while account-owned forum data
-    and all other personal data are removed. Each validation or persistence
-    failure returns a defined status and leaves the authenticated account
-    unchanged.
+    Support records and forum contributions survive with no user link so the
+    team and community keep their history. Credentials and other personal data
+    are removed. Each validation or persistence failure returns a defined
+    status and leaves the authenticated account unchanged.
 
     :return: Home-page redirect after success, or the account page with status
         400, 403, 404, 409, or 503 after a defined failure.
@@ -487,7 +487,7 @@ def delete_account() -> Response:
 
     user_id = current_user.id
     try:
-        image_filenames = account_service.delete_user_account(
+        account_service.delete_user_account(
             user_id,
             request.form.get("password", ""),
             request.form.get("confirm_username", ""),
@@ -511,10 +511,6 @@ def delete_account() -> Response:
 
     logout_user()
     session.pop(SESSION_VERSION_KEY, None)
-    from .forum import _remove_stored_forum_image
-
-    for image_filename in image_filenames:
-        _remove_stored_forum_image(image_filename)
     flash("החשבון נמחק לצמיתות.", "success")
     return redirect(url_for("views.home"))
 

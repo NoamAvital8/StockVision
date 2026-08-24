@@ -15,29 +15,32 @@ python -m pytest -q
 Result:
 
 ```text
-627 passed, 7 skipped, 2 warnings in 435.46s (0:07:15)
+630 passed, 8 skipped, 3 warnings in 182.68s (0:03:02)
 ```
 
 Four skipped cases are explicitly marked opt-in live-service checks. Three more
-exercise simultaneous forum/support quota-boundary requests and are
-intentionally limited to the PostgreSQL CI run because SQLite serializes those
-write paths differently. The new support boundary case also passed in an
-isolated local PostgreSQL 17 run.
-The account-deletion and support-retention acceptance set was also rerun
-against a separate disposable PostgreSQL 17 container: 10 passed in 18.58s.
-After adding the explicit support-deletion commit-failure rollback case, the
-final affected auth/support/error/home set passed separately: 63 passed in
-57.55s.
-The two warnings are non-failing SQLAlchemy identity-key warnings raised while
-deliberately exercising duplicate forum likes and dislikes. Neither changed the
-asserted database invariants or route behavior.
+exercise simultaneous forum/support quota-boundary requests and one verifies a
+legacy PostgreSQL forum-author migration; those four are intentionally limited
+to the PostgreSQL CI run. The new forum migration case and affected account/
+forum set also passed in isolated local PostgreSQL 17 runs.
+The current account/forum-retention acceptance set was also rerun against a
+separate disposable PostgreSQL 17 container: 19 passed in 35.31s. A deliberately
+downgraded legacy PostgreSQL author schema then passed its in-place migration
+case separately.
+The final affected account/forum/migration/security set passed separately:
+94 passed and 2 PostgreSQL-only concurrency cases skipped in 49.66s.
+The three warnings are non-failing SQLAlchemy warnings raised while deliberately
+exercising duplicate or concurrent forum reactions: two identity-key conflicts
+and one zero-row concurrent delete. None changed the asserted database
+invariants or route behavior.
 
 ## Feature acceptance evidence
 
 | Feature / risk | Automated evidence | Result |
 |---|---|---|
-| Permanent account deletion | Authenticated account page, current-password and exact-username confirmation, three/hour route limit, complete account/watchlist/notification/forum graph and generated-image cleanup, logout, reusable identity, administrator audit-reference nulling, and final-admin protection | Pass |
+| Permanent account deletion | Authenticated account page, current-password and exact-username confirmation, three/hour route limit, credential/private-data/reaction cleanup, immediate old-login rejection, reusable identity, administrator audit-reference nulling, and final-admin protection | Pass |
 | Anonymous support retention | Fresh-schema and legacy migration tests prove nullable `user_id` plus `ON DELETE SET NULL`; deletion retains original report text/time, admin UI removes former username/email, and admins can close/note the anonymous report without queuing an impossible notification | Pass |
+| Anonymous forum retention | Fresh and legacy schemas use nullable `author_id` plus `ON DELETE SET NULL`; account deletion retains posts, comments/replies and images with a deleted-account label, removes identity/reactions, and permits continued discussion without notifying the missing author | Pass |
 | Price rules on any active stock | Route and service tests create a non-watchlist rule | Pass |
 | Registration human verification | Visible widget wiring, required token before account/email creation, mocked server-side Cloudflare Siteverify request, action/hostname binding, token/error classification, official-dummy-key guard, HTTP 400/503 contracts and readiness tests | Pass |
 | One rule per stock/direction and maximum 10 | Service, database-constraint, route conflict and migration tests | Pass |
@@ -59,7 +62,7 @@ asserted database invariants or route behavior.
 | Israel-local presentation | UTC-at-rest conversion plus Israel-local HTML, ISO and chart-label rendering across support, notifications, forum and stock pages, including daylight-saving boundaries | Pass |
 | Real homepage market data | Single coalesced Yahoo batch, allow-listed instruments, date-only trading labels, real indicators/latest-day volume, age-validated model score, source-age checks, TTL cache, partial/unavailable/stale states, and assertions that legacy mock constants never render | Pass |
 | Responsive home/support UI | Visitor-only registration CTA, prominent unique-features heading, dynamic market cards, mobile viewport/breakpoints, and layout tests | Pass |
-| Legacy database upgrade | Old notification constraints retain the newest direction; old support tables rebuild without row loss and gain resolution fields, nullable owner and delete-to-null ownership | Pass |
+| Legacy database upgrade | Old notification constraints retain the newest direction; old support and forum-author tables rebuild without row loss and gain nullable delete-to-null ownership | Pass |
 | Three-service boundary | Compose/parser tests assert web, prediction worker, PostgreSQL, one port and one snapshot writer | Pass |
 | Existing auth/email/admin/watchlist/prediction behavior | Complete regression suite | Pass |
 
@@ -90,7 +93,8 @@ No credential value is included in this report or committed configuration.
 requests, then builds and validates all three images. The container job checks
 role separation, internal networking, only-web exposure, dependency integrity,
 non-root execution, model loading, the Israel timezone database, support-note
-and forum-quota schema upgrades, nullable/delete-to-null support ownership,
+and forum-quota schema upgrades, nullable/delete-to-null support and forum
+ownership,
 health/readiness, an enabled official-dummy
 Turnstile widget without a provider request, the homepage's explicit offline
 state without legacy mock constants, public/register rendering, and PostgreSQL

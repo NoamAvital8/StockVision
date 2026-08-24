@@ -31,7 +31,7 @@ def record_comment_notification(
 
     Returns:
         The shared durable notification event, or ``None`` when the action is
-        a self-notification.
+        a self-notification or its intended recipient deleted their account.
     """
     if comment.id is None:
         raise ValueError("The comment must be flushed before notification creation.")
@@ -56,7 +56,7 @@ def record_comment_notification(
         title = "תגובה חדשה לתגובה שלך"
         message = f"{actor.username} הגיב/ה לתגובה שלך בדיון: {post.subject}"
 
-    if recipient_user_id == actor.id:
+    if recipient_user_id is None or recipient_user_id == actor.id:
         return None
 
     channel = (

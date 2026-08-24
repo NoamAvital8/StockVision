@@ -222,16 +222,17 @@ def test_account_deletion_attempts_are_limited_to_three_per_hour(
         assert db.session.get(User, user.id) is not None
 
 
-def test_account_deletion_removes_personal_data_but_retains_anonymous_support(
+def test_account_deletion_blocks_login_and_retains_anonymous_history(
     app: Flask,
     client: FlaskClient,
 ) -> None:
-    """Delete owned data, files, and login while preserving support history.
+    """Delete credentials while preserving anonymous support and forum history.
 
     :param app: Isolated application with two users and connected records.
     :param client: Client used first by the deleting user and then an admin.
-    :return: Nothing. Cascades, anonymization, admin rendering, anonymous
-        closure, and filesystem cleanup are all asserted.
+    :return: Nothing. Login rejection, anonymization, retained content/images,
+        removed reactions, administrative closure, and identity reuse are all
+        asserted.
     """
     deleting_user = create_user(app, "DeleteComplete")
     administrator = create_user(app, "DeleteReviewAdmin")
@@ -249,10 +250,10 @@ def test_account_deletion_removes_personal_data_but_retains_anonymous_support(
             symbol="DELT",
             added_by_user_id=deleting_user.id,
         )
-        deleted_post = ForumPost(
+        retained_post = ForumPost(
             author_id=deleting_user.id,
-            subject="Deleted account discussion",
-            body="This entire discussion should be deleted.",
+            subject="Deleted account discussion remains",
+            body="Keep this discussion to preserve the community history.",
             image_filename=image_filename,
         )
         surviving_post = ForumPost(
@@ -269,7 +270,7 @@ def test_account_deletion_removes_personal_data_but_retains_anonymous_support(
             [
                 admin_record,
                 managed_symbol,
-                deleted_post,
+                retained_post,
                 surviving_post,
                 support_report,
                 Watchlist(user_id=deleting_user.id, stock_symbol="AAPL"),
@@ -277,14 +278,14 @@ def test_account_deletion_removes_personal_data_but_retains_anonymous_support(
         )
         db.session.flush()
         other_comment = ForumComment(
-            post_id=deleted_post.id,
+            post_id=retained_post.id,
             author_id=administrator.id,
-            body="This sub-content follows the deleted post.",
+            body="This reply by an active account remains attributed.",
         )
         deleted_user_comment = ForumComment(
             post_id=surviving_post.id,
             author_id=deleting_user.id,
-            body="This personal comment should disappear.",
+            body="Keep this comment but anonymize its deleted author.",
         )
         db.session.add_all([other_comment, deleted_user_comment])
         db.session.flush()
@@ -292,7 +293,7 @@ def test_account_deletion_removes_personal_data_but_retains_anonymous_support(
             [
                 ForumPostLike(
                     user_id=administrator.id,
-                    post_id=deleted_post.id,
+                    post_id=retained_post.id,
                 ),
                 ForumPostLike(
                     user_id=deleting_user.id,
@@ -305,8 +306,10 @@ def test_account_deletion_removes_personal_data_but_retains_anonymous_support(
             ]
         )
         db.session.commit()
-        deleted_post_id = deleted_post.id
+        retained_post_id = retained_post.id
         surviving_post_id = surviving_post.id
+        other_comment_id = other_comment.id
+        retained_anonymous_comment_id = deleted_user_comment.id
         report_id = support_report.id
 
     login_as(client, "DeleteComplete")
@@ -321,7 +324,16 @@ def test_account_deletion_removes_personal_data_but_retains_anonymous_support(
     assert response.status_code == 302
     assert response.headers["Location"].endswith("/")
     assert client.get("/account").status_code == 302
-    assert not (upload_path / image_filename).exists()
+    failed_login = client.post(
+        "/login",
+        data={
+            "email": "deletecomplete@example.com",
+            "password": DEFAULT_PASSWORD,
+        },
+    )
+    assert failed_login.status_code == 401
+    assert client.get("/account").status_code == 302
+    assert (upload_path / image_filename).exists()
     with app.app_context():
         assert db.session.get(User, deleting_user.id) is None
         retained_report = db.session.get(BugReport, report_id)
@@ -330,14 +342,43 @@ def test_account_deletion_removes_personal_data_but_retains_anonymous_support(
         assert retained_report.description == (
             "Keep this report after deleting my account."
         )
-        assert db.session.get(ForumPost, deleted_post_id) is None
+        retained_post = db.session.get(ForumPost, retained_post_id)
+        retained_comment = db.session.get(
+            ForumComment,
+            retained_anonymous_comment_id,
+        )
+        active_author_comment = db.session.get(ForumComment, other_comment_id)
+        assert retained_post is not None
+        assert retained_post.author_id is None
+        assert retained_post.image_filename == image_filename
         assert db.session.get(ForumPost, surviving_post_id) is not None
-        assert ForumComment.query.count() == 0
-        assert ForumPostLike.query.count() == 0
+        assert retained_comment is not None
+        assert retained_comment.author_id is None
+        assert active_author_comment is not None
+        assert active_author_comment.author_id == administrator.id
+        assert ForumComment.query.count() == 2
+        assert ForumPostLike.query.count() == 1
         assert ForumCommentLike.query.count() == 0
         assert Watchlist.query.filter_by(user_id=deleting_user.id).count() == 0
         assert db.session.get(ManagedSymbol, "DELT").added_by_user_id is None
         assert AdminUser.query.one().added_by_user_id is None
+
+    forum_index_html = client.get("/forum/").get_data(as_text=True)
+    retained_post_html = client.get(
+        f"/forum/posts/{retained_post_id}"
+    ).get_data(as_text=True)
+    surviving_post_html = client.get(
+        f"/forum/posts/{surviving_post_id}"
+    ).get_data(as_text=True)
+    assert "Deleted account discussion remains" in forum_index_html
+    assert "Keep this discussion to preserve the community history." in retained_post_html
+    assert "Keep this comment but anonymize its deleted author." in surviving_post_html
+    assert "חשבון שנמחק" in forum_index_html
+    assert "חשבון שנמחק" in retained_post_html
+    assert "חשבון שנמחק" in surviving_post_html
+    assert "DeleteComplete" not in forum_index_html
+    assert "DeleteComplete" not in retained_post_html
+    assert "DeleteComplete" not in surviving_post_html
 
     registration = client.post(
         "/register",
@@ -371,6 +412,7 @@ def test_account_deletion_removes_personal_data_but_retains_anonymous_support(
         assert retained_report.closed_at is not None
         assert retained_report.resolution_note == "Closed after account removal."
         assert NotificationEvent.query.count() == 0
+    (upload_path / image_filename).unlink(missing_ok=True)
 
 
 def test_account_deletion_database_failure_returns_503_and_rolls_back(

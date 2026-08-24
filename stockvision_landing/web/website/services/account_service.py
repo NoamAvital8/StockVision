@@ -13,7 +13,6 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from .. import db
-from ..forum_models import ForumPost
 from ..models import (
     AccountEmailThrottle,
     AccountToken,
@@ -84,19 +83,21 @@ def delete_user_account(
     user_id: int,
     password: object,
     username_confirmation: object,
-) -> tuple[str, ...]:
+) -> None:
     """Permanently delete one authenticated account and its personal data.
 
-    Support requests are deliberately retained and their nullable owner key is
-    set to ``NULL`` by the database. Forum images are returned to the caller
-    for safe filesystem cleanup after the database transaction commits. The
-    final administrator cannot delete their account because doing so would
-    remove all access to the administration center.
+    Support requests, forum discussions, and forum comments are deliberately
+    retained for team/community continuity. Their nullable owner keys become
+    ``NULL`` through database ``ON DELETE SET NULL`` constraints, so the UI can
+    label the author as a deleted account without retaining credentials or
+    identity fields. Reactions and quota ledgers remain account-owned and are
+    deleted. The final administrator cannot delete their account because doing
+    so would remove all access to the administration center.
 
     :param user_id: Database identifier of the authenticated account.
     :param password: Current plain-text password supplied for reauthentication.
     :param username_confirmation: Exact public username typed as confirmation.
-    :return: Generated forum image filenames whose posts were deleted.
+    :return: Nothing after the account deletion commits.
     :raises AccountDeletionError: With status 400 for invalid text or username
         confirmation, 403 for a wrong password, 404 for a missing account, or
         409 when the account is the final administrator.
@@ -143,17 +144,6 @@ def delete_user_account(
                 409,
             )
 
-        image_filenames = tuple(
-            filename
-            for (filename,) in db.session.query(ForumPost.image_filename)
-            .filter(
-                ForumPost.author_id == user.id,
-                ForumPost.image_filename.is_not(None),
-            )
-            .all()
-            if isinstance(filename, str)
-        )
-
         AdminUser.query.filter_by(added_by_user_id=user.id).update(
             {AdminUser.added_by_user_id: None},
             synchronize_session=False,
@@ -173,7 +163,6 @@ def delete_user_account(
         raise AccountDeletionPersistenceError(
             "The account could not be deleted right now."
         ) from exc
-    return image_filenames
 
 
 def validate_new_password(password: object, confirmation: object) -> str:

@@ -595,14 +595,17 @@ def ensure_account_schema() -> None:
 
 
 def ensure_forum_schema() -> None:
-    """Upgrade forum storage and backfill durable anti-spam quota ledgers.
+    """Upgrade forum ownership and backfill durable anti-spam quota ledgers.
 
     ``create_all`` creates the two quota-ledger tables on a fresh or existing
     deployment but does not populate them for discussions and comments that
     predate the quota feature. This migration records discussions from the
     active 24-hour window and every surviving comment. Unique source-ID
     indexes plus dialect-appropriate conflict-ignore inserts make concurrent
-    or repeated startup calls idempotent on both SQLite and PostgreSQL.
+    or repeated startup calls idempotent on both SQLite and PostgreSQL. Legacy
+    forum author keys are also changed from required cascade-delete ownership
+    to nullable ``ON DELETE SET NULL`` links so account deletion anonymizes
+    contributions instead of erasing community history.
 
     :return: Nothing.
     """
@@ -615,6 +618,19 @@ def ensure_forum_schema() -> None:
         db.session.execute(
             text("ALTER TABLE forum_post ADD COLUMN image_filename VARCHAR(80)")
         )
+        db.session.commit()
+
+    schema = inspect(db.engine)
+    if _forum_author_links_require_upgrade(schema):
+        dialect = db.engine.dialect.name
+        if dialect == "sqlite":
+            _rebuild_sqlite_forum_author_links()
+        elif dialect == "postgresql":
+            _upgrade_postgresql_forum_author_links(schema)
+        else:
+            raise DatabaseInitializationError(
+                "Forum account-retention migration supports SQLite and PostgreSQL."
+            )
 
     ledger_tables = {
         "forum_discussion_creation",
@@ -644,7 +660,8 @@ def ensure_forum_schema() -> None:
             "(user_id, post_id, created_at) "
             "SELECT post.author_id, post.id, post.created_at "
             "FROM forum_post AS post "
-            "WHERE post.created_at >= :discussion_cutoff "
+            "WHERE post.author_id IS NOT NULL "
+            "AND post.created_at >= :discussion_cutoff "
             f"{conflict_suffix}"
         ),
         {"discussion_cutoff": discussion_cutoff},
@@ -659,10 +676,221 @@ def ensure_forum_schema() -> None:
             "SELECT comment.author_id, comment.post_id, comment.id, "
             "comment.created_at "
             "FROM forum_comment AS comment "
+            "WHERE comment.author_id IS NOT NULL "
             f"{conflict_suffix}"
         )
     )
     db.session.commit()
+
+
+def _forum_author_links_require_upgrade(schema: object) -> bool:
+    """Return whether forum content still cascades with account deletion.
+
+    :param schema: SQLAlchemy inspector for the active runtime database.
+    :return: ``True`` when either author column is non-nullable or does not use
+        the required ``ON DELETE SET NULL`` foreign-key action.
+    """
+    for table_name in ("forum_post", "forum_comment"):
+        columns = {
+            column["name"]: column
+            for column in schema.get_columns(table_name)
+        }
+        author_column = columns.get("author_id")
+        if author_column is None or not bool(author_column.get("nullable")):
+            return True
+        matching_foreign_key = False
+        for foreign_key in schema.get_foreign_keys(table_name):
+            if (
+                tuple(foreign_key.get("constrained_columns") or ())
+                != ("author_id",)
+                or foreign_key.get("referred_table") != "user"
+            ):
+                continue
+            matching_foreign_key = True
+            on_delete = str(
+                (foreign_key.get("options") or {}).get("ondelete") or ""
+            ).upper()
+            if on_delete != "SET NULL":
+                return True
+        if not matching_foreign_key:
+            return True
+    return False
+
+
+def _upgrade_postgresql_forum_author_links(schema: object) -> None:
+    """Make PostgreSQL forum authors nullable with delete-to-null behavior.
+
+    :param schema: SQLAlchemy inspector captured before the schema mutation.
+    :return: Nothing after both ownership keys are replaced transactionally.
+    :raises sqlalchemy.exc.SQLAlchemyError: If PostgreSQL rejects the migration.
+    """
+    preparer = db.engine.dialect.identifier_preparer
+    for table_name in ("forum_post", "forum_comment"):
+        for foreign_key in schema.get_foreign_keys(table_name):
+            if (
+                tuple(foreign_key.get("constrained_columns") or ())
+                != ("author_id",)
+                or foreign_key.get("referred_table") != "user"
+            ):
+                continue
+            constraint_name = foreign_key.get("name")
+            if constraint_name:
+                db.session.execute(
+                    text(
+                        f"ALTER TABLE {preparer.quote(table_name)} "
+                        "DROP CONSTRAINT "
+                        f"{preparer.quote(str(constraint_name))}"
+                    )
+                )
+        db.session.execute(
+            text(
+                f"ALTER TABLE {preparer.quote(table_name)} "
+                "ALTER COLUMN author_id DROP NOT NULL"
+            )
+        )
+        db.session.execute(
+            text(
+                f"ALTER TABLE {preparer.quote(table_name)} ADD CONSTRAINT "
+                f"fk_{table_name}_author_id_user FOREIGN KEY (author_id) "
+                'REFERENCES "user" (id) ON DELETE SET NULL'
+            )
+        )
+    db.session.commit()
+
+
+def _rebuild_sqlite_forum_author_links() -> None:
+    """Rebuild SQLite forum content without losing posts, comments, or images.
+
+    SQLite cannot alter a column's nullability or foreign-key delete action in
+    place. The two content tables are therefore copied and atomically replaced
+    while foreign-key enforcement is temporarily disabled. A full foreign-key
+    check runs before commit, and any failure rolls the replacement back.
+
+    :return: Nothing after both tables and their indexes are safely replaced.
+    :raises DatabaseInitializationError: If rebuilt rows violate any declared
+        foreign key.
+    :raises sqlite3.Error: If SQLite rejects the transactional rebuild.
+    """
+    db.session.commit()
+    db.session.remove()
+    connection = db.engine.raw_connection()
+    cursor = connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=OFF")
+        cursor.execute("BEGIN")
+        cursor.execute("DROP TABLE IF EXISTS forum_post_author_upgrade")
+        cursor.execute("DROP TABLE IF EXISTS forum_comment_author_upgrade")
+        cursor.execute(
+            """
+            CREATE TABLE forum_post_author_upgrade (
+                id INTEGER NOT NULL,
+                author_id INTEGER,
+                subject VARCHAR(160) NOT NULL,
+                body TEXT NOT NULL,
+                image_filename VARCHAR(80),
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                PRIMARY KEY (id),
+                CONSTRAINT ck_forum_post_subject_length CHECK (
+                    length(trim(subject)) BETWEEN 3 AND 160
+                ),
+                CONSTRAINT ck_forum_post_body_length CHECK (
+                    length(trim(body)) BETWEEN 1 AND 10000
+                ),
+                FOREIGN KEY(author_id) REFERENCES user (id) ON DELETE SET NULL
+            )
+            """
+        )
+        cursor.execute(
+            """
+            INSERT INTO forum_post_author_upgrade (
+                id, author_id, subject, body, image_filename, created_at, updated_at
+            )
+            SELECT
+                id, author_id, subject, body, image_filename, created_at, updated_at
+            FROM forum_post
+            """
+        )
+        cursor.execute(
+            """
+            CREATE TABLE forum_comment_author_upgrade (
+                id INTEGER NOT NULL,
+                post_id INTEGER NOT NULL,
+                author_id INTEGER,
+                parent_comment_id INTEGER,
+                body TEXT NOT NULL,
+                created_at DATETIME NOT NULL,
+                updated_at DATETIME NOT NULL,
+                PRIMARY KEY (id),
+                CONSTRAINT ck_forum_comment_body_length CHECK (
+                    length(trim(body)) BETWEEN 1 AND 5000
+                ),
+                CONSTRAINT ck_forum_comment_not_own_parent CHECK (
+                    parent_comment_id IS NULL OR parent_comment_id <> id
+                ),
+                FOREIGN KEY(post_id) REFERENCES forum_post (id) ON DELETE CASCADE,
+                FOREIGN KEY(author_id) REFERENCES user (id) ON DELETE SET NULL,
+                FOREIGN KEY(parent_comment_id)
+                    REFERENCES forum_comment_author_upgrade (id) ON DELETE SET NULL
+            )
+            """
+        )
+        cursor.execute(
+            """
+            INSERT INTO forum_comment_author_upgrade (
+                id, post_id, author_id, parent_comment_id, body, created_at, updated_at
+            )
+            SELECT
+                id, post_id, author_id, parent_comment_id, body, created_at, updated_at
+            FROM forum_comment
+            """
+        )
+        cursor.execute("DROP TABLE forum_comment")
+        cursor.execute("DROP TABLE forum_post")
+        cursor.execute(
+            "ALTER TABLE forum_post_author_upgrade RENAME TO forum_post"
+        )
+        cursor.execute(
+            "ALTER TABLE forum_comment_author_upgrade RENAME TO forum_comment"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_post_author_id ON forum_post(author_id)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_post_created_at ON forum_post(created_at)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_comment_author_id ON forum_comment(author_id)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_comment_post_id ON forum_comment(post_id)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_comment_parent_comment_id "
+            "ON forum_comment(parent_comment_id)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_comment_created_at ON forum_comment(created_at)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_comment_post_parent_created "
+            "ON forum_comment(post_id, parent_comment_id, created_at)"
+        )
+        violation = cursor.execute("PRAGMA foreign_key_check").fetchone()
+        if violation is not None:
+            raise DatabaseInitializationError(
+                "SQLite forum ownership migration failed its foreign-key check."
+            )
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+    finally:
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON")
+        finally:
+            cursor.close()
+            connection.close()
 
 
 def ensure_bug_report_schema() -> None:
