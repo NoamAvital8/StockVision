@@ -54,6 +54,18 @@ def test_unique_features_heading_has_explicit_prominent_size() -> None:
     assert "font-size: clamp(1.25rem, 2vw, 1.65rem);" in css
 
 
+def test_hero_kicker_is_larger_and_kept_on_one_line() -> None:
+    """Protect the improved hero-kicker size and single-line layout.
+
+    :return: Nothing. CSS assertions prevent size and wrapping regressions.
+    """
+    css = STYLE_PATH.read_text(encoding="utf-8")
+
+    assert ".hero-copy > .section-kicker" in css
+    assert "font-size: clamp(1.05rem, 1.4vw, 1.25rem);" in css
+    assert "white-space: nowrap;" in css
+
+
 def test_home_actions_are_centered_and_support_link_does_not_wrap(
     app: Flask,
     client: FlaskClient,
