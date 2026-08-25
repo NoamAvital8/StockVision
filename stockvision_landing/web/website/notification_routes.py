@@ -16,7 +16,7 @@ from flask import (
 )
 from flask_login import current_user, login_required
 
-from . import limiter
+from . import ip_rate_limit_key, limiter
 from .models import BugReport, ManagedSymbol, StockNotification
 from .services import notification_service, report_service, symbol_service
 
@@ -166,6 +166,7 @@ def notifications_overview() -> str:
 @notifications.route("/notifications/bug-reports/<int:report_id>/delete", methods=["POST"])
 @login_required
 @limiter.limit("20 per minute")
+@limiter.limit("100 per minute", key_func=ip_rate_limit_key)
 def delete_bug_report(report_id: int) -> Response:
     """Delete one support request owned by the authenticated user.
 
@@ -191,6 +192,11 @@ def delete_bug_report(report_id: int) -> Response:
 @notifications.route("/notifications/stocks/<symbol>/new", methods=["GET", "POST"])
 @login_required
 @limiter.limit("30 per minute")
+@limiter.limit(
+    "150 per minute",
+    methods=["POST"],
+    key_func=ip_rate_limit_key,
+)
 def new_stock_notification(symbol: str):
     """Create a price rule for any active stock, independent of watchlists."""
 
@@ -239,6 +245,7 @@ def new_stock_notification(symbol: str):
 @notifications.route("/notifications/stocks/<int:notification_id>/delete", methods=["POST"])
 @login_required
 @limiter.limit("30 per minute")
+@limiter.limit("150 per minute", key_func=ip_rate_limit_key)
 def delete_stock_notification(notification_id: int) -> Response:
     """Delete one active price rule owned by the signed-in user."""
 
@@ -265,6 +272,7 @@ def delete_stock_notification(notification_id: int) -> Response:
 @notifications.route("/api/notifications/push-subscriptions", methods=["POST"])
 @login_required
 @limiter.limit("10 per minute")
+@limiter.limit("50 per minute", key_func=ip_rate_limit_key)
 def register_push_subscription() -> tuple[Response, int]:
     """Bind a browser Push API subscription to the authenticated account."""
 
@@ -295,6 +303,7 @@ def register_push_subscription() -> tuple[Response, int]:
 @notifications.route("/api/notifications/push-subscriptions", methods=["DELETE"])
 @login_required
 @limiter.limit("10 per minute")
+@limiter.limit("50 per minute", key_func=ip_rate_limit_key)
 def revoke_push_subscription() -> Response:
     """Revoke the current browser endpoint for this account."""
 

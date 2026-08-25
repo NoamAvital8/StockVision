@@ -16,6 +16,7 @@ def test_web_image_excludes_inference_runtime_and_artifacts():
     assert "model_artifacts" not in dockerfile
     assert "torch" not in requirements
     assert "xgboost" not in requirements
+    assert "av>=18.1,<19" in requirements
     assert "requirements-web.txt" in dockerfile
 
 
@@ -43,12 +44,13 @@ def test_prediction_image_owns_inference_runtime_and_models():
     assert "model_artifacts /workspace/model_artifacts" in dockerfile
     assert "prediction_worker.py" in dockerfile
     assert "requirements-prediction.txt" in dockerfile
+    assert "av>=18.1,<19" not in read("requirements-prediction.txt").lower()
     assert "from website import create_app" in worker
     assert 'application.extensions["live_prediction_service"]' in worker
 
 
 def test_compose_declares_three_service_roles_and_one_published_port():
-    """Verify Compose exposes only web and wires CAPTCHA and live-data flags."""
+    """Verify only three images run and web security settings are wired."""
     compose = (
         REPOSITORY_ROOT / "stockvision_landing" / "docker-compose.yml"
     ).read_text(encoding="utf-8")
@@ -56,16 +58,46 @@ def test_compose_declares_three_service_roles_and_one_published_port():
     assert "  database:" in compose
     assert "  web:" in compose
     assert "  prediction-worker:" in compose
+    assert "  clamav:" not in compose
     assert "image: postgres:" in compose
     assert compose.count("    ports:") == 1
     assert 'LIVE_PREDICTIONS_ENABLED: "0"' in compose
     assert "TURNSTILE_ENABLED: ${TURNSTILE_ENABLED:-1}" in compose
+    assert "TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-0}" in compose
     assert "TURNSTILE_TEST_MODE: ${TURNSTILE_TEST_MODE:-0}" in compose
     assert "TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}" in compose
     assert "TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}" in compose
     assert "HOME_MARKET_DATA_ENABLED: ${HOME_MARKET_DATA_ENABLED:-1}" in compose
+    assert "FORUM_VIDEO_MAX_BYTES: ${FORUM_VIDEO_MAX_BYTES:-1048576}" in compose
+    assert (
+        "FORUM_VIDEO_PROBE_TIMEOUT_SECONDS: "
+        "${FORUM_VIDEO_PROBE_TIMEOUT_SECONDS:-5}" in compose
+    )
+    assert "CLAMAV_HOST: ${CLAMAV_HOST:-}" in compose
+    assert (
+        "FORUM_VIDEO_VIRUS_SCAN_REQUIRED: "
+        "${FORUM_VIDEO_VIRUS_SCAN_REQUIRED:-0}" in compose
+    )
     assert "STOCKVISION_SERVICE_ROLE: prediction" in compose
     assert "internal: true" in compose
+
+
+def test_checked_in_turnstile_environment_fails_closed():
+    """Keep always-pass provider keys out of ordinary checkout defaults."""
+    example_lines = (
+        REPOSITORY_ROOT / "stockvision_landing" / ".env.example"
+    ).read_text(encoding="utf-8").splitlines()
+    settings = {
+        name: value
+        for line in example_lines
+        if line and not line.lstrip().startswith("#") and "=" in line
+        for name, value in (line.split("=", 1),)
+    }
+
+    assert settings["TURNSTILE_ENABLED"] == "1"
+    assert settings["TURNSTILE_TEST_MODE"] == "0"
+    assert settings["TURNSTILE_SITE_KEY"] == ""
+    assert settings["TURNSTILE_SECRET_KEY"] == ""
 
 
 def test_prediction_state_has_single_writer():

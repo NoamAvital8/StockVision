@@ -90,9 +90,10 @@ def delete_user_account(
     retained for team/community continuity. Their nullable owner keys become
     ``NULL`` through database ``ON DELETE SET NULL`` constraints, so the UI can
     label the author as a deleted account without retaining credentials or
-    identity fields. Reactions and quota ledgers remain account-owned and are
-    deleted. The final administrator cannot delete their account because doing
-    so would remove all access to the administration center.
+    identity fields. Forum reactions also survive with nullable anonymized
+    owners, while private quota ledgers and account-specific state are deleted.
+    The final administrator cannot delete their account because doing so would
+    remove all access to the administration center.
 
     :param user_id: Database identifier of the authenticated account.
     :param password: Current plain-text password supplied for reauthentication.

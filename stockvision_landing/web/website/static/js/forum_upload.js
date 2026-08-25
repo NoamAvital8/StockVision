@@ -1,98 +1,135 @@
 (function () {
   "use strict";
 
-  const picker = document.querySelector("[data-forum-image-picker]");
-  if (!picker) {
+  const pickerDefinitions = [
+    {
+      rootSelector: "[data-forum-image-picker]",
+      inputSelector: "[data-forum-image-input]",
+      previewSelector: "[data-forum-image-preview]",
+      mediaSelector: "[data-forum-image-preview-image]",
+      nameSelector: "[data-forum-image-name]",
+      statusSelector: "[data-forum-image-status]",
+      changeSelector: "[data-forum-image-change]",
+      removeSelector: "[data-forum-image-remove]",
+      selectedText: "התמונה נבחרה. ניתן להחליף או להסיר אותה לפני הפרסום.",
+      emptyText: "לא נבחרה תמונה.",
+      removedText: "התמונה הוסרה מהדיון.",
+      oversizedText: "התמונה גדולה מדי.",
+    },
+    {
+      rootSelector: "[data-forum-video-picker]",
+      inputSelector: "[data-forum-video-input]",
+      previewSelector: "[data-forum-video-preview]",
+      mediaSelector: "[data-forum-video-preview-video]",
+      nameSelector: "[data-forum-video-name]",
+      statusSelector: "[data-forum-video-status]",
+      changeSelector: "[data-forum-video-change]",
+      removeSelector: "[data-forum-video-remove]",
+      selectedText: "הווידאו נבחר. ניתן להחליף או להסיר אותו לפני הפרסום.",
+      emptyText: "לא נבחר וידאו.",
+      removedText: "הווידאו הוסר מהדיון.",
+      oversizedText: "הווידאו גדול מ-1MB ולכן לא ניתן לצרף אותו.",
+    },
+  ];
+
+  const pickers = pickerDefinitions.map(createPicker).filter(Boolean);
+  if (!pickers.length) {
     return;
   }
 
-  const input = picker.querySelector("[data-forum-image-input]");
-  const preview = picker.querySelector("[data-forum-image-preview]");
-  const previewImage = picker.querySelector("[data-forum-image-preview-image]");
-  const imageName = picker.querySelector("[data-forum-image-name]");
-  const status = picker.querySelector("[data-forum-image-status]");
-  const changeButton = picker.querySelector("[data-forum-image-change]");
-  const removeButton = picker.querySelector("[data-forum-image-remove]");
-  let previewUrl = "";
-
-  if (!input || !preview || !previewImage || !imageName || !status
-      || !changeButton || !removeButton) {
-    return;
-  }
-
-  /**
-   * Clear the selected-image preview and release its temporary browser URL.
-   * @returns {void} Nothing.
-   */
-  function clearPreview() {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-      previewUrl = "";
+  /** Resolve one upload picker and its controls. */
+  function createPicker(definition) {
+    const root = document.querySelector(definition.rootSelector);
+    if (!root) {
+      return null;
     }
-    previewImage.removeAttribute("src");
-    imageName.textContent = "";
-    preview.hidden = true;
+    const picker = {
+      root: root,
+      input: root.querySelector(definition.inputSelector),
+      preview: root.querySelector(definition.previewSelector),
+      media: root.querySelector(definition.mediaSelector),
+      name: root.querySelector(definition.nameSelector),
+      status: root.querySelector(definition.statusSelector),
+      changeButton: root.querySelector(definition.changeSelector),
+      removeButton: root.querySelector(definition.removeSelector),
+      definition: definition,
+      previewUrl: "",
+      maxBytes: Number(root.dataset.maxBytes || "0"),
+    };
+    if (!picker.input || !picker.preview || !picker.media || !picker.name
+        || !picker.status || !picker.changeButton || !picker.removeButton) {
+      return null;
+    }
+    return picker;
   }
 
-  /**
-   * Display the image and filename currently selected for the new post.
-   * @param {File} file - The browser-selected image file to preview.
-   * @returns {void} Nothing.
-   */
-  function showSelectedImage(file) {
-    clearPreview();
-    previewUrl = URL.createObjectURL(file);
-    previewImage.src = previewUrl;
-    imageName.textContent = file.name;
-    preview.hidden = false;
-    status.textContent = "התמונה נבחרה. ניתן להחליף או להסיר אותה לפני הפרסום.";
+  /** Clear one selected file and release its browser object URL. */
+  function clearPicker(picker, clearInput) {
+    if (picker.previewUrl) {
+      URL.revokeObjectURL(picker.previewUrl);
+      picker.previewUrl = "";
+    }
+    picker.media.removeAttribute("src");
+    if (typeof picker.media.load === "function") {
+      picker.media.load();
+    }
+    picker.name.textContent = "";
+    picker.preview.hidden = true;
+    if (clearInput) {
+      picker.input.value = "";
+    }
   }
 
-  /**
-   * Synchronize the preview after the file input selection changes.
-   * @returns {void} Nothing.
-   */
-  function handleImageSelection() {
-    const selectedFile = input.files && input.files[0];
-    if (!selectedFile) {
-      clearPreview();
-      status.textContent = "לא נבחרה תמונה.";
+  /** Clear the other attachment type so one discussion has one media file. */
+  function clearOtherPickers(selectedPicker) {
+    pickers.forEach(function (picker) {
+      if (picker === selectedPicker) {
+        return;
+      }
+      clearPicker(picker, true);
+      picker.status.textContent = picker.definition.emptyText;
+    });
+  }
+
+  /** Display a selected image or video with a temporary local URL. */
+  function showSelection(picker, file) {
+    if (picker.maxBytes > 0 && file.size > picker.maxBytes) {
+      clearPicker(picker, true);
+      picker.status.textContent = picker.definition.oversizedText;
       return;
     }
-    showSelectedImage(selectedFile);
+    clearOtherPickers(picker);
+    clearPicker(picker, false);
+    picker.previewUrl = URL.createObjectURL(file);
+    picker.media.src = picker.previewUrl;
+    picker.name.textContent = file.name;
+    picker.preview.hidden = false;
+    picker.status.textContent = picker.definition.selectedText;
   }
 
-  /**
-   * Reopen the native picker so the author can replace the selected image.
-   * @returns {void} Nothing.
-   */
-  function chooseReplacementImage() {
-    input.click();
-  }
+  pickers.forEach(function (picker) {
+    picker.input.addEventListener("change", function () {
+      const selectedFile = picker.input.files && picker.input.files[0];
+      if (!selectedFile) {
+        clearPicker(picker, false);
+        picker.status.textContent = picker.definition.emptyText;
+        return;
+      }
+      showSelection(picker, selectedFile);
+    });
+    picker.changeButton.addEventListener("click", function () {
+      picker.input.click();
+    });
+    picker.removeButton.addEventListener("click", function () {
+      clearPicker(picker, true);
+      picker.status.textContent = picker.definition.removedText;
+      picker.input.focus();
+    });
+  });
 
-  /**
-   * Remove the selected image from both the form field and preview.
-   * @returns {void} Nothing.
-   */
-  function removeSelectedImage() {
-    input.value = "";
-    clearPreview();
-    status.textContent = "התמונה הוסרה מהפוסט.";
-    input.focus();
-  }
-
-  /**
-   * Release the temporary preview URL when the page is discarded.
-   * @returns {void} Nothing.
-   */
-  function releasePreviewUrl() {
-    if (previewUrl) {
-      URL.revokeObjectURL(previewUrl);
-    }
-  }
-
-  input.addEventListener("change", handleImageSelection);
-  changeButton.addEventListener("click", chooseReplacementImage);
-  removeButton.addEventListener("click", removeSelectedImage);
-  window.addEventListener("pagehide", releasePreviewUrl);
+  window.addEventListener("pagehide", function () {
+    pickers.forEach(function (picker) {
+      clearPicker(picker, false);
+    });
+  });
 })();

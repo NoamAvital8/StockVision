@@ -5,7 +5,8 @@
 {% block head_extra %}
   {% if turnstile_widget_ready %}
   <link rel="preconnect" href="https://challenges.cloudflare.com">
-  <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+  <script src="{{ url_for('static', filename='js/register_turnstile.js') }}" defer></script>
+  <script id="turnstile-api" src="https://challenges.cloudflare.com/turnstile/v0/api.js" defer></script>
   {% endif %}
 {% endblock %}
 
@@ -16,7 +17,7 @@
     <h1>הרשמה</h1>
     <p>צרו חשבון ואמתו את כתובת האימייל כדי להתחיל להשתמש באתר.</p>
 
-    <form class="auth-form" method="POST" action="{{ url_for('auth.register') }}">
+    <form id="registration-form" class="auth-form" method="POST" action="{{ url_for('auth.register') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <label for="username">שם משתמש</label>
       <input
@@ -77,15 +78,31 @@
           data-language="he"
           data-size="flexible"
           data-appearance="always"
+          data-callback="stockvisionTurnstileSuccess"
+          data-error-callback="stockvisionTurnstileError"
+          data-expired-callback="stockvisionTurnstileExpired"
+          data-timeout-callback="stockvisionTurnstileTimeout"
           aria-label="בדיקת אבטחה לאישור משתמש אנושי"
         ></div>
+        <p
+          id="human-check-status"
+          class="human-check-help"
+          role="status"
+          aria-live="polite"
+          data-state="pending"
+        >בדיקת האבטחה מתבצעת...</p>
         <small class="human-check-help">Cloudflare Turnstile בודק שההרשמה נשלחה על ידי אדם ולא על ידי בוט.</small>
         {% else %}
         <p class="human-check-error" role="alert">בדיקת האבטחה אינה זמינה כרגע. נסו שוב מאוחר יותר.</p>
         {% endif %}
       {% endif %}
 
-      <button class="cta-button cta-primary auth-submit" type="submit">הרשמה</button>
+      <button
+        id="registration-submit"
+        class="cta-button cta-primary auth-submit"
+        type="submit"
+        {% if turnstile_enabled %}disabled aria-disabled="true"{% endif %}
+      >הרשמה</button>
     </form>
 
     <p class="auth-switch">כבר יש לך חשבון? <a href="{{ url_for('auth.login') }}">להתחברות</a></p>

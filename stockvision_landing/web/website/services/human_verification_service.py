@@ -56,6 +56,7 @@ class TurnstileSettings:
     timeout_seconds: float
     expected_action: str
     expected_hostname: str
+    test_mode: bool
 
 
 def turnstile_is_enabled() -> bool:
@@ -139,8 +140,9 @@ def verify_turnstile_token(
     """Validate one registration challenge with Cloudflare Siteverify.
 
     The response token is type-checked and bounded before any string operation
-    or network request. A successful result is also bound to the configured
-    registration action and, when supplied, the expected hostname.
+    or network request. A production result is also bound to the configured
+    registration action and, when supplied, the expected hostname. Explicit
+    official-dummy test mode accepts Cloudflare's documented test claims.
 
     :param response_token: Browser-produced ``cf-turnstile-response`` value.
     :param remote_ip: Optional originating client IP sent as an extra signal.
@@ -228,24 +230,31 @@ def verify_turnstile_token(
     if payload.get("success") is not True:
         _raise_failed_verification(payload.get("error-codes"))
 
-    verified_action = payload.get("action")
-    if (
-        not isinstance(verified_action, str)
-        or verified_action != settings.expected_action
-    ):
-        raise HumanVerificationRejectedError(
-            "The human-verification action does not match registration."
-        )
-    if settings.expected_hostname:
-        verified_hostname = payload.get("hostname")
+    # Cloudflare's official dummy validation response deliberately uses test
+    # claims (currently ``action: test`` and ``hostname: localhost``), not the
+    # production widget's configured claims. The key-pair validation below
+    # makes this bypass available only in explicit test mode with official
+    # dummy credentials. Real credentials always retain action and optional
+    # hostname binding.
+    if not settings.test_mode:
+        verified_action = payload.get("action")
         if (
-            not isinstance(verified_hostname, str)
-            or verified_hostname.casefold()
-            != settings.expected_hostname.casefold()
+            not isinstance(verified_action, str)
+            or verified_action != settings.expected_action
         ):
             raise HumanVerificationRejectedError(
-                "The human-verification hostname is not accepted."
+                "The human-verification action does not match registration."
             )
+        if settings.expected_hostname:
+            verified_hostname = payload.get("hostname")
+            if (
+                not isinstance(verified_hostname, str)
+                or verified_hostname.casefold()
+                != settings.expected_hostname.casefold()
+            ):
+                raise HumanVerificationRejectedError(
+                    "The human-verification hostname is not accepted."
+                )
 
 
 def _turnstile_settings() -> TurnstileSettings:
@@ -314,6 +323,7 @@ def _turnstile_settings() -> TurnstileSettings:
         timeout_seconds=timeout_seconds,
         expected_action=action_value.strip(),
         expected_hostname=hostname_value.strip(),
+        test_mode=turnstile_test_mode_is_enabled(),
     )
 
 

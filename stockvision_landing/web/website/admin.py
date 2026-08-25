@@ -5,7 +5,7 @@ from flask import Blueprint, Response, abort, flash, redirect, render_template, 
 from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload
 
-from . import db, limiter
+from . import db, ip_rate_limit_key, limiter
 from .models import AdminUser, BugReport, ManagedSymbol, SymbolRequest, User
 from .services import report_service, symbol_service
 
@@ -97,6 +97,7 @@ def index() -> str:
 @admin.route("/bug-reports/<int:report_id>/fixed", methods=["POST"])
 @admin_required
 @limiter.limit("30 per minute")
+@limiter.limit("100 per minute", key_func=ip_rate_limit_key)
 def mark_bug_report_fixed(report_id: int) -> Response:
     """Close one report with an optional note and notify its reporting user.
 
@@ -121,7 +122,7 @@ def mark_bug_report_fixed(report_id: int) -> Response:
     except report_service.ReportPersistenceError as exc:
         abort(503, description=str(exc))
     if notification_event is None:
-        flash("הפנייה של החשבון שנמחק סומנה כטופלה.", "success")
+        flash("הפנייה של המשתמש שנמחק סומנה כטופלה.", "success")
     else:
         flash("הפנייה סומנה כטופלה ונשלחה הודעה למשתמש.", "success")
     return redirect(url_for("admin.index"))
@@ -130,6 +131,7 @@ def mark_bug_report_fixed(report_id: int) -> Response:
 @admin.route("/symbols/add", methods=["POST"])
 @admin_required
 @limiter.limit("5 per minute")
+@limiter.limit("25 per minute", key_func=ip_rate_limit_key)
 def add_symbol() -> Response:
     """Validate and activate one exact official symbol/company pair.
 
@@ -177,6 +179,7 @@ def add_symbol() -> Response:
 @admin.route("/symbols/<symbol>/remove", methods=["POST"])
 @admin_required
 @limiter.limit("20 per minute")
+@limiter.limit("75 per minute", key_func=ip_rate_limit_key)
 def remove_symbol(symbol: str) -> Response:
     """Deactivate one currently supported stock symbol.
 
@@ -203,6 +206,7 @@ def remove_symbol(symbol: str) -> Response:
 @admin.route("/users/add", methods=["POST"])
 @admin_required
 @limiter.limit("10 per minute")
+@limiter.limit("40 per minute", key_func=ip_rate_limit_key)
 def add_admin() -> Response:
     """Grant administrator access to one existing verified user.
 
@@ -239,6 +243,7 @@ def add_admin() -> Response:
 @admin.route("/users/<int:admin_id>/remove", methods=["POST"])
 @admin_required
 @limiter.limit("10 per minute")
+@limiter.limit("40 per minute", key_func=ip_rate_limit_key)
 def remove_admin(admin_id: int) -> Response:
     """Remove one administrator grant without permitting self-removal.
 

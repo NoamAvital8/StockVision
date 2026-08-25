@@ -25,6 +25,10 @@ class ForumPost(db.Model):
             "length(trim(body)) BETWEEN 1 AND 10000",
             name="ck_forum_post_body_length",
         ),
+        db.CheckConstraint(
+            "image_filename IS NULL OR video_filename IS NULL",
+            name="ck_forum_post_single_media",
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
@@ -36,7 +40,8 @@ class ForumPost(db.Model):
     )
     subject = db.Column(db.String(160), nullable=False)
     body = db.Column(db.Text, nullable=False)
-    image_filename = db.Column(db.String(80), nullable=True)
+    image_filename = db.Column(db.String(80), nullable=True, index=True)
+    video_filename = db.Column(db.String(80), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
     updated_at = db.Column(
         db.DateTime,
@@ -227,19 +232,36 @@ class ForumCommentCreation(db.Model):
 
 
 class ForumPostLike(db.Model):
-    """Represent one user's like on one discussion."""
+    """Represent one user's like on one discussion.
+
+    The reaction keeps a surrogate identity so deleting its user can set
+    ``user_id`` to ``NULL`` without deleting the historical count.  The
+    nullable unique pair still enforces one reaction for every active user;
+    SQL databases permit multiple anonymous rows after different users delete
+    their accounts.
+    """
 
     __tablename__ = "forum_post_like"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "user_id",
+            "post_id",
+            name="uq_forum_post_like_user_post",
+        ),
+    )
 
+    id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(
         db.Integer,
-        db.ForeignKey("user.id", ondelete="CASCADE"),
-        primary_key=True,
+        db.ForeignKey("user.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     post_id = db.Column(
         db.Integer,
         db.ForeignKey("forum_post.id", ondelete="CASCADE"),
-        primary_key=True,
+        nullable=False,
+        index=True,
     )
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
@@ -248,19 +270,29 @@ class ForumPostLike(db.Model):
 
 
 class ForumCommentLike(db.Model):
-    """Represent one user's like on one forum comment."""
+    """Represent one user's retained like on one forum comment."""
 
     __tablename__ = "forum_comment_like"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "user_id",
+            "comment_id",
+            name="uq_forum_comment_like_user_comment",
+        ),
+    )
 
+    id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(
         db.Integer,
-        db.ForeignKey("user.id", ondelete="CASCADE"),
-        primary_key=True,
+        db.ForeignKey("user.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     comment_id = db.Column(
         db.Integer,
         db.ForeignKey("forum_comment.id", ondelete="CASCADE"),
-        primary_key=True,
+        nullable=False,
+        index=True,
     )
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
@@ -270,7 +302,7 @@ class ForumCommentLike(db.Model):
 
 class ForumPostDislike(db.Model):
     """Represent one user's dislike on one discussion.
-    Mirrors ForumPostLike exactly: the composite primary key is the same
+    Mirrors ForumPostLike exactly: the active-user unique pair is the same
     concurrency guard proven under real simultaneous requests for likes.
     A user can never hold both a like and a dislike on the same post - the
     routes that write these rows enforce that by deleting the opposite
@@ -278,16 +310,26 @@ class ForumPostDislike(db.Model):
     """
 
     __tablename__ = "forum_post_dislike"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "user_id",
+            "post_id",
+            name="uq_forum_post_dislike_user_post",
+        ),
+    )
 
+    id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(
         db.Integer,
-        db.ForeignKey("user.id", ondelete="CASCADE"),
-        primary_key=True,
+        db.ForeignKey("user.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     post_id = db.Column(
         db.Integer,
         db.ForeignKey("forum_post.id", ondelete="CASCADE"),
-        primary_key=True,
+        nullable=False,
+        index=True,
     )
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 
@@ -302,16 +344,26 @@ class ForumCommentDislike(db.Model):
     """
 
     __tablename__ = "forum_comment_dislike"
+    __table_args__ = (
+        db.UniqueConstraint(
+            "user_id",
+            "comment_id",
+            name="uq_forum_comment_dislike_user_comment",
+        ),
+    )
 
+    id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(
         db.Integer,
-        db.ForeignKey("user.id", ondelete="CASCADE"),
-        primary_key=True,
+        db.ForeignKey("user.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
     )
     comment_id = db.Column(
         db.Integer,
         db.ForeignKey("forum_comment.id", ondelete="CASCADE"),
-        primary_key=True,
+        nullable=False,
+        index=True,
     )
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
 

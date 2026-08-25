@@ -1,8 +1,8 @@
-{% macro render_comment(node, liked_comment_ids, disliked_comment_ids) %}
+{% macro render_comment(node, liked_comment_ids, disliked_comment_ids, viewer_is_admin) %}
   {% set comment = node.comment %}
   <article class="forum-comment" id="comment-{{ comment.id }}">
     <header class="forum-comment-header">
-      <strong>{{ comment.author.username if comment.author else 'חשבון שנמחק' }}</strong>
+      <strong>{{ comment.author.username if comment.author else 'משתמש שנמחק' }}</strong>
       <time datetime="{{ comment.created_at|israel_datetime_iso }}">{{ comment.created_at|israel_datetime }}</time>
     </header>
     <p class="forum-comment-body">{{ comment.body }}</p>
@@ -28,7 +28,7 @@
           <form action="{{ url_for('forum.create_comment', post_id=comment.post_id) }}" method="post" class="forum-form forum-reply-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="parent_comment_id" value="{{ comment.id }}">
-            <label class="sr-only" for="reply-body-{{ comment.id }}">תגובה ל-{{ comment.author.username if comment.author else 'חשבון שנמחק' }}</label>
+            <label class="sr-only" for="reply-body-{{ comment.id }}">תגובה ל-{{ comment.author.username if comment.author else 'משתמש שנמחק' }}</label>
             <textarea
               id="reply-body-{{ comment.id }}"
               name="body"
@@ -39,7 +39,7 @@
             <button class="nav-button nav-button-primary" type="submit">פרסום תגובה</button>
           </form>
         </details>
-        {% if current_user.id == comment.author_id %}
+        {% if current_user.id == comment.author_id or viewer_is_admin %}
           <form action="{{ url_for('forum.delete_comment', comment_id=comment.id) }}" method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="forum-text-button forum-danger-button" type="submit">מחיקה</button>
@@ -49,9 +49,9 @@
     </div>
 
     {% if node.children %}
-      <div class="forum-replies" aria-label="תגובות ל-{{ comment.author.username if comment.author else 'חשבון שנמחק' }}">
+      <div class="forum-replies" aria-label="תגובות ל-{{ comment.author.username if comment.author else 'משתמש שנמחק' }}">
         {% for child in node.children %}
-          {{ render_comment(child, liked_comment_ids, disliked_comment_ids) }}
+          {{ render_comment(child, liked_comment_ids, disliked_comment_ids, viewer_is_admin) }}
         {% endfor %}
       </div>
     {% endif %}

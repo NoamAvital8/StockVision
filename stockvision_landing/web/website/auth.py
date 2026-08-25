@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import re
 
 from flask import (
@@ -21,7 +23,7 @@ from flask_limiter.util import get_remote_address
 from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
-from . import db, limiter
+from . import db, ip_rate_limit_key, limiter
 from .models import User, utc_now
 from .services import account_service, email_service, human_verification_service
 from .services.account_email_dispatcher import AccountEmailDispatcher
@@ -31,6 +33,71 @@ auth = Blueprint("auth", __name__)
 EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 USERNAME_PATTERN = re.compile(r"^[^\W_][\w.-]{2,29}$", re.UNICODE)
 SESSION_VERSION_KEY = "stockvision_session_version"
+LOGIN_IDENTITY_RATE_LIMIT = "10 per 15 minutes"
+REGISTRATION_IDENTITY_RATE_LIMIT = "6 per hour"
+ACCOUNT_EMAIL_IDENTITY_RATE_LIMIT = "10 per hour"
+
+
+def _hashed_submitted_identity_key(field_name: str, namespace: str) -> str:
+    """Build a pseudonymous rate-limit key from one submitted form field.
+
+    A keyed digest keeps email addresses and usernames out of the limiter
+    backend, logs, and error diagnostics. Missing values remain scoped to the
+    request IP so malformed traffic from one source cannot consume a global
+    ``missing`` bucket for every visitor.
+
+    Args:
+        field_name: Form field whose normalized value identifies the target.
+        namespace: Stable route/purpose prefix separating independent limits.
+
+    Returns:
+        A namespace plus HMAC digest, or an IP-scoped missing-value key.
+    """
+    raw_value = request.form.get(field_name, "")
+    normalized = (
+        raw_value.strip().casefold() if isinstance(raw_value, str) else ""
+    )
+    if not normalized:
+        return f"{namespace}:missing:{ip_rate_limit_key()}"
+
+    secret = current_app.config.get("SECRET_KEY")
+    if isinstance(secret, bytes):
+        secret_bytes = secret
+    elif isinstance(secret, str) and secret:
+        secret_bytes = secret.encode("utf-8")
+    else:
+        raise RuntimeError("SECRET_KEY must be configured for identity limits.")
+    digest = hmac.new(
+        secret_bytes,
+        f"{namespace}\0{normalized}".encode("utf-8"),
+        hashlib.sha256,
+    ).hexdigest()
+    return f"{namespace}:{digest}"
+
+
+def _login_email_rate_limit_key() -> str:
+    """Return the pseudonymous email target for a login attempt."""
+    return _hashed_submitted_identity_key("email", "auth-login-email")
+
+
+def _registration_email_rate_limit_key() -> str:
+    """Return the pseudonymous email target for a registration attempt."""
+    return _hashed_submitted_identity_key("email", "auth-register-email")
+
+
+def _registration_username_rate_limit_key() -> str:
+    """Return the pseudonymous username target for a registration attempt."""
+    return _hashed_submitted_identity_key("username", "auth-register-username")
+
+
+def _resend_email_rate_limit_key() -> str:
+    """Return the pseudonymous email target for verification resends."""
+    return _hashed_submitted_identity_key("email", "auth-resend-email")
+
+
+def _forgot_password_email_rate_limit_key() -> str:
+    """Return the pseudonymous email target for password-reset requests."""
+    return _hashed_submitted_identity_key("email", "auth-forgot-email")
 
 
 @auth.before_app_request
@@ -52,7 +119,16 @@ def enforce_session_version() -> None:
 
 
 @auth.route("/login", methods=["GET", "POST"])
-@limiter.limit("5 per minute", methods=["POST"])
+@limiter.limit(
+    "5 per minute",
+    methods=["POST"],
+    key_func=ip_rate_limit_key,
+)
+@limiter.limit(
+    LOGIN_IDENTITY_RATE_LIMIT,
+    methods=["POST"],
+    key_func=_login_email_rate_limit_key,
+)
 def login() -> Response:
     """Authenticate a verified user with normalized email credentials.
 
@@ -95,7 +171,21 @@ def login() -> Response:
 
 
 @auth.route("/register", methods=["GET", "POST"])
-@limiter.limit("3 per hour", methods=["POST"])
+@limiter.limit(
+    "3 per hour",
+    methods=["POST"],
+    key_func=ip_rate_limit_key,
+)
+@limiter.limit(
+    REGISTRATION_IDENTITY_RATE_LIMIT,
+    methods=["POST"],
+    key_func=_registration_email_rate_limit_key,
+)
+@limiter.limit(
+    REGISTRATION_IDENTITY_RATE_LIMIT,
+    methods=["POST"],
+    key_func=_registration_username_rate_limit_key,
+)
 def register() -> Response:
     """Create a human-verified account and require email ownership.
 
@@ -239,7 +329,16 @@ def register() -> Response:
 
 
 @auth.route("/resend-verification", methods=["GET", "POST"])
-@limiter.limit("3 per hour", methods=["POST"])
+@limiter.limit(
+    "3 per hour",
+    methods=["POST"],
+    key_func=ip_rate_limit_key,
+)
+@limiter.limit(
+    ACCOUNT_EMAIL_IDENTITY_RATE_LIMIT,
+    methods=["POST"],
+    key_func=_resend_email_rate_limit_key,
+)
 def resend_verification() -> Response:
     """Send a verification link without revealing whether an account exists.
 
@@ -267,7 +366,11 @@ def resend_verification() -> Response:
 
 
 @auth.route("/verify-email/<token>", methods=["GET", "POST"])
-@limiter.limit("10 per minute", methods=["POST"])
+@limiter.limit(
+    "10 per minute",
+    methods=["POST"],
+    key_func=ip_rate_limit_key,
+)
 def verify_email(token: str) -> Response:
     """Confirm and consume one valid email-verification token.
 
@@ -324,7 +427,16 @@ def verify_email(token: str) -> Response:
 
 
 @auth.route("/forgot-password", methods=["GET", "POST"])
-@limiter.limit("3 per 15 minutes", methods=["POST"])
+@limiter.limit(
+    "3 per 15 minutes",
+    methods=["POST"],
+    key_func=ip_rate_limit_key,
+)
+@limiter.limit(
+    ACCOUNT_EMAIL_IDENTITY_RATE_LIMIT,
+    methods=["POST"],
+    key_func=_forgot_password_email_rate_limit_key,
+)
 def forgot_password() -> Response:
     """Request a password-reset email with a non-enumerating response.
 
@@ -352,7 +464,11 @@ def forgot_password() -> Response:
 
 
 @auth.route("/reset-password/<token>", methods=["GET", "POST"])
-@limiter.limit("5 per 15 minutes", methods=["POST"])
+@limiter.limit(
+    "5 per 15 minutes",
+    methods=["POST"],
+    key_func=ip_rate_limit_key,
+)
 def reset_password(token: str) -> Response:
     """Validate a one-use token and replace its user's password.
 
@@ -434,6 +550,7 @@ def reset_password(token: str) -> Response:
 
 @auth.route("/logout", methods=["POST"])
 @limiter.limit("10 per minute")
+@limiter.limit("100 per minute", key_func=ip_rate_limit_key)
 def logout() -> Response:
     """Clear the current login and its stored session version.
 
@@ -466,6 +583,7 @@ def account() -> Response:
 @auth.route("/account/delete", methods=["POST"])
 @login_required
 @limiter.limit("3 per hour")
+@limiter.limit("20 per hour", key_func=ip_rate_limit_key)
 def delete_account() -> Response:
     """Permanently delete the authenticated account after reauthentication.
 

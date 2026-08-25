@@ -25,11 +25,12 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from PIL import Image, UnidentifiedImageError
+from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
-from . import db, limiter
+from . import db, ip_rate_limit_key, limiter
 from .forum_models import (
     ForumComment,
     ForumCommentCreation,
@@ -41,13 +42,18 @@ from .forum_models import (
     ForumPostLike,
 )
 from .models import User, utc_now
-from .services import forum_notification_service
+from .services import forum_notification_service, forum_video_service
 
 
 forum = Blueprint("forum", __name__, url_prefix="/forum")
 forum_reaction_limit = limiter.shared_limit(
     "60 per minute",
     scope="forum-reactions",
+)
+forum_reaction_ip_limit = limiter.shared_limit(
+    "300 per minute",
+    scope="forum-reactions-by-ip",
+    key_func=ip_rate_limit_key,
 )
 
 POSTS_PER_PAGE = 30
@@ -177,6 +183,15 @@ def _safe_draft_text(value: object) -> str:
         non-text value.
     """
     return value.strip() if isinstance(value, str) else ""
+
+
+def _file_was_supplied(file_storage: FileStorage | None) -> bool:
+    """Return whether a multipart file field contains a filename."""
+    return bool(
+        file_storage is not None
+        and file_storage.filename is not None
+        and file_storage.filename != ""
+    )
 
 
 def _quota_response(
@@ -443,6 +458,7 @@ def _render_index(
         draft_body=draft_body,
         max_subject_length=MAX_SUBJECT_LENGTH,
         max_post_body_length=MAX_POST_BODY_LENGTH,
+        max_video_bytes=current_app.config["FORUM_VIDEO_MAX_BYTES"],
     )
     if status_code == 200:
         return rendered
@@ -496,13 +512,17 @@ def _render_post(
     disliked_post = False
     liked_comment_ids: set[int] = set()
     disliked_comment_ids: set[int] = set()
+    viewer_is_admin = False
     if current_user.is_authenticated:
-        liked_post = (
-            db.session.get(ForumPostLike, (current_user.id, post.id)) is not None
-        )
-        disliked_post = (
-            db.session.get(ForumPostDislike, (current_user.id, post.id)) is not None
-        )
+        viewer_is_admin = current_user.is_admin
+        liked_post = ForumPostLike.query.filter_by(
+            user_id=current_user.id,
+            post_id=post.id,
+        ).first() is not None
+        disliked_post = ForumPostDislike.query.filter_by(
+            user_id=current_user.id,
+            post_id=post.id,
+        ).first() is not None
         comment_ids = [comment.id for comment in comments]
         liked_comment_ids = {
             row.comment_id
@@ -529,6 +549,7 @@ def _render_post(
         disliked_post=disliked_post,
         liked_comment_ids=liked_comment_ids,
         disliked_comment_ids=disliked_comment_ids,
+        viewer_is_admin=viewer_is_admin,
         draft_comment=draft_comment,
         draft_parent_id=draft_parent_id,
         max_comment_body_length=MAX_COMMENT_BODY_LENGTH,
@@ -548,11 +569,13 @@ def index() -> str | tuple[str, int]:
 @forum.post("/posts")
 @login_required
 @limiter.limit("20 per hour")
+@limiter.limit("100 per hour", key_func=ip_rate_limit_key)
 def create_post() -> Response | tuple[str, int]:
     """Validate and persist one authenticated user's discussion.
 
-    If persistence fails after an image was written, the image is removed so
-    rejected posts cannot consume upload storage indefinitely. A durable
+    A post may contain one image or one video, never both. If persistence
+    fails after media was written, that file is removed so rejected posts
+    cannot consume upload storage indefinitely. A durable
     creation ledger and user-row lock enforce ten successful discussions per
     rolling 24 hours even after deletion or across web replicas.
 
@@ -562,11 +585,20 @@ def create_post() -> Response | tuple[str, int]:
     """
     raw_subject = request.form.get("subject", "")
     raw_body = request.form.get("body", "")
+    image_upload = request.files.get("image")
+    video_upload = request.files.get("video")
+    image_filename: str | None = None
+    video_filename: str | None = None
     try:
         subject = _normalized_subject(raw_subject)
         body = _normalized_body(raw_body, maximum_length=MAX_POST_BODY_LENGTH)
-        image_filename = _store_forum_image(request.files.get("image"))
-    except ForumValidationError as exc:
+        if _file_was_supplied(image_upload) and _file_was_supplied(video_upload):
+            raise ForumValidationError(
+                "ניתן לצרף לדיון תמונה או וידאו, אך לא את שניהם."
+            )
+        image_filename = _store_forum_image(image_upload)
+        video_filename = forum_video_service.store_forum_video(video_upload)
+    except (ForumValidationError, forum_video_service.ForumVideoError) as exc:
         flash(str(exc), "error")
         return _render_index(
             status_code=getattr(exc, "status_code", 400),
@@ -580,6 +612,7 @@ def create_post() -> Response | tuple[str, int]:
         subject=subject,
         body=body,
         image_filename=image_filename,
+        video_filename=video_filename,
         created_at=moment,
     )
     try:
@@ -597,6 +630,7 @@ def create_post() -> Response | tuple[str, int]:
     except ForumQuotaError as exc:
         db.session.rollback()
         _remove_stored_forum_image(image_filename)
+        forum_video_service.remove_stored_forum_video(video_filename)
         flash(str(exc), "error")
         return _quota_response(
             _render_index(
@@ -609,6 +643,7 @@ def create_post() -> Response | tuple[str, int]:
     except SQLAlchemyError:
         db.session.rollback()
         _remove_stored_forum_image(image_filename)
+        forum_video_service.remove_stored_forum_video(video_filename)
         abort(503, description="The discussion could not be saved.")
     flash("הדיון פורסם בהצלחה.", "success")
     return redirect(url_for("forum.post_detail", post_id=post.id))
@@ -616,19 +651,31 @@ def create_post() -> Response | tuple[str, int]:
 
 @forum.get("/uploads/<path:filename>")
 @limiter.limit("240 per minute")
+@limiter.limit("600 per minute", key_func=ip_rate_limit_key)
 def uploaded_image(filename: str) -> Response:
-    """Serve one previously validated and stored forum post image.
+    """Serve one previously validated and stored forum post media file.
     send_from_directory rejects any path-traversal attempt in filename
     before this view runs, and only stored, randomly generated names live
     in the upload directory in the first place.
-    :param filename: Stored filename produced by _store_forum_image.
-    :return: The stored image file with an explicit supported image MIME type,
-        served read-only from the forum upload directory.
+    :param filename: Random image or video filename produced by the validators.
+    :return: Stored media with an explicit allowlisted MIME type.
     """
     upload_dir = current_app.config["FORUM_UPLOAD_DIR"]
-    extension = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
-    mimetype = IMAGE_EXTENSION_MIMETYPES.get(extension)
+    mimetype = None
+    if STORED_IMAGE_NAME_PATTERN.fullmatch(filename):
+        extension = filename.rsplit(".", 1)[-1].lower()
+        mimetype = IMAGE_EXTENSION_MIMETYPES.get(extension)
     if mimetype is None:
+        mimetype = forum_video_service.stored_video_mimetype(filename)
+    if mimetype is None:
+        abort(404)
+    referenced_post = ForumPost.query.with_entities(ForumPost.id).filter(
+        or_(
+            ForumPost.image_filename == filename,
+            ForumPost.video_filename == filename,
+        )
+    ).first()
+    if referenced_post is None:
         abort(404)
     return send_from_directory(upload_dir, filename, mimetype=mimetype)
 
@@ -643,6 +690,7 @@ def post_detail(post_id: int) -> str | tuple[str, int]:
 @forum.post("/posts/<int:post_id>/comments")
 @login_required
 @limiter.limit("30 per hour")
+@limiter.limit("150 per hour", key_func=ip_rate_limit_key)
 def create_comment(post_id: int) -> Response | tuple[str, int]:
     """Create a direct comment or reply with quota and delivery atomicity.
 
@@ -750,16 +798,22 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
 @login_required
 @limiter.limit("30 per minute")
 @forum_reaction_limit
+@forum_reaction_ip_limit
 def toggle_post_like(post_id: int) -> Response:
     """Toggle the authenticated user's unique like on one discussion.
     Adding a like clears any existing dislike from the same user on the
     same post first, so a user can never hold both at once.
     """
     post = _post_or_404(post_id)
-    identity = (current_user.id, post.id)
-    like = db.session.get(ForumPostLike, identity)
+    like = ForumPostLike.query.filter_by(
+        user_id=current_user.id,
+        post_id=post.id,
+    ).first()
     if like is None:
-        opposite = db.session.get(ForumPostDislike, identity)
+        opposite = ForumPostDislike.query.filter_by(
+            user_id=current_user.id,
+            post_id=post.id,
+        ).first()
         if opposite is not None:
             db.session.delete(opposite)
         db.session.add(ForumPostLike(user_id=current_user.id, post_id=post.id))
@@ -782,16 +836,22 @@ def toggle_post_like(post_id: int) -> Response:
 @login_required
 @limiter.limit("30 per minute")
 @forum_reaction_limit
+@forum_reaction_ip_limit
 def toggle_post_dislike(post_id: int) -> Response:
     """Toggle the authenticated user's unique dislike on one discussion.
     Adding a dislike clears any existing like the same way toggle_post_like
     clears a dislike, so the two stay mutually exclusive either direction.
     """
     post = _post_or_404(post_id)
-    identity = (current_user.id, post.id)
-    dislike = db.session.get(ForumPostDislike, identity)
+    dislike = ForumPostDislike.query.filter_by(
+        user_id=current_user.id,
+        post_id=post.id,
+    ).first()
     if dislike is None:
-        opposite = db.session.get(ForumPostLike, identity)
+        opposite = ForumPostLike.query.filter_by(
+            user_id=current_user.id,
+            post_id=post.id,
+        ).first()
         if opposite is not None:
             db.session.delete(opposite)
         db.session.add(ForumPostDislike(user_id=current_user.id, post_id=post.id))
@@ -808,16 +868,22 @@ def toggle_post_dislike(post_id: int) -> Response:
 @login_required
 @limiter.limit("30 per minute")
 @forum_reaction_limit
+@forum_reaction_ip_limit
 def toggle_comment_like(comment_id: int) -> Response:
     """Toggle the authenticated user's unique like on one forum comment.
     Adding a like clears any existing dislike the same way toggle_post_like
     does for posts.
     """
     comment = _comment_or_404(comment_id)
-    identity = (current_user.id, comment.id)
-    like = db.session.get(ForumCommentLike, identity)
+    like = ForumCommentLike.query.filter_by(
+        user_id=current_user.id,
+        comment_id=comment.id,
+    ).first()
     if like is None:
-        opposite = db.session.get(ForumCommentDislike, identity)
+        opposite = ForumCommentDislike.query.filter_by(
+            user_id=current_user.id,
+            comment_id=comment.id,
+        ).first()
         if opposite is not None:
             db.session.delete(opposite)
         db.session.add(
@@ -848,16 +914,22 @@ def toggle_comment_like(comment_id: int) -> Response:
 @login_required
 @limiter.limit("30 per minute")
 @forum_reaction_limit
+@forum_reaction_ip_limit
 def toggle_comment_dislike(comment_id: int) -> Response:
     """Toggle the authenticated user's unique dislike on one forum comment.
     Adding a dislike clears any existing like the same way
     toggle_comment_like clears a dislike.
     """
     comment = _comment_or_404(comment_id)
-    identity = (current_user.id, comment.id)
-    dislike = db.session.get(ForumCommentDislike, identity)
+    dislike = ForumCommentDislike.query.filter_by(
+        user_id=current_user.id,
+        comment_id=comment.id,
+    ).first()
     if dislike is None:
-        opposite = db.session.get(ForumCommentLike, identity)
+        opposite = ForumCommentLike.query.filter_by(
+            user_id=current_user.id,
+            comment_id=comment.id,
+        ).first()
         if opposite is not None:
             db.session.delete(opposite)
         db.session.add(
@@ -881,6 +953,7 @@ def toggle_comment_dislike(comment_id: int) -> Response:
 @forum.post("/posts/<int:post_id>/delete")
 @login_required
 @limiter.limit("20 per hour")
+@limiter.limit("100 per hour", key_func=ip_rate_limit_key)
 def delete_post(post_id: int) -> Response:
     """Delete an author's discussion and its stored image.
 
@@ -892,9 +965,10 @@ def delete_post(post_id: int) -> Response:
     :return: A redirect to the forum index after successful deletion.
     """
     post = _post_or_404(post_id)
-    if post.author_id != current_user.id:
+    if post.author_id != current_user.id and not current_user.is_admin:
         abort(403)
     image_filename = post.image_filename
+    video_filename = post.video_filename
     db.session.delete(post)
     try:
         db.session.commit()
@@ -902,6 +976,7 @@ def delete_post(post_id: int) -> Response:
         db.session.rollback()
         abort(503, description="The discussion could not be deleted.")
     _remove_stored_forum_image(image_filename)
+    forum_video_service.remove_stored_forum_video(video_filename)
     flash("הדיון נמחק.", "success")
     return redirect(url_for("forum.index"))
 
@@ -909,15 +984,31 @@ def delete_post(post_id: int) -> Response:
 @forum.post("/comments/<int:comment_id>/delete")
 @login_required
 @limiter.limit("20 per hour")
+@limiter.limit("100 per hour", key_func=ip_rate_limit_key)
 def delete_comment(comment_id: int) -> Response:
-    """Delete an author's leaf comment without deleting other users' replies."""
+    """Delete an authorized comment while retaining unrelated replies.
+
+    A normal author may delete only a leaf comment. A verified administrator
+    may moderate any comment; deleting a non-leaf comment relies on the
+    declared ``ON DELETE SET NULL`` parent link so its replies remain visible
+    as root comments.
+    """
     comment = _comment_or_404(comment_id)
-    if comment.author_id != current_user.id:
+    viewer_is_admin = current_user.is_admin
+    if comment.author_id != current_user.id and not viewer_is_admin:
         abort(403)
-    if ForumComment.query.filter_by(parent_comment_id=comment.id).first() is not None:
+    if (
+        not viewer_is_admin
+        and ForumComment.query.filter_by(parent_comment_id=comment.id).first()
+        is not None
+    ):
         abort(409, description="A comment with replies cannot be deleted.")
     post_id = comment.post_id
     db.session.delete(comment)
-    db.session.commit()
+    try:
+        db.session.commit()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The comment could not be deleted.")
     flash("התגובה נמחקה.", "success")
     return redirect(url_for("forum.post_detail", post_id=post_id))

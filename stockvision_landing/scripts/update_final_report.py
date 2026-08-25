@@ -31,6 +31,32 @@ PALE_GREEN = "E8F3EC"
 WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 RELATIONSHIP_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/relationships"
 CONTENT_TYPE_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/content-types"
+REPORT_DATE = "25 August 2026"
+UPDATE_APPENDIX_TITLE = "Appendix C. 25 August implementation update"
+LEGACY_UPDATE_APPENDIX_TITLE = "Appendix C. 24 August implementation update"
+FORUM_SECURITY_HEADING = (
+    "C.6 Forum media security, moderation, registration verification, "
+    "and retained activity"
+)
+LEGACY_REPOSITORY_URL = (
+    "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/forum-code"
+)
+CURRENT_REPOSITORY_URL = (
+    "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/main"
+)
+
+
+def _normalize_comment_context(text: str) -> str:
+    """Normalize the one intentional branch correction around a reviewer note.
+
+    The source report has a reviewer comment anchored to the repository URL.
+    Updating only that URL must keep the comment attached while the preservation
+    audit continues to reject every unrelated relocation or deletion.
+
+    :param text: Paragraph text or an individual OOXML text-node value.
+    :return: Comparable text with either supported branch URL normalized.
+    """
+    return text.replace(LEGACY_REPOSITORY_URL, CURRENT_REPOSITORY_URL)
 
 
 def _is_comment_metadata_part(part_name: str) -> bool:
@@ -76,7 +102,10 @@ def _paragraph_comment_anchors(
         paragraph_text = "".join(
             node.text or "" for node in paragraph.iter() if node.tag in text_tags
         )
-        context_hash = hashlib.sha256(paragraph_text.encode("utf-8")).hexdigest()
+        normalized_context = _normalize_comment_context(paragraph_text)
+        context_hash = hashlib.sha256(
+            normalized_context.encode("utf-8")
+        ).hexdigest()
         offset = 0
         for node in paragraph.iter():
             marker_name = marker_names.get(node.tag)
@@ -91,7 +120,7 @@ def _paragraph_comment_anchors(
                     )
                 )
             if node.tag in text_tags:
-                offset += len(node.text or "")
+                offset += len(_normalize_comment_context(node.text or ""))
     return tuple(signatures)
 
 
@@ -317,7 +346,7 @@ def replace_text_everywhere(
     old_text: str,
     new_text: str,
 ) -> int:
-    """Replace a literal fragment in body paragraphs and table cells.
+    """Replace a literal fragment in body, table, header, and footer text.
 
     :param document: Loaded source report.
     :param old_text: Literal fragment whose stale value must be removed.
@@ -336,7 +365,70 @@ def replace_text_everywhere(
                     if old_text in paragraph.text:
                         paragraph.text = paragraph.text.replace(old_text, new_text)
                         replacements += 1
+    for section in document.sections:
+        stories = (
+            section.header,
+            section.footer,
+            section.first_page_header,
+            section.first_page_footer,
+            section.even_page_header,
+            section.even_page_footer,
+        )
+        for story in stories:
+            story_paragraphs = list(story.paragraphs)
+            story_paragraphs.extend(
+                paragraph
+                for table in story.tables
+                for row in table.rows
+                for cell in row.cells
+                for paragraph in cell.paragraphs
+            )
+            for paragraph in story_paragraphs:
+                if old_text in paragraph.text:
+                    paragraph.text = paragraph.text.replace(
+                        old_text,
+                        new_text,
+                    )
+                    replacements += 1
     return replacements
+
+
+def replace_unique_literal_preserving_markup(
+    document: DocumentType,
+    old_text: str,
+    new_text: str,
+) -> None:
+    """Replace one text-node literal without removing comment/bookmark markup.
+
+    :param document: Loaded report containing one marked-up body paragraph.
+    :param old_text: Exact literal expected inside one OOXML text node.
+    :param new_text: Corrected literal written into that same node.
+    :return: Nothing after preserving the surrounding run and marker structure.
+    :raises ValueError: If the paragraph or containing text node is not unique.
+    """
+    paragraph_matches = [
+        paragraph for paragraph in document.paragraphs
+        if old_text in paragraph.text
+    ]
+    if len(paragraph_matches) != 1:
+        raise ValueError(
+            f"Expected one marked-up paragraph containing {old_text!r}, found "
+            f"{len(paragraph_matches)}."
+        )
+    paragraph = paragraph_matches[0]
+    text_nodes = [
+        node for node in paragraph._p.iter(qn("w:t"))
+        if old_text in (node.text or "")
+    ]
+    if len(text_nodes) != 1:
+        raise ValueError(
+            f"Expected one OOXML text node containing {old_text!r}, found "
+            f"{len(text_nodes)}."
+        )
+    text_nodes[0].text = (text_nodes[0].text or "").replace(
+        old_text,
+        new_text,
+    )
 
 
 def replace_regex_everywhere(
@@ -429,7 +521,7 @@ def ensure_contents_entry(document: DocumentType) -> None:
         paragraph
         for paragraph in document.paragraphs
         if (
-            paragraph.text == "Appendix C. 24 August implementation update"
+            paragraph.text == UPDATE_APPENDIX_TITLE
             and paragraph.style.name != "Heading 1"
         )
     ]
@@ -438,6 +530,22 @@ def ensure_contents_entry(document: DocumentType) -> None:
     if current_matches:
         raise ValueError(
             f"Expected at most one Appendix C contents entry, found {len(current_matches)}"
+        )
+    legacy_matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if (
+            paragraph.text == LEGACY_UPDATE_APPENDIX_TITLE
+            and paragraph.style.name != "Heading 1"
+        )
+    ]
+    if len(legacy_matches) == 1:
+        legacy_matches[0].text = UPDATE_APPENDIX_TITLE
+        return
+    if legacy_matches:
+        raise ValueError(
+            "Expected at most one legacy Appendix C contents entry, found "
+            f"{len(legacy_matches)}"
         )
     matches = [
         paragraph
@@ -457,7 +565,7 @@ def ensure_contents_entry(document: DocumentType) -> None:
     source._p.addnext(new_xml)
     inserted = Paragraph(new_xml, source._parent)
     inserted.style = source.style
-    inserted.add_run("Appendix C. 24 August implementation update")
+    inserted.add_run(UPDATE_APPENDIX_TITLE)
 
 
 def has_update_appendix(document: DocumentType) -> bool:
@@ -471,12 +579,14 @@ def has_update_appendix(document: DocumentType) -> bool:
         paragraph
         for paragraph in document.paragraphs
         if (
-            paragraph.text == "Appendix C. 24 August implementation update"
+            paragraph.text in (UPDATE_APPENDIX_TITLE, LEGACY_UPDATE_APPENDIX_TITLE)
             and paragraph.style.name == "Heading 1"
         )
     ]
     if len(matches) > 1:
         raise ValueError(f"Found {len(matches)} Appendix C headings.")
+    if matches and matches[0].text == LEGACY_UPDATE_APPENDIX_TITLE:
+        matches[0].text = UPDATE_APPENDIX_TITLE
     return len(matches) == 1
 
 
@@ -513,6 +623,26 @@ def has_forum_retention_update(document: DocumentType) -> bool:
     ]
     if len(matches) > 1:
         raise ValueError(f"Found {len(matches)} C.5 forum-retention headings.")
+    return len(matches) == 1
+
+
+def has_forum_security_update(document: DocumentType) -> bool:
+    """Return whether the forum-media and verification section exists.
+
+    :param document: Loaded final report whose headings are inspected.
+    :return: ``True`` when exactly one generated C.6 heading exists.
+    :raises ValueError: If the heading is duplicated.
+    """
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if (
+            paragraph.text == FORUM_SECURITY_HEADING
+            and paragraph.style.name == "Heading 2"
+        )
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Found {len(matches)} C.6 forum-security headings.")
     return len(matches) == 1
 
 
@@ -563,13 +693,23 @@ def add_feature_test_table(document: DocumentType) -> None:
         ),
         (
             "Forum anti-spam",
-            "Ten discussions per rolling 24 hours and ten comments per user/discussion, isolated by user/thread and retained after content deletion.",
-            "Eleventh creation 429 without post/comment/event; DB failure 503; invalid types rejected before string operations; mixed reactions share a budget.",
+            "Ten discussions per rolling 24 hours and ten comments per user/discussion, isolated by user/thread; independent user and IP limits cover forum mutations.",
+            "Eleventh creation returns 429 without a post, comment or event; mixed reactions share a budget; invalid types fail before string operations.",
+        ),
+        (
+            "Forum media and moderation",
+            "A post accepts one validated image or one MP4 video. Video is limited to 1 MiB and 30 seconds, fully decoded under process/resource bounds, and served only while referenced by a post. Administrators may delete any post or comment.",
+            "Image plus video, unsupported streams/codecs, corrupt media, oversized input and unreferenced files are rejected. Deleting a non-leaf comment promotes its direct replies to root comments of the same discussion.",
         ),
         (
             "Registration CAPTCHA",
-            "Always-visible Cloudflare Turnstile widget; successful server verification occurs before user/email creation; readiness and CSP verified.",
-            "Missing/rejected proof 400; provider/configuration failure 503; no user or email; official dummy keys require explicit local test mode.",
+            "Cloudflare Turnstile callbacks maintain explicit ready, expired and error states; submission is enabled only after a successful token and server verification occurs before user/email creation.",
+            "Missing, expired or rejected proof returns 400; provider/configuration failure returns 503 without a user or email. Official dummy keys require test mode and are rejected by the production guard.",
+        ),
+        (
+            "Deleted-account retention",
+            "Forum posts, comments, reports, likes and dislikes remain with NULL ownership and display the exact label משתמש שנמחק; identity and private account state are deleted.",
+            "The old credentials cannot authenticate, quota ledgers are removed, and retained anonymous activity cannot receive notifications. Migration and rollback tests protect the retained graph.",
         ),
         (
             "Real homepage data",
@@ -578,8 +718,8 @@ def add_feature_test_table(document: DocumentType) -> None:
         ),
         (
             "Spam audit",
-            "Every state-changing route retains an identity/IP route limiter; database caps protect the highest-growth user resources.",
-            "Residual risks are documented: process-local counters before replicas, aggregate image/thread storage, inactive push history and distributed bots.",
+            "Registration combines HMAC-pseudonymized submitted-identity limits with IP limits; authenticated mutations combine user and IP limits. Database caps protect the highest-growth resources.",
+            "TRUSTED_PROXY_HOPS defaults to zero and must match the deployed proxy chain. Process-local counters, distributed sources, aggregate media storage and inactive push history remain operational risks.",
         ),
     )
     table = document.add_table(rows=1, cols=3)
@@ -626,12 +766,13 @@ def add_update_appendix(
     :return: Nothing after adding headings, evidence, and risk conclusions.
     """
     document.add_page_break()
-    document.add_heading("Appendix C. 24 August implementation update", level=1)
+    document.add_heading(UPDATE_APPENDIX_TITLE, level=1)
     purpose = document.add_paragraph()
     purpose.add_run("Purpose. ").bold = True
     purpose.add_run(
-        "This appendix records the timezone, support, anti-spam, registration "
-        "and homepage-data changes added after the original report baseline. "
+        "This appendix records the timezone, support, anti-spam, registration, "
+        "forum-media, moderation and retention changes added after the original "
+        "report baseline. "
         "It supersedes older counts or statements only where they conflict."
     )
 
@@ -659,9 +800,9 @@ def add_update_appendix(
     risk_points = (
         "Timestamps remain stored as UTC and are converted only for presentation through Asia/Jerusalem. This prevents ambiguous persistence while applying Israel winter/summer offsets correctly.",
         "Most user actions are owner-scoped and independent; application-level parallel programming is not required for ordinary requests. PostgreSQL transactions and user-row locks protect shared quota boundaries.",
-        "The primary long-term bottleneck is persistent capacity and database I/O for accounts, forum/support history, notification audit rows and uploaded images. Horizontal web scaling is straightforward after rate-limit state and image/cache storage become shared; PostgreSQL capacity, backup and failover remain separate stateful concerns.",
-        "Turnstile adds human proof before account creation and verification email. Registration still has a three-per-hour IP limit and email ownership. The free service has no AI token budget, but challenge-solving bots and distributed sources remain residual risks.",
-        "Every current mutation route has a limiter. Durable forum and support caps stop delete/retry bypasses, while shared edge counters, aggregate thread/image limits and abuse monitoring remain production treatments.",
+        "The primary long-term bottleneck is persistent capacity and database I/O for accounts, forum/support history, notification audit rows and uploaded media. The forum upload volume needs capacity monitoring, backup policy and reconciliation; PostgreSQL capacity, backup and failover remain separate stateful concerns.",
+        "Turnstile adds human proof before account creation and verification email. Registration combines HMAC-pseudonymized submitted email/username limits with an IP limit. Challenge-solving bots and distributed sources remain residual risks.",
+        "Authenticated mutation routes combine owner/user and IP limits where applicable. Durable forum and support caps stop delete/retry bypasses, while a shared limiter, aggregate thread/media limits and abuse monitoring remain production treatments.",
         "Before a reverse proxy is introduced, deployment must define and test the exact trusted proxy-hop count. The application does not blindly trust forwarded headers; otherwise rate limits and Turnstile remote-IP context may see the proxy instead of the visitor.",
         "Homepage provider failure cannot fabricate a price or index. The page uses the last bounded real snapshot with a stale label, or an explicit unavailable state before any successful fetch.",
         "Secrets remain environment-sourced and the real .env is ignored. Passwords are one-way hashed; verification/reset tokens store digests. Emails, usernames, forum/support text and administrator notes are business data protected by authorization rather than hashes and require encrypted production storage/backups.",
@@ -673,8 +814,10 @@ def add_update_appendix(
     document.add_heading("C.3 Configuration, dependencies and CI", level=2)
     for point in (
         "tzdata is installed in both web and prediction images so Asia/Jerusalem conversion works even on minimal containers.",
-        "Compose enables Turnstile and real homepage data by default. Local official dummy credentials require TURNSTILE_TEST_MODE=1; production requires real hostname-bound keys and TEST_MODE=0.",
-        "CI disables external homepage/CAPTCHA calls, runs mocked positive and fail-closed tests, verifies the resolution-note schema and forum quota tables, then rebuilds the three-service stack and checks a visible official-dummy Turnstile widget without a Siteverify request.",
+        "Compose enables Turnstile and real homepage data by default, but checked-in Turnstile keys are blank and test mode is off so an unconfigured checkout fails closed. The documented official always-pass dummy pair is limited to explicit local/CI test mode; production requires real hostname-bound keys. Ready, success, expiry and error callbacks control the registration form.",
+        "PyAV 18.x is a web-image dependency used by the bounded MP4 probe. The accepted profile is one H.264 yuv420p/yuvj420p video stream with optional AAC audio, at most 1 MiB and 30 seconds; full decode is required before publication.",
+        "An optional private ClamAV daemon can perform a known-signature scan. Once configured, or when scanning is required, scanner failure rejects the upload; this reduces known-malware risk and does not certify that a file is virus-free.",
+        "CI disables external homepage/CAPTCHA calls, runs mocked positive and fail-closed verification tests, exercises forum media validation, retention and moderation, and verifies the three-service architecture.",
         "README, .env.example, dependency manifests, test plan and verification report document the controls and their remaining scale/operations limitations."
     ):
         document.add_paragraph(point, style="List Bullet")
@@ -701,15 +844,17 @@ def add_account_signal_update(
         "and permanently delete their account only after supplying the current "
         "password and exact username. Credentials, sessions, tokens, watchlists, "
         "rules, push subscriptions, notification history, symbol requests, "
-        "reactions and quota rows are removed. Support/forum content remains "
-        "with NULL ownership. The final administrator is protected from "
-        "self-deletion."
+        "and quota ledgers are removed. Forum discussions, comments, reports, "
+        "likes and dislikes remain with NULL ownership, while referenced images "
+        "or videos remain attached to their posts. The final administrator is "
+        "protected from self-deletion."
     )
     document.add_paragraph(
         "Support requests and forum contributions are intentionally retained to "
         "keep track of team issues and preserve community discussion context. "
         "Their user/author foreign keys become NULL through ON DELETE SET NULL, "
-        "and the UI shows Deleted account without the former username or email. "
+        "and the UI shows the exact label משתמש שנמחק without the former username "
+        "or email. "
         "No notification is queued when no owner account exists."
     )
     document.add_paragraph(
@@ -739,8 +884,8 @@ def add_account_signal_update(
     rows = (
         (
             "Account deletion",
-            "Successful deletion removes credentials/private data, logs out the browser, rejects the old login, and preserves anonymous support/forum history and images.",
-            "400 invalid text/confirmation, 403 wrong password, 409 final admin, 503 database rollback, anonymous report queues no notification.",
+            "Successful deletion removes credentials/private data and quota ledgers, logs out the browser, rejects the old login, and preserves anonymously attributed forum/report activity and reactions.",
+            "400 invalid text/confirmation, 403 wrong password, 409 final admin and 503 rollback leave a controlled state; anonymous retained activity queues no owner notification.",
         ),
         (
             "BUY correctness",
@@ -772,10 +917,10 @@ def add_account_signal_update(
     evidence.add_run(
         f"python -m pytest -q completed with {result_text}. The focused "
         "account-deletion/support-retention set also passed against an isolated "
-        "PostgreSQL 17 container. CI checks nullable support/forum ownership and "
-        "the SET NULL delete rules. requirements.txt is unchanged because the "
-        "implementation uses the existing Flask, SQLAlchemy and prediction "
-        "dependencies."
+        "PostgreSQL 17 container. CI checks nullable forum/report ownership, "
+        "surrogate reaction identifiers, active-owner uniqueness and SET NULL "
+        "delete rules. The web requirements now include PyAV for bounded video "
+        "inspection."
     )
 
 
@@ -793,10 +938,11 @@ def add_forum_retention_update(
     document.add_paragraph(
         "Account deletion removes the person's credentials and private account "
         "data, so the former email/password can no longer authenticate. Support "
-        "requests, forum discussions, comments/replies and attached post images "
-        "remain, but their user/author foreign keys become NULL and every forum "
-        "surface displays Deleted account instead of the former identity. Likes, "
-        "dislikes, notification destinations and quota/account rows are removed."
+        "reports, forum discussions, comments/replies, likes, dislikes and "
+        "referenced post media remain, but their user/author foreign keys become "
+        "NULL and every forum surface displays משתמש שנמחק instead of the former "
+        "identity. Sessions, tokens, watchlists, rules, push subscriptions, "
+        "notification history, symbol requests and quota/account rows are removed."
     )
     document.add_paragraph(
         "Decision rationale - to keep track: support history must remain useful "
@@ -826,8 +972,8 @@ def add_forum_retention_update(
         ),
         (
             "Schema and migration",
-            "Fresh and legacy SQLite/PostgreSQL author links are nullable with ON DELETE SET NULL.",
-            "Legacy migration preserves post/comment text and runs a foreign-key integrity check.",
+            "Fresh and legacy SQLite/PostgreSQL author and reaction-owner links are nullable with ON DELETE SET NULL.",
+            "Legacy migration preserves post/comment/report/reaction rows, restores active-owner uniqueness and checks foreign-key integrity.",
         ),
         (
             "Continue discussion",
@@ -854,10 +1000,151 @@ def add_forum_retention_update(
     evidence.add_run("Verified evidence. ").bold = True
     evidence.add_run(
         f"python -m pytest -q completed with {result_text}. CI now checks both "
-        "forum author columns and both SET NULL foreign keys. requirements.txt "
-        "is unchanged because the migration uses existing SQLAlchemy/SQLite/"
-        "PostgreSQL facilities."
+        "forum/report author columns, reaction ownership and SET NULL foreign "
+        "keys. PyAV is listed in the web dependency manifests for forum-video "
+        "validation."
     )
+
+
+def add_forum_security_update(
+    document: DocumentType,
+    result_text: str,
+) -> None:
+    """Append current forum media, moderation, CAPTCHA, and abuse controls.
+
+    :param document: Existing commented report receiving the formal C.6 section.
+    :param result_text: Exact successful pytest result supplied to this build.
+    :return: Nothing after documenting implemented behavior and limitations.
+    """
+    document.add_heading(FORUM_SECURITY_HEADING, level=2)
+    document.add_paragraph(
+        "A forum post may contain one validated image or one video, never both. "
+        "Videos are limited to 1 MiB and 30 seconds: exactly one H.264 "
+        "yuv420p/yuvj420p stream and at most one AAC stream. Resolution, frame "
+        "rate, audio properties, stream, packet and frame counts are bounded. A "
+        "timed, single-thread subprocess fully decodes the file with a minimal "
+        "environment, file-only protocols and operating-system resource limits "
+        "before atomic publication. This contains parser failure but is not a "
+        "complete security sandbox."
+    )
+    document.add_paragraph(
+        "A configured private ClamAV daemon scans bytes through INSTREAM before "
+        "media inspection. Timeout, protocol error or unavailability fails closed "
+        "when scanning is configured or required. This known-signature control "
+        "cannot certify a file as virus-free and is not a fourth application image."
+    )
+    document.add_paragraph(
+        "Randomly named media is served only with an allowlisted type and a current "
+        "post reference; startup reconciliation removes stale quarantine and "
+        "unreferenced videos. Administrators may delete any post or comment. "
+        "Deleting a non-leaf comment promotes its direct replies to discussion "
+        "roots through ON DELETE SET NULL."
+    )
+    document.add_paragraph(
+        "Turnstile callbacks gate submission and were browser-tested; server "
+        "verification remains authoritative before user or email creation, with an "
+        "official dummy Siteverify request also passing. Checked-in defaults fail "
+        "closed; dummy keys work only in explicit local/CI test mode. Registration "
+        "combines HMAC-pseudonymized identity and IP limits; authenticated forum "
+        "mutations combine user and IP limits. TRUSTED_PROXY_HOPS defaults to zero "
+        "and must match the verified proxy chain."
+    )
+
+    table = document.add_table(rows=1, cols=3)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.style = "Table Grid"
+    for index, heading in enumerate(
+        ("Control area", "Implemented evidence", "Residual limitation")
+    ):
+        cell = table.rows[0].cells[index]
+        cell.text = heading
+        set_cell_fill(cell, NAVY)
+        for run in cell.paragraphs[0].runs:
+            run.bold = True
+            run.font.color.rgb = RGBColor(255, 255, 255)
+            run.font.size = Pt(8)
+    repeat_table_header(table.rows[0])
+    evidence_rows = (
+        (
+            "Media validation",
+            "Size/signature/profile checks, bounded full decode, quarantine, atomic publication, image/video XOR and referenced-only serving.",
+            "PyAV/FFmpeg remain native parser dependencies; signature scanning does not detect every malicious file.",
+        ),
+        (
+            "Moderation and retention",
+            "Admin delete-any authorization, direct-reply promotion to root comments, anonymized retained posts/comments/reports/reactions and exact משתמש שנמחק display.",
+            "Retained public history still needs documented moderation, privacy review, storage monitoring and backup policy.",
+        ),
+        (
+            "Human verification and abuse",
+            "Client callback state, server Siteverify gate, test-key production guard, identity/user plus IP throttles and trusted-proxy validation.",
+            "Counters are process-local until a shared limiter is deployed; distributed sources can evade one IP boundary.",
+        ),
+    )
+    for values in evidence_rows:
+        row = table.add_row()
+        for index, value in enumerate(values):
+            cell = row.cells[index]
+            cell.text = value
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+            if index == 0:
+                set_cell_fill(cell, PALE_BLUE)
+            for paragraph in cell.paragraphs:
+                paragraph.paragraph_format.space_after = Pt(2)
+                for run in paragraph.runs:
+                    run.font.size = Pt(7.5)
+                    if index == 0:
+                        run.bold = True
+                        run.font.color.rgb = RGBColor.from_string(NAVY)
+def repair_footer_page_fields(document: DocumentType) -> None:
+    """Replace inherited ``Page 0`` placeholders with live Word PAGE fields.
+
+    The source report stores its page-number placeholder as literal text.  A
+    review copy must use a field so Word can render the correct number on every
+    page after the appendix changes the document length.
+
+    :param document: Report whose footer stories are repaired in place.
+    :return: Nothing after replacing every course-submission footer placeholder.
+    """
+    seen_parts: set[str] = set()
+    for section in document.sections:
+        for footer in (
+            section.footer,
+            section.first_page_footer,
+            section.even_page_footer,
+        ):
+            part_name = str(footer.part.partname)
+            if part_name in seen_parts:
+                continue
+            seen_parts.add(part_name)
+            for paragraph in footer.paragraphs:
+                if "Course submission" not in paragraph.text:
+                    continue
+                for child in tuple(paragraph._p):
+                    if child.tag != qn("w:pPr"):
+                        paragraph._p.remove(child)
+                paragraph.add_run(f"Course submission  |  {REPORT_DATE}  |  Page ")
+                field_run = paragraph.add_run()
+                begin = OxmlElement("w:fldChar")
+                begin.set(qn("w:fldCharType"), "begin")
+                begin.set(qn("w:dirty"), "true")
+                instruction = OxmlElement("w:instrText")
+                instruction.set(qn("xml:space"), "preserve")
+                instruction.text = " PAGE \\* MERGEFORMAT "
+                separate = OxmlElement("w:fldChar")
+                separate.set(qn("w:fldCharType"), "separate")
+                cached_result = OxmlElement("w:t")
+                cached_result.text = "1"
+                end = OxmlElement("w:fldChar")
+                end.set(qn("w:fldCharType"), "end")
+                for element in (
+                    begin,
+                    instruction,
+                    separate,
+                    cached_result,
+                    end,
+                ):
+                    field_run._r.append(element)
 
 
 def build_updated_report(arguments: argparse.Namespace) -> Path:
@@ -889,11 +1176,12 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     appendix_exists = has_update_appendix(document)
     account_signal_update_exists = has_account_signal_update(document)
     forum_retention_update_exists = has_forum_retention_update(document)
+    forum_security_update_exists = has_forum_security_update(document)
     ensure_contents_entry(document)
     replace_unique_prefixed_paragraph(
         document,
         "Evidence baseline:",
-        f"Evidence baseline: {result_text}. The deterministic unit tests mock external Turnstile verification; the container smoke uses Cloudflare's official dummy keys to verify a visible widget without calling Siteverify. The post-push GitHub Actions run is checked separately from this pre-commit report build.",
+        f"Evidence baseline: main working tree on {REPORT_DATE}; {result_text}. Deterministic tests mock external Turnstile and antivirus boundaries. Official Cloudflare dummy keys are used only under explicit test mode; production configuration rejects them. CI and operational Docker/browser/provider checks are recorded separately from this pre-commit report build.",
     )
     replace_regex_everywhere(
         document,
@@ -908,14 +1196,53 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_regex_everywhere(
         document,
         r"Result: python -m pytest -q -> \d+ passed, \d+ skipped, \d+ warnings in \d+(?:\.\d+)? seconds \(\d{1,2} [A-Za-z]+ \d{4}\)\.",
-        f"Result: python -m pytest -q -> {result_text} (24 August 2026).",
+        f"Result: python -m pytest -q -> {result_text} ({REPORT_DATE}).",
     )
     replace_regex_everywhere(
         document,
         r"Verified local result: python -m pytest -q → \d+ passed, \d+ skipped, \d+ warnings in \d+(?:\.\d+)? seconds",
         f"Verified local result: python -m pytest -q → {result_text}",
     )
-    replace_text_everywhere(document, "23 August 2026", "24 August 2026")
+    replace_text_everywhere(document, "23 August 2026", REPORT_DATE)
+    replace_text_everywhere(document, "24 August 2026", REPORT_DATE)
+    replace_unique_literal_preserving_markup(
+        document,
+        LEGACY_REPOSITORY_URL,
+        CURRENT_REPOSITORY_URL,
+    )
+    branch_metadata_replacements = (
+        (
+            "The report was derived from the current forum-code implementation,",
+            "The report was derived from the current implementation on main,",
+        ),
+        (
+            "Latest successful run: GitHub Actions run 32583078019",
+            "Prior successful CI baseline: GitHub Actions run 32583078019",
+        ),
+        (
+            "Source and tests in the forum-code working tree based on commit "
+            "8e75b50.",
+            "Source and tests in the uncommitted main working tree; prior CI "
+            "evidence is identified separately.",
+        ),
+        ("forum-code", "main"),
+        (
+            "Commit 8e75b50 and successful CI run 32583078019",
+            f"Pre-commit main working tree; {arguments.passed} passed locally",
+        ),
+    )
+    for old_text, new_text in branch_metadata_replacements:
+        replacement_count = replace_text_everywhere(
+            document,
+            old_text,
+            new_text,
+        )
+        if replacement_count != 1:
+            raise ValueError(
+                "Expected one stale branch-metadata value, found "
+                f"{replacement_count}: {old_text[:80]}"
+            )
+    repair_footer_page_fields(document)
 
     replace_unique_prefixed_paragraph(
         document,
@@ -945,13 +1272,16 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_unique_containing_paragraph(
         document,
         warning_fragment,
-        f"The {arguments.warnings} warnings are non-failing SQLAlchemy warnings from deliberate concurrent or duplicate forum-reaction tests. They report either an expected composite-key identity collision or a zero-row delete because another request completed the same toggle first. The assertions confirm the final database invariants and controlled route outcomes; the warnings do not represent failed tests or silent data corruption.",
+        f"The execution reported {arguments.warnings} non-failing warnings. Their exact categories and source locations remain part of the captured pytest output; warning count alone is not treated as a correctness claim. The pass/fail assertions, database invariants and controlled route outcomes are the acceptance evidence, and any newly introduced warning must be reviewed before submission.",
     )
 
-    replace_exact_paragraph(
+    replace_versioned_paragraph(
         document,
-        "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image.",
-        "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after deletion.",
+        (
+            "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image.",
+            "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after deletion.",
+            "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with either one validated PNG/JPG/JPEG/GIF/WEBP image or one constrained MP4 video, comment/reply, and toggle mutually exclusive likes/dislikes. Owners may delete authorized content; administrators may delete any post or comment. Admin deletion of a non-leaf comment promotes its direct replies to root comments of the same discussion. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after content deletion.",
+        ),
     )
     replace_versioned_paragraph(
         document,
@@ -959,6 +1289,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
             "Authenticated users submit 10-4,000-character plain-text reports. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators see open reports and can atomically mark one fixed, record the close time and queue an owner notification.",
             "Authenticated users submit 10-4,000-character plain-text reports and may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification.",
             "Authenticated users submit 10-4,000-character plain-text reports and may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification. If the owner deletes the account, the report remains with a NULL owner and Deleted account label; closure still succeeds without queuing a notification.",
+            "Authenticated users submit 10-4,000-character plain-text reports and may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification. If the owner deletes the account, the report remains with a NULL owner and the label משתמש שנמחק; closure still succeeds without queuing a notification.",
         ),
     )
     replace_exact_paragraph(
@@ -966,10 +1297,13 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         "The application initializes a public-only seed/schema, exposes liveness and component-aware readiness, returns a stable JSON error envelope when JSON is preferred, and provides responsive desktop/tablet/phone layouts. Logged-in users do not see the registration CTA; authenticated navigation remains aligned.",
         "The application initializes a public-only seed/schema, exposes liveness and component-aware readiness, returns a stable JSON error envelope when JSON is preferred, and provides responsive desktop/tablet/phone layouts. Logged-in users do not see the registration CTA; authenticated navigation remains aligned. The homepage now renders only allowlisted real/stale-real Yahoo Finance values or an explicit unavailable state, never legacy mock prices or indexes.",
     )
-    replace_exact_paragraph(
+    replace_versioned_paragraph(
         document,
-        "Registration first requires a Cloudflare Turnstile browser challenge and mandatory server-side Siteverify acceptance when the protection is enabled, then hashes the password and queues a verification email. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration.",
-        "Registration first requires a Cloudflare Turnstile browser challenge and mandatory server-side Siteverify acceptance when the protection is enabled, then hashes the password and queues a verification email. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration. A signed-in user may permanently delete the account only after current-password and exact-username confirmation; personal data is removed while support history is anonymized and retained.",
+        (
+            "Registration first requires a Cloudflare Turnstile browser challenge and mandatory server-side Siteverify acceptance when the protection is enabled, then hashes the password and queues a verification email. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration.",
+            "Registration first requires a Cloudflare Turnstile browser challenge and mandatory server-side Siteverify acceptance when the protection is enabled, then hashes the password and queues a verification email. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration. A signed-in user may permanently delete the account only after current-password and exact-username confirmation; personal data is removed while support history is anonymized and retained.",
+            "Registration requires a Cloudflare Turnstile browser challenge with explicit ready, success, expiry and error callbacks, submission gating, and mandatory server-side Siteverify acceptance when enabled. Official dummy keys are restricted to explicit test mode and rejected by the production guard. Passwords are hashed before storage and verification email is queued only after the gate succeeds. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration. A signed-in user may permanently delete the account only after current-password and exact-username confirmation; identity/private data and quota ledgers are removed while forum/report activity and reactions are anonymized and retained.",
+        ),
     )
     replace_exact_paragraph(
         document,
@@ -980,17 +1314,47 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         replace_unique_prefixed_paragraph(
             document,
             "Authenticated users can now open Account Settings from their username",
-            "Authenticated users can open Account Settings from their username and permanently delete their account only after supplying the current password and exact username. Credentials, sessions, tokens, watchlists, rules, push subscriptions, notification history, symbol requests, reactions and quota rows are removed. Support requests and already-shared forum discussions/comments/images remain with NULL ownership and no retained username or email. The final administrator is protected from self-deletion.",
+            "Authenticated users can open Account Settings from their username and permanently delete their account only after supplying the current password and exact username. Credentials, sessions, tokens, watchlists, rules, push subscriptions, notification history, symbol requests and quota ledgers are removed. Support reports and already-shared forum discussions, comments, likes, dislikes and referenced media remain with NULL ownership, no retained username or email, and the exact label משתמש שנמחק. The final administrator is protected from self-deletion.",
         )
         replace_unique_prefixed_paragraph(
             document,
             "Support requests are intentionally retained for the team audit trail.",
-            "Support requests and forum contributions are intentionally retained to keep track of team issues and preserve community discussion context. Their user/author foreign keys become NULL through ON DELETE SET NULL, and the UI shows Deleted account without the former username or email. Administrators can still close support requests, and participants can continue forum threads; neither path queues a notification when the intended owner no longer exists.",
+            "Support reports and forum contributions, including likes and dislikes, are intentionally retained to preserve issue history and community discussion context. Their user/author foreign keys become NULL through ON DELETE SET NULL, and the UI shows משתמש שנמחק without the former username or email. Administrators can still close reports and moderate content, and participants can continue forum threads; no notification is queued when the intended owner no longer exists.",
         )
         replace_text_everywhere(
             document,
             "Successful deletion removes the complete owned data/file graph, logs out the browser, preserves anonymous support, and allows later administrative closure.",
-            "Successful deletion removes credentials/private data, logs out the browser, rejects the old login, preserves anonymous support/forum history and images, and allows later administrative closure.",
+            "Successful deletion removes credentials/private data and quota ledgers, logs out the browser, rejects the old login, preserves anonymous forum/report history, reactions and referenced media, and allows later administrative closure.",
+        )
+    if forum_retention_update_exists:
+        replace_unique_prefixed_paragraph(
+            document,
+            "Account deletion removes the person's credentials and private account",
+            "Account deletion removes the person's credentials and private account data, so the former email/password can no longer authenticate. Support reports, forum discussions, comments/replies, likes, dislikes and referenced post media remain, but their user/author foreign keys become NULL and every forum surface displays משתמש שנמחק instead of the former identity. Sessions, tokens, watchlists, rules, push subscriptions, notification history, symbol requests and quota/account rows are removed.",
+        )
+        replace_unique_prefixed_paragraph(
+            document,
+            "Decision rationale - to keep track:",
+            "Decision rationale - to keep track: support history must remain useful to administrators, and public forum threads and reactions should not lose context when one member leaves. This retains only already-shared activity, not the deleted account or a hidden replacement identity. New replies remain possible and deliberately skip notification creation when the original author no longer exists.",
+        )
+        retention_evidence_fragments = (
+            "forum author columns and both SET NULL foreign keys.",
+            "PyAV is listed in the web dependency manifests for forum-video validation.",
+        )
+        retention_evidence_fragment = next(
+            (
+                fragment
+                for fragment in retention_evidence_fragments
+                if any(fragment in paragraph.text for paragraph in document.paragraphs)
+            ),
+            None,
+        )
+        if retention_evidence_fragment is None:
+            raise ValueError("Could not find the forum-retention evidence paragraph.")
+        replace_unique_containing_paragraph(
+            document,
+            retention_evidence_fragment,
+            f"Verified evidence. python -m pytest -q completed with {result_text}. CI checks forum/report author columns, reaction ownership and SET NULL foreign keys. PyAV is listed in the web dependency manifests for forum-video validation.",
         )
     if not appendix_exists:
         add_update_appendix(document, result_text)
@@ -998,10 +1362,12 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         add_account_signal_update(document, result_text)
     if not forum_retention_update_exists:
         add_forum_retention_update(document, result_text)
+    if not forum_security_update_exists:
+        add_forum_security_update(document, result_text)
     replace_unique_containing_paragraph(
         document,
         "focused account-deletion/support-retention set",
-        f"Verified evidence. python -m pytest -q completed with {result_text}. The focused account-deletion/support-retention set also passed against an isolated PostgreSQL 17 container. CI checks nullable support/forum ownership and the SET NULL delete rules. requirements.txt is unchanged because the implementation uses the existing Flask, SQLAlchemy and prediction dependencies.",
+        f"Verified evidence. python -m pytest -q completed with {result_text}. The focused account-deletion/support-retention set and retained-reaction migration tests verify nullable forum/report/reaction ownership and SET NULL delete rules. Forum-video tests verify the PyAV-backed validation path; requirements.txt and requirements-web.txt include the bounded PyAV 18.x dependency.",
     )
     output.parent.mkdir(parents=True, exist_ok=True)
     comment_source = source

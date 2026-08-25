@@ -15,6 +15,7 @@ from flask_wtf.csrf import CSRFProtect
 from dotenv import load_dotenv
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.exceptions import HTTPException
 
 
@@ -51,6 +52,20 @@ def enable_sqlite_foreign_keys(
         cursor.close()
 
 
+def ip_rate_limit_key() -> str:
+    """Return an IP-only key for an independent request limit.
+
+    ``request.remote_addr`` is used through Flask-Limiter's helper so an
+    explicitly configured :class:`~werkzeug.middleware.proxy_fix.ProxyFix`
+    policy is applied consistently. Forwarded headers remain untrusted when
+    ``TRUSTED_PROXY_HOPS`` is zero, which is the default.
+
+    Returns:
+        A namespaced client-address key suitable for Flask-Limiter.
+    """
+    return f"ip:{get_remote_address()}"
+
+
 def rate_limit_key() -> str:
     """Return the stable rate-limit identity for the current request.
 
@@ -62,7 +77,7 @@ def rate_limit_key() -> str:
     """
     if current_user.is_authenticated:
         return f"user:{current_user.get_id()}"
-    return f"ip:{get_remote_address()}"
+    return ip_rate_limit_key()
 
 
 limiter = Limiter(key_func=rate_limit_key)
@@ -83,6 +98,41 @@ def environment_flag(name: str, default: bool = False) -> bool:
     """
     fallback = "1" if default else "0"
     return os.environ.get(name, fallback).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _validated_trusted_proxy_hops(value: object) -> int:
+    """Validate the exact number of trusted ``X-Forwarded-For`` hops.
+
+    The setting is deliberately an exact, bounded integer rather than a
+    general "trust proxy" switch. Enabling it is safe only when direct access
+    to the application is blocked and every request crosses that many trusted
+    proxies, each of which replaces untrusted forwarded headers.
+
+    Args:
+        value: Configuration value supplied by the environment or a test.
+
+    Returns:
+        An integer from zero (forwarded headers ignored) through ten.
+
+    Raises:
+        ValueError: If the value is not an integer in the supported range.
+    """
+    if isinstance(value, bool):
+        raise ValueError("TRUSTED_PROXY_HOPS must be an integer from 0 to 10.")
+    if isinstance(value, int):
+        hops = value
+    elif isinstance(value, str):
+        normalized = value.strip()
+        if not normalized.isascii() or not normalized.isdecimal():
+            raise ValueError(
+                "TRUSTED_PROXY_HOPS must be an integer from 0 to 10."
+            )
+        hops = int(normalized)
+    else:
+        raise ValueError("TRUSTED_PROXY_HOPS must be an integer from 0 to 10.")
+    if hops < 0 or hops > 10:
+        raise ValueError("TRUSTED_PROXY_HOPS must be an integer from 0 to 10.")
+    return hops
 
 
 def create_app(test_config: dict[str, object] | None = None) -> Flask:
@@ -129,6 +179,23 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     app.config["FORUM_IMAGE_MAX_BYTES"] = int(
         os.environ.get("FORUM_IMAGE_MAX_BYTES", str(2 * 1024 * 1024))
     )
+    app.config["FORUM_VIDEO_MAX_BYTES"] = int(
+        os.environ.get("FORUM_VIDEO_MAX_BYTES", str(1024 * 1024))
+    )
+    app.config["FORUM_VIDEO_PROBE_TIMEOUT_SECONDS"] = os.environ.get(
+        "FORUM_VIDEO_PROBE_TIMEOUT_SECONDS",
+        "5",
+    ).strip()
+    app.config["CLAMAV_HOST"] = os.environ.get("CLAMAV_HOST", "").strip()
+    app.config["CLAMAV_PORT"] = os.environ.get("CLAMAV_PORT", "3310").strip()
+    app.config["CLAMAV_TIMEOUT_SECONDS"] = os.environ.get(
+        "CLAMAV_TIMEOUT_SECONDS",
+        "3",
+    ).strip()
+    app.config["FORUM_VIDEO_VIRUS_SCAN_REQUIRED"] = environment_flag(
+        "FORUM_VIDEO_VIRUS_SCAN_REQUIRED",
+        False,
+    )
     app.config["FORUM_UPLOAD_DIR"] = str(instance_path / "forum_uploads")
     Path(app.config["FORUM_UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     app.config["WTF_CSRF_ENABLED"] = True
@@ -142,6 +209,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "stockvision",
     )
     app.config["RATELIMIT_HEADERS_ENABLED"] = True
+    app.config["TRUSTED_PROXY_HOPS"] = os.environ.get(
+        "TRUSTED_PROXY_HOPS",
+        "0",
+    ).strip()
     app.config["TURNSTILE_ENABLED"] = environment_flag(
         "TURNSTILE_ENABLED",
         True,
@@ -262,9 +333,24 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
                 / f"test-live-predictions-{secrets.token_hex(12)}.json"
             )
 
+    trusted_proxy_hops = _validated_trusted_proxy_hops(
+        app.config["TRUSTED_PROXY_HOPS"]
+    )
+    app.config["TRUSTED_PROXY_HOPS"] = trusted_proxy_hops
+    if trusted_proxy_hops:
+        app.wsgi_app = ProxyFix(
+            app.wsgi_app,
+            x_for=trusted_proxy_hops,
+            x_proto=0,
+            x_host=0,
+            x_port=0,
+            x_prefix=0,
+        )
+
     from .services import (
         database_service,
         email_service,
+        forum_video_service,
         human_verification_service,
         time_service,
     )
@@ -297,6 +383,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     from .auth import auth
     from .forum import forum
     from . import forum_models  # noqa: F401 - register forum tables in metadata
+    from .forum_models import ForumPost
     from .models import AdminUser, User
     from .notification_routes import notifications
     from .services import symbol_service
@@ -533,6 +620,24 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             symbol_service.ensure_symbol_request_company_name_column()
             symbol_service.seed_admin_and_symbols()
             active_symbols = symbol_service.get_active_symbols()
+
+            if not app.config["TESTING"]:
+                referenced_videos = {
+                    filename
+                    for (filename,) in db.session.query(
+                        ForumPost.video_filename
+                    ).filter(ForumPost.video_filename.is_not(None))
+                    if isinstance(filename, str)
+                }
+                cleanup = forum_video_service.reconcile_video_storage(
+                    referenced_videos
+                )
+                if cleanup["pending"] or cleanup["orphans"]:
+                    app.logger.info(
+                        "Reconciled forum video storage: %s pending, %s orphaned.",
+                        cleanup["pending"],
+                        cleanup["orphans"],
+                    )
 
         if (
             app.config["EMAIL_VERIFICATION_REQUIRED"]

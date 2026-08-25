@@ -24,7 +24,7 @@
           {% for post in posts %}
             <article class="forum-post-card">
               <div class="forum-post-meta">
-                <strong>{{ post.author.username if post.author else 'חשבון שנמחק' }}</strong>
+                <strong>{{ post.author.username if post.author else 'משתמש שנמחק' }}</strong>
                 <time datetime="{{ post.created_at|israel_datetime_iso }}">{{ post.created_at|israel_datetime }}</time>
               </div>
               <h3><a href="{{ url_for('forum.post_detail', post_id=post.id) }}">{{ post.subject }}</a></h3>
@@ -37,6 +37,16 @@
                     loading="lazy"
                   >
                 </a>
+              {% elif post.video_filename %}
+                <video
+                  class="forum-post-thumbnail forum-post-video"
+                  controls
+                  playsinline
+                  preload="none"
+                >
+                  <source src="{{ url_for('forum.uploaded_image', filename=post.video_filename) }}" type="video/mp4">
+                  הדפדפן אינו תומך בהצגת וידאו.
+                </video>
               {% endif %}
               <p class="forum-post-excerpt">{{ post.body }}</p>
               <div class="forum-card-stats">
@@ -96,8 +106,9 @@
             rows="9"
             required
           >{{ draft_body }}</textarea>
-          <div class="forum-image-picker" data-forum-image-picker>
-            <label for="forum-image">תמונה (לא חובה, PNG/JPG/GIF/WEBP)</label>
+          <p class="forum-media-help">ניתן לצרף קובץ אחד בלבד: תמונה או וידאו.</p>
+          <div class="forum-media-picker" data-forum-image-picker>
+            <label for="forum-image">תמונה (לא חובה, PNG/JPG/GIF/WEBP, עד 2MB)</label>
             <input
               id="forum-image"
               name="image"
@@ -105,15 +116,38 @@
               accept="image/png,image/jpeg,image/gif,image/webp"
               data-forum-image-input
             >
-            <div class="forum-image-preview" data-forum-image-preview hidden>
+            <div class="forum-media-preview" data-forum-image-preview hidden>
               <img data-forum-image-preview-image alt="תצוגה מקדימה של התמונה שנבחרה">
               <p data-forum-image-name></p>
-              <div class="forum-image-actions">
+              <div class="forum-media-actions">
                 <button class="forum-text-button" type="button" data-forum-image-change>בחירת תמונה אחרת</button>
                 <button class="forum-text-button forum-danger-button" type="button" data-forum-image-remove>הסרת התמונה</button>
               </div>
             </div>
-            <p class="forum-image-status" data-forum-image-status aria-live="polite"></p>
+            <p class="forum-media-status" data-forum-image-status aria-live="polite"></p>
+          </div>
+          <div
+            class="forum-media-picker"
+            data-forum-video-picker
+            data-max-bytes="{{ max_video_bytes }}"
+          >
+            <label for="forum-video">וידאו (לא חובה, MP4 עם H.264/AAC, עד 1MB ו-30 שניות)</label>
+            <input
+              id="forum-video"
+              name="video"
+              type="file"
+              accept="video/mp4,.mp4"
+              data-forum-video-input
+            >
+            <div class="forum-media-preview" data-forum-video-preview hidden>
+              <video data-forum-video-preview-video controls muted playsinline preload="metadata"></video>
+              <p data-forum-video-name></p>
+              <div class="forum-media-actions">
+                <button class="forum-text-button" type="button" data-forum-video-change>בחירת וידאו אחר</button>
+                <button class="forum-text-button forum-danger-button" type="button" data-forum-video-remove>הסרת הווידאו</button>
+              </div>
+            </div>
+            <p class="forum-media-status" data-forum-video-status aria-live="polite">לא נבחר וידאו.</p>
           </div>
           <button class="cta-button cta-primary" type="submit">פרסום הדיון</button>
         </form>

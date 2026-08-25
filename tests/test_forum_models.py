@@ -55,6 +55,44 @@ def test_forum_tables_are_registered_with_shared_metadata(app: Flask) -> None:
             )
             assert author_key["options"]["ondelete"].upper() == "SET NULL"
 
+        post_columns = {
+            column["name"] for column in schema.get_columns("forum_post")
+        }
+        assert {"image_filename", "video_filename"} <= post_columns
+        post_indexes = {
+            tuple(index["column_names"])
+            for index in schema.get_indexes("forum_post")
+        }
+        assert ("image_filename",) in post_indexes
+        assert ("video_filename",) in post_indexes
+
+        reaction_targets = {
+            "forum_post_like": "post_id",
+            "forum_post_dislike": "post_id",
+            "forum_comment_like": "comment_id",
+            "forum_comment_dislike": "comment_id",
+        }
+        for table_name, target_column in reaction_targets.items():
+            columns = {
+                column["name"]: column
+                for column in schema.get_columns(table_name)
+            }
+            assert "id" in columns
+            assert columns["user_id"]["nullable"] is True
+            assert tuple(
+                schema.get_pk_constraint(table_name)["constrained_columns"]
+            ) == ("id",)
+            user_key = next(
+                foreign_key
+                for foreign_key in schema.get_foreign_keys(table_name)
+                if tuple(foreign_key["constrained_columns"]) == ("user_id",)
+            )
+            assert user_key["options"]["ondelete"].upper() == "SET NULL"
+            assert {"user_id", target_column} in [
+                set(constraint["column_names"])
+                for constraint in schema.get_unique_constraints(table_name)
+            ]
+
     assert {
         "forum_post",
         "forum_comment",
@@ -70,11 +108,12 @@ def test_forum_tables_are_registered_with_shared_metadata(app: Flask) -> None:
 def test_legacy_sqlite_forum_authors_migrate_to_anonymous_retention(
     tmp_path: Path,
 ) -> None:
-    """Upgrade cascade-delete authors without losing legacy forum content.
+    """Upgrade cascade-delete authors/reactions without losing forum history.
 
     :param tmp_path: Isolated directory for a pre-upgrade SQLite database.
-    :return: Nothing. Both author keys become nullable/SET NULL, existing text
-        survives migration, and deleting the user anonymizes both records.
+    :return: Nothing. Author and reaction keys become nullable/SET NULL,
+        existing rows survive an idempotent migration, and deleting the user
+        anonymizes every retained record.
     """
     database_path = tmp_path / "legacy-forum.db"
     timestamp = "2026-08-24 10:00:00"
@@ -114,6 +153,38 @@ def test_legacy_sqlite_forum_authors_migrate_to_anonymous_retention(
                 FOREIGN KEY(parent_comment_id)
                     REFERENCES forum_comment (id) ON DELETE SET NULL
             );
+            CREATE TABLE forum_post_like (
+                user_id INTEGER NOT NULL,
+                post_id INTEGER NOT NULL,
+                created_at DATETIME NOT NULL,
+                PRIMARY KEY (user_id, post_id),
+                FOREIGN KEY(user_id) REFERENCES user (id) ON DELETE CASCADE,
+                FOREIGN KEY(post_id) REFERENCES forum_post (id) ON DELETE CASCADE
+            );
+            CREATE TABLE forum_post_dislike (
+                user_id INTEGER NOT NULL,
+                post_id INTEGER NOT NULL,
+                created_at DATETIME NOT NULL,
+                PRIMARY KEY (user_id, post_id),
+                FOREIGN KEY(user_id) REFERENCES user (id) ON DELETE CASCADE,
+                FOREIGN KEY(post_id) REFERENCES forum_post (id) ON DELETE CASCADE
+            );
+            CREATE TABLE forum_comment_like (
+                user_id INTEGER NOT NULL,
+                comment_id INTEGER NOT NULL,
+                created_at DATETIME NOT NULL,
+                PRIMARY KEY (user_id, comment_id),
+                FOREIGN KEY(user_id) REFERENCES user (id) ON DELETE CASCADE,
+                FOREIGN KEY(comment_id) REFERENCES forum_comment (id) ON DELETE CASCADE
+            );
+            CREATE TABLE forum_comment_dislike (
+                user_id INTEGER NOT NULL,
+                comment_id INTEGER NOT NULL,
+                created_at DATETIME NOT NULL,
+                PRIMARY KEY (user_id, comment_id),
+                FOREIGN KEY(user_id) REFERENCES user (id) ON DELETE CASCADE,
+                FOREIGN KEY(comment_id) REFERENCES forum_comment (id) ON DELETE CASCADE
+            );
             """
         )
         connection.execute(
@@ -128,6 +199,17 @@ def test_legacy_sqlite_forum_authors_migrate_to_anonymous_retention(
             "INSERT INTO forum_comment VALUES (?, ?, ?, ?, ?, ?, ?)",
             (1, 1, 1, None, "Keep legacy comment text.", timestamp, timestamp),
         )
+        for table_name, target_column in (
+            ("forum_post_like", "post_id"),
+            ("forum_post_dislike", "post_id"),
+            ("forum_comment_like", "comment_id"),
+            ("forum_comment_dislike", "comment_id"),
+        ):
+            connection.execute(
+                f"INSERT INTO {table_name} (user_id, {target_column}, created_at) "
+                "VALUES (?, ?, ?)",
+                (1, 1, timestamp),
+            )
         connection.commit()
     finally:
         connection.close()
@@ -142,6 +224,16 @@ def test_legacy_sqlite_forum_authors_migrate_to_anonymous_retention(
         }
     )
     with migrated_app.app_context():
+        startup_schema = inspect(db.engine)
+        startup_post_indexes = {
+            tuple(index["column_names"])
+            for index in startup_schema.get_indexes("forum_post")
+        }
+        assert ("image_filename",) in startup_post_indexes
+        assert ("video_filename",) in startup_post_indexes
+
+        database_service.ensure_forum_schema()
+        database_service.ensure_forum_schema()
         schema = inspect(db.engine)
         for table_name in ("forum_post", "forum_comment"):
             columns = {
@@ -156,12 +248,38 @@ def test_legacy_sqlite_forum_authors_migrate_to_anonymous_retention(
             )
             assert author_key["options"]["ondelete"].upper() == "SET NULL"
 
+        migrated_post_columns = {
+            column["name"] for column in schema.get_columns("forum_post")
+        }
+        assert {"image_filename", "video_filename"} <= migrated_post_columns
+        migrated_post_indexes = {
+            tuple(index["column_names"])
+            for index in schema.get_indexes("forum_post")
+        }
+        assert ("image_filename",) in migrated_post_indexes
+        assert ("video_filename",) in migrated_post_indexes
+
         assert db.session.get(ForumPost, 1).body == "Keep legacy post text."
         assert db.session.get(ForumComment, 1).body == "Keep legacy comment text."
+        for model in (
+            ForumPostLike,
+            ForumPostDislike,
+            ForumCommentLike,
+            ForumCommentDislike,
+        ):
+            assert model.query.count() == 1
         db.session.delete(db.session.get(User, 1))
         db.session.commit()
         assert db.session.get(ForumPost, 1).author_id is None
         assert db.session.get(ForumComment, 1).author_id is None
+        for model in (
+            ForumPostLike,
+            ForumPostDislike,
+            ForumCommentLike,
+            ForumCommentDislike,
+        ):
+            retained_reaction = model.query.one()
+            assert retained_reaction.user_id is None
         db.engine.dispose()
 
 
@@ -246,6 +364,141 @@ def test_legacy_postgresql_forum_authors_migrate_to_anonymous_retention(
         db.session.commit()
         assert db.session.get(ForumPost, post_id).author_id is None
         assert db.session.get(ForumComment, comment_id).author_id is None
+
+
+def test_legacy_postgresql_reactions_migrate_without_losing_rows(
+    app: Flask,
+) -> None:
+    """Replace legacy PostgreSQL reaction keys and retain deleted-user counts."""
+    with app.app_context():
+        if db.engine.dialect.name != "postgresql":
+            pytest.skip("PostgreSQL-only forum reaction migration coverage.")
+        author = _user("LegacyPostgresReactionAuthor")
+        reactor = _user("LegacyPostgresReactionActor")
+        db.session.add_all([author, reactor])
+        db.session.flush()
+        post = ForumPost(
+            author_id=author.id,
+            subject="Legacy PostgreSQL reactions",
+            body="Keep every reaction.",
+        )
+        db.session.add(post)
+        db.session.flush()
+        comment = ForumComment(
+            post_id=post.id,
+            author_id=author.id,
+            body="Reaction target",
+        )
+        db.session.add(comment)
+        db.session.flush()
+        db.session.add_all(
+            [
+                ForumPostLike(user_id=reactor.id, post_id=post.id),
+                ForumPostDislike(user_id=reactor.id, post_id=post.id),
+                ForumCommentLike(user_id=reactor.id, comment_id=comment.id),
+                ForumCommentDislike(user_id=reactor.id, comment_id=comment.id),
+            ]
+        )
+        db.session.commit()
+        reactor_id = reactor.id
+
+        schema = inspect(db.engine)
+        preparer = db.engine.dialect.identifier_preparer
+        targets = {
+            "forum_post_like": "post_id",
+            "forum_post_dislike": "post_id",
+            "forum_comment_like": "comment_id",
+            "forum_comment_dislike": "comment_id",
+        }
+        for table_name, target_column in targets.items():
+            quoted_table = preparer.quote(table_name)
+            for constraint in schema.get_unique_constraints(table_name):
+                if set(constraint["column_names"]) == {
+                    "user_id",
+                    target_column,
+                }:
+                    db.session.execute(
+                        text(
+                            f"ALTER TABLE {quoted_table} DROP CONSTRAINT "
+                            f"{preparer.quote(str(constraint['name']))}"
+                        )
+                    )
+            user_key = next(
+                foreign_key
+                for foreign_key in schema.get_foreign_keys(table_name)
+                if tuple(foreign_key["constrained_columns"]) == ("user_id",)
+            )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} DROP CONSTRAINT "
+                    f"{preparer.quote(str(user_key['name']))}"
+                )
+            )
+            primary_key = schema.get_pk_constraint(table_name)
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} DROP CONSTRAINT "
+                    f"{preparer.quote(str(primary_key['name']))}"
+                )
+            )
+            db.session.execute(
+                text(f"ALTER TABLE {quoted_table} DROP COLUMN id")
+            )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} "
+                    "ALTER COLUMN user_id SET NOT NULL"
+                )
+            )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} ADD CONSTRAINT "
+                    f"{preparer.quote(f'legacy_{table_name}_pkey')} "
+                    f"PRIMARY KEY (user_id, {preparer.quote(target_column)})"
+                )
+            )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} ADD CONSTRAINT "
+                    f"{preparer.quote(f'legacy_{table_name}_user_fk')} "
+                    'FOREIGN KEY (user_id) REFERENCES "user" (id) '
+                    "ON DELETE CASCADE"
+                )
+            )
+        db.session.commit()
+        db.session.remove()
+
+        database_service.ensure_forum_schema()
+        database_service.ensure_forum_schema()
+        migrated_schema = inspect(db.engine)
+        for table_name, target_column in targets.items():
+            columns = {
+                column["name"]: column
+                for column in migrated_schema.get_columns(table_name)
+            }
+            assert columns["user_id"]["nullable"] is True
+            assert tuple(
+                migrated_schema.get_pk_constraint(table_name)[
+                    "constrained_columns"
+                ]
+            ) == ("id",)
+            assert {"user_id", target_column} in [
+                set(constraint["column_names"])
+                for constraint in migrated_schema.get_unique_constraints(
+                    table_name
+                )
+            ]
+
+        db.session.delete(db.session.get(User, reactor_id))
+        db.session.commit()
+        for model in (
+            ForumPostLike,
+            ForumPostDislike,
+            ForumCommentLike,
+            ForumCommentDislike,
+        ):
+            retained_reaction = model.query.one()
+            assert retained_reaction.user_id is None
 
 
 def test_forum_schema_backfills_quota_ledgers_and_preserves_delete_history(
@@ -371,6 +624,62 @@ def test_forum_models_enforce_unique_dislikes(app: Flask) -> None:
         db.session.rollback()
 
 
+def test_forum_reactions_retain_multiple_deleted_users(app: Flask) -> None:
+    """Keep every anonymous count when several reacting accounts are deleted."""
+    with app.app_context():
+        author = _user("RetainedReactionAuthor")
+        reactors = [
+            _user("RetainedReactionOne"),
+            _user("RetainedReactionTwo"),
+        ]
+        db.session.add_all([author, *reactors])
+        db.session.flush()
+        post = ForumPost(
+            author_id=author.id,
+            subject="Retain anonymous reactions",
+            body="Body",
+        )
+        db.session.add(post)
+        db.session.flush()
+        comment = ForumComment(
+            post_id=post.id,
+            author_id=author.id,
+            body="Target comment",
+        )
+        db.session.add(comment)
+        db.session.flush()
+        for reactor in reactors:
+            db.session.add_all(
+                [
+                    ForumPostLike(user_id=reactor.id, post_id=post.id),
+                    ForumPostDislike(user_id=reactor.id, post_id=post.id),
+                    ForumCommentLike(
+                        user_id=reactor.id,
+                        comment_id=comment.id,
+                    ),
+                    ForumCommentDislike(
+                        user_id=reactor.id,
+                        comment_id=comment.id,
+                    ),
+                ]
+            )
+        db.session.commit()
+
+        for reactor in reactors:
+            db.session.delete(reactor)
+        db.session.commit()
+
+        for model in (
+            ForumPostLike,
+            ForumPostDislike,
+            ForumCommentLike,
+            ForumCommentDislike,
+        ):
+            retained_rows = model.query.all()
+            assert len(retained_rows) == 2
+            assert all(row.user_id is None for row in retained_rows)
+
+
 @pytest.mark.parametrize(
     ("subject", "body"),
     [
@@ -398,6 +707,29 @@ def test_forum_post_database_constraints_reject_invalid_text(
         # constraint is ever evaluated. Both mean the same thing: invalid
         # content was rejected.
         with pytest.raises((IntegrityError, DataError)):
+            db.session.commit()
+        db.session.rollback()
+
+
+def test_forum_post_database_rejects_image_and_video_together(
+    app: Flask,
+) -> None:
+    """Keep the one-attachment rule intact below the HTTP validation layer."""
+    with app.app_context():
+        author = _user("SingleMediaConstraintAuthor")
+        db.session.add(author)
+        db.session.flush()
+        db.session.add(
+            ForumPost(
+                author_id=author.id,
+                subject="Only one media attachment",
+                body="The database must reject an image and video together.",
+                image_filename="a" * 32 + ".png",
+                video_filename="b" * 32 + ".mp4",
+            )
+        )
+
+        with pytest.raises(IntegrityError):
             db.session.commit()
         db.session.rollback()
 

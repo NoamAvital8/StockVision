@@ -14,8 +14,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from website import create_app, db
 from website.forum_models import (
     ForumComment,
+    ForumCommentDislike,
     ForumCommentLike,
     ForumPost,
+    ForumPostDislike,
     ForumPostLike,
 )
 from website.models import (
@@ -57,7 +59,8 @@ def test_account_page_requires_login_and_explains_permanent_deletion(
     assert response.headers["Cache-Control"] == "no-store"
     assert "מחיקת החשבון לצמיתות" in html
     assert "AccountPage" in html
-    assert "חשבון שנמחק" in html
+    assert "הלייקים והדיסלייקים" in html
+    assert "משתמש שנמחק" in html
 
 
 @pytest.mark.parametrize(
@@ -231,14 +234,16 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
     :param app: Isolated application with two users and connected records.
     :param client: Client used first by the deleting user and then an admin.
     :return: Nothing. Login rejection, anonymization, retained content/images,
-        removed reactions, administrative closure, and identity reuse are all
+        retained anonymous reactions, administrative closure, and identity reuse are all
         asserted.
     """
     deleting_user = create_user(app, "DeleteComplete")
     administrator = create_user(app, "DeleteReviewAdmin")
     upload_path = Path(app.config["FORUM_UPLOAD_DIR"])
     image_filename = "a" * 32 + ".png"
+    video_filename = "b" * 32 + ".mp4"
     (upload_path / image_filename).write_bytes(b"test image bytes")
+    (upload_path / video_filename).write_bytes(b"test video bytes")
 
     with app.app_context():
         admin_record = AdminUser(
@@ -256,6 +261,12 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
             body="Keep this discussion to preserve the community history.",
             image_filename=image_filename,
         )
+        retained_video_post = ForumPost(
+            author_id=deleting_user.id,
+            subject="Deleted account video discussion remains",
+            body="Keep the separately validated video attachment too.",
+            video_filename=video_filename,
+        )
         surviving_post = ForumPost(
             author_id=administrator.id,
             subject="Surviving discussion",
@@ -271,6 +282,7 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
                 admin_record,
                 managed_symbol,
                 retained_post,
+                retained_video_post,
                 surviving_post,
                 support_report,
                 Watchlist(user_id=deleting_user.id, stock_symbol="AAPL"),
@@ -303,10 +315,19 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
                     user_id=deleting_user.id,
                     comment_id=other_comment.id,
                 ),
+                ForumPostDislike(
+                    user_id=deleting_user.id,
+                    post_id=retained_post.id,
+                ),
+                ForumCommentDislike(
+                    user_id=deleting_user.id,
+                    comment_id=deleted_user_comment.id,
+                ),
             ]
         )
         db.session.commit()
         retained_post_id = retained_post.id
+        retained_video_post_id = retained_video_post.id
         surviving_post_id = surviving_post.id
         other_comment_id = other_comment.id
         retained_anonymous_comment_id = deleted_user_comment.id
@@ -334,6 +355,7 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
     assert failed_login.status_code == 401
     assert client.get("/account").status_code == 302
     assert (upload_path / image_filename).exists()
+    assert (upload_path / video_filename).exists()
     with app.app_context():
         assert db.session.get(User, deleting_user.id) is None
         retained_report = db.session.get(BugReport, report_id)
@@ -343,6 +365,10 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
             "Keep this report after deleting my account."
         )
         retained_post = db.session.get(ForumPost, retained_post_id)
+        retained_video_post = db.session.get(
+            ForumPost,
+            retained_video_post_id,
+        )
         retained_comment = db.session.get(
             ForumComment,
             retained_anonymous_comment_id,
@@ -351,14 +377,23 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
         assert retained_post is not None
         assert retained_post.author_id is None
         assert retained_post.image_filename == image_filename
+        assert retained_video_post is not None
+        assert retained_video_post.author_id is None
+        assert retained_video_post.video_filename == video_filename
         assert db.session.get(ForumPost, surviving_post_id) is not None
         assert retained_comment is not None
         assert retained_comment.author_id is None
         assert active_author_comment is not None
         assert active_author_comment.author_id == administrator.id
         assert ForumComment.query.count() == 2
-        assert ForumPostLike.query.count() == 1
-        assert ForumCommentLike.query.count() == 0
+        assert ForumPostLike.query.count() == 2
+        assert ForumCommentLike.query.count() == 1
+        assert ForumPostDislike.query.count() == 1
+        assert ForumCommentDislike.query.count() == 1
+        assert ForumPostLike.query.filter_by(user_id=None).count() == 1
+        assert ForumCommentLike.query.filter_by(user_id=None).count() == 1
+        assert ForumPostDislike.query.one().user_id is None
+        assert ForumCommentDislike.query.one().user_id is None
         assert Watchlist.query.filter_by(user_id=deleting_user.id).count() == 0
         assert db.session.get(ManagedSymbol, "DELT").added_by_user_id is None
         assert AdminUser.query.one().added_by_user_id is None
@@ -373,9 +408,9 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
     assert "Deleted account discussion remains" in forum_index_html
     assert "Keep this discussion to preserve the community history." in retained_post_html
     assert "Keep this comment but anonymize its deleted author." in surviving_post_html
-    assert "חשבון שנמחק" in forum_index_html
-    assert "חשבון שנמחק" in retained_post_html
-    assert "חשבון שנמחק" in surviving_post_html
+    assert "משתמש שנמחק" in forum_index_html
+    assert "משתמש שנמחק" in retained_post_html
+    assert "משתמש שנמחק" in surviving_post_html
     assert "DeleteComplete" not in forum_index_html
     assert "DeleteComplete" not in retained_post_html
     assert "DeleteComplete" not in surviving_post_html
@@ -391,13 +426,19 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
         ).one()
         assert replacement_user.username == "DeleteComplete"
         assert db.session.get(BugReport, report_id).user_id is None
+        assert ForumPostLike.query.filter_by(
+            post_id=surviving_post_id
+        ).one().user_id is None
+        assert ForumCommentLike.query.filter_by(
+            comment_id=other_comment_id
+        ).one().user_id is None
 
     client.post("/logout")
     login_as(client, "DeleteReviewAdmin")
     admin_page = client.get("/admin/")
     admin_html = admin_page.get_data(as_text=True)
     assert admin_page.status_code == 200
-    assert "חשבון שנמחק" in admin_html
+    assert "משתמש שנמחק" in admin_html
     assert "DeleteComplete" not in admin_html
     assert "deletecomplete@example.com" not in admin_html
 
@@ -413,6 +454,7 @@ def test_account_deletion_blocks_login_and_retains_anonymous_history(
         assert retained_report.resolution_note == "Closed after account removal."
         assert NotificationEvent.query.count() == 0
     (upload_path / image_filename).unlink(missing_ok=True)
+    (upload_path / video_filename).unlink(missing_ok=True)
 
 
 def test_account_deletion_database_failure_returns_503_and_rolls_back(

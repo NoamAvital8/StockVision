@@ -406,9 +406,77 @@ def test_registration_page_renders_public_widget_and_restrictive_csp(
     assert 'data-sitekey="test-public-site-key"' in html
     assert 'data-action="register"' in html
     assert 'data-appearance="always"' in html
+    assert 'data-callback="stockvisionTurnstileSuccess"' in html
+    assert 'data-error-callback="stockvisionTurnstileError"' in html
+    assert 'data-expired-callback="stockvisionTurnstileExpired"' in html
+    assert 'data-timeout-callback="stockvisionTurnstileTimeout"' in html
+    assert "/static/js/register_turnstile.js" in html
+    assert 'id="human-check-status"' in html
+    assert 'disabled aria-disabled="true"' in html
     assert "test-secret-key" not in html
     assert "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com" in csp
     assert "frame-src 'self' https://challenges.cloudflare.com" in csp
+
+
+def test_turnstile_client_script_gates_submission_and_handles_failures(
+    client: FlaskClient,
+) -> None:
+    """The local controller exposes every widget callback and submit guard."""
+    response = client.get("/static/js/register_turnstile.js")
+    script = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "stockvisionTurnstileSuccess" in script
+    assert "stockvisionTurnstileError" in script
+    assert "stockvisionTurnstileExpired" in script
+    assert "stockvisionTurnstileTimeout" in script
+    assert 'form.addEventListener("submit"' in script
+    assert "event.preventDefault()" in script
+    assert 'input[name="cf-turnstile-response"]' in script
+
+
+def test_misconfigured_turnstile_disables_registration_submission(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Enabled verification without keys cannot render or submit a widget."""
+    app.config.update(
+        TURNSTILE_ENABLED=True,
+        TURNSTILE_TEST_MODE=False,
+        TURNSTILE_SITE_KEY="",
+        TURNSTILE_SECRET_KEY="",
+    )
+
+    response = client.get("/register")
+    html = response.get_data(as_text=True)
+    submit_tag = html.split('id="registration-submit"', 1)[1].split(
+        "</button>", 1
+    )[0]
+
+    assert response.status_code == 200
+    assert "בדיקת האבטחה אינה זמינה כרגע" in html
+    assert "https://challenges.cloudflare.com/turnstile/v0/api.js" not in html
+    assert "/static/js/register_turnstile.js" not in html
+    assert "disabled" in submit_tag
+
+
+def test_disabled_turnstile_leaves_registration_submit_available(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Explicitly disabled local verification does not leave a disabled form."""
+    app.config["TURNSTILE_ENABLED"] = False
+
+    response = client.get("/register")
+    html = response.get_data(as_text=True)
+    submit_tag = html.split('id="registration-submit"', 1)[1].split(
+        "</button>", 1
+    )[0]
+
+    assert response.status_code == 200
+    assert "cf-turnstile" not in html
+    assert "/static/js/register_turnstile.js" not in html
+    assert "disabled" not in submit_tag
 
 
 def test_official_dummy_keys_require_explicit_test_mode(app: Flask) -> None:
@@ -435,6 +503,40 @@ def test_official_dummy_keys_require_explicit_test_mode(app: Flask) -> None:
     app.config["TURNSTILE_TEST_MODE"] = True
     with app.app_context():
         assert human_verification_service.turnstile_configuration_is_ready()
+
+
+def test_official_dummy_mode_accepts_cloudflare_test_claims(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Official dummy success claims do not use production action or hostname.
+
+    Cloudflare documents the dummy response as ``action: test`` and
+    ``hostname: localhost``. Explicit test mode with a validated official pair
+    accepts that response, while the existing production-mode tests continue
+    to require the configured action and hostname.
+    """
+    app.config.update(
+        TURNSTILE_ENABLED=True,
+        TURNSTILE_TEST_MODE=True,
+        TURNSTILE_SITE_KEY="1x00000000000000000000AA",
+        TURNSTILE_SECRET_KEY="1x0000000000000000000000000000000AA",
+        TURNSTILE_EXPECTED_ACTION="register",
+        TURNSTILE_EXPECTED_HOSTNAME="stockvision.example",
+        TURNSTILE_TIMEOUT_SECONDS=2,
+    )
+    install_provider_response(
+        monkeypatch,
+        FakeProviderResponse(
+            provider_payload(action="test", hostname="localhost")
+        ),
+    )
+
+    with app.app_context():
+        human_verification_service.verify_turnstile_token(
+            "XXXX.DUMMY.TOKEN.XXXX",
+            "127.0.0.1",
+        )
 
 
 def test_turnstile_test_mode_rejects_non_dummy_credentials(app: Flask) -> None:

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import date
 from pathlib import Path
 
 from docx import Document
@@ -70,10 +69,10 @@ RISKS = [
         "residual": (3, 3), "owner": "DevOps", "evidence": "baseline load and multiprocess startup tests",
     },
     {
-        "id": "R07", "category": "Scalability", "scenario": "Process-local rate-limit counters diverge after horizontal web scaling, allowing distributed spam.",
-        "initial": (4, 4), "controls": "Route limits exist for local/single-process use; per-user and per-IP keys; global request-size cap.",
-        "detect": "Rate-limit hits versus traffic volume and delivery volume by identity/IP.", "recover": "Before scaling, configure a shared Redis-backed limiter; block abusive sources; invalidate compromised sessions.",
-        "residual": (3, 4), "owner": "DevOps / Security", "evidence": "web-security and forum rate-limit tests",
+        "id": "R07", "category": "Rate limiting & proxy", "scenario": "Process-local counters diverge after horizontal scaling, or an incorrect trusted-proxy-hop setting lets clients spoof identity or collapses many visitors onto one IP.",
+        "initial": (4, 4), "controls": "Independent user and IP limits for authenticated mutations; HMAC-pseudonymized submitted-identity and IP keys for registration; TRUSTED_PROXY_HOPS defaults to zero and is validated from 0 to 10.",
+        "detect": "Rate-limit hits versus request/send volume by identity and IP; forwarded/client-IP distribution; unexpected concentration or churn.", "recover": "Set the exact verified proxy-hop count; remove untrusted forwarding; block abusive sources; move limiter state to a shared store before adding replicas.",
+        "residual": (3, 4), "owner": "DevOps / Security", "evidence": "authentication, web-security and forum user/IP limit tests",
     },
     {
         "id": "R08", "category": "Scalability", "scenario": "Unbounded queries, deep forum threads, or poor indexing increase database latency and contention.",
@@ -83,15 +82,15 @@ RISKS = [
     },
     {
         "id": "R09", "category": "Spam & cost", "scenario": "Automated registration, reset, forum, notification, or report requests create email/push/provider cost and user spam.",
-        "initial": (4, 4), "controls": "Server-validated Turnstile before email queueing; cooldowns; bounded queue; every-write route limits; shared reaction limit; verified ownership; 5-open-support, 10-rule and durable forum caps; event idempotency.",
+        "initial": (4, 4), "controls": "Turnstile ready/success/expiry/error callbacks and submit gating; server verification before user/email creation; fail-closed checked-in defaults and production dummy-key guard; cooldowns; bounded queue; user/identity plus IP limits; durable forum/support/rule caps; event idempotency.",
         "detect": "Requests and sends per account/IP; throttle rows; duplicate/idempotency conflict rate; proxy/client-IP distribution.", "recover": "Block/throttle source; configure an exact trusted proxy-hop policy before reverse-proxy deployment; disable affected channel; purge only confirmed malicious pending work; preserve audit evidence.",
         "residual": (2, 4), "owner": "Security / Backend", "evidence": "recovery, security, notification and forum tests",
     },
     {
-        "id": "R10", "category": "Spam & cost", "scenario": "Huge payloads, wrong input types, or future uploads consume memory/storage or reach unsafe parsers.",
-        "initial": (3, 4), "controls": "Global/request-specific size caps; type checks before string operations; Pillow content/pixel verification; random stored image names; controlled 4xx/503 responses.",
-        "detect": "413/400/422 rates, request bytes, memory spikes.", "recover": "Reject before parsing/storage; lower endpoint-specific caps; quarantine future media through a scanning pipeline.",
-        "residual": (1, 3), "owner": "Backend / Security", "evidence": "bug-report, forum and web-security tests",
+        "id": "R10", "category": "Media parser safety", "scenario": "A malformed or adversarial image/video exploits a native parser or exhausts CPU, memory, descriptors, packets, or decoded frames.",
+        "initial": (4, 5), "controls": "One image XOR one MP4; 1 MiB and 30-second video caps; MP4 signature; H.264 yuv420p/yuvj420p with optional AAC only; stream/resolution/rate/channel/packet/frame limits; full decode in a timed single-thread subprocess with minimal environment, file-only protocol allowlist and OS resource bounds.",
+        "detect": "400/413/422/503 rates, probe timeout/crash, resource alarms and parser dependency advisories.", "recover": "Reject and remove quarantine files; disable video upload while investigating; patch PyAV/FFmpeg; rebuild the web image; retain the original sample only in a controlled security environment.",
+        "residual": (2, 4), "owner": "Backend / Security", "evidence": "forum video service, malformed-media and subprocess-bound tests",
     },
     {
         "id": "R11", "category": "Security", "scenario": "A Flask, SMTP, VAPID, database, or testing credential is committed, logged, reused, or stolen.",
@@ -113,9 +112,9 @@ RISKS = [
     },
     {
         "id": "R14", "category": "Security", "scenario": "A vulnerable or compromised Python/base-image dependency enters a build.",
-        "initial": (3, 5), "controls": "Split minimal images; fixed major image version; pip dependency checks; CI rebuilds; non-root runtime.",
-        "detect": "Dependency/image scanning, release advisories, SBOM/version review.", "recover": "Pin patched versions; rebuild from trusted bases; rotate secrets if compromise is plausible; redeploy after tests.",
-        "residual": (3, 4), "owner": "DevOps / Security", "evidence": "CI pip-check/non-root/model-load jobs",
+        "initial": (3, 5), "controls": "Split minimal images; fixed major image version; PyAV constrained to compatible 18.x; pip dependency checks; CI rebuilds; non-root runtime; parser work isolated from the Flask process.",
+        "detect": "PyAV/FFmpeg and base-image advisories, dependency/image scan, SBOM and version review.", "recover": "Pin a patched compatible release; temporarily disable video; rebuild from trusted bases; rotate secrets if compromise is plausible; redeploy only after media and architecture tests.",
+        "residual": (3, 4), "owner": "DevOps / Security", "evidence": "dependency manifests, CI pip-check/non-root/model-load and video-probe tests",
     },
     {
         "id": "R15", "category": "Persistence", "scenario": "Volume loss, operator error, corruption, or ransomware destroys accounts, forum content, watchlists, or outbox data.",
@@ -142,10 +141,10 @@ RISKS = [
         "residual": (3, 3), "owner": "ML / Backend", "evidence": "BUY transition and publication lifecycle tests",
     },
     {
-        "id": "R19", "category": "Forum", "scenario": "Forum spam, malicious markup, reply misdirection, or deletion removes another user's discussion context.",
-        "initial": (4, 3), "controls": "Escaping; image/content validation; auth/ownership; route plus shared-reaction limits; durable discussion/comment caps; same-post parents; cascade/leaf deletion rules; self-notification suppression.",
-        "detect": "Moderation reports, 4xx/429 rates, abnormal post/comment/like volume.", "recover": "Remove abusive author-owned content via controlled moderation; suspend accounts; preserve evidence; tighten limits.",
-        "residual": (2, 3), "owner": "Product / Backend", "evidence": "forum model and integration tests",
+        "id": "R19", "category": "Forum moderation & retention", "scenario": "Abusive content remains available, an unauthorized deletion removes another user's context, or anonymized retained activity exposes former identity or becomes impossible to moderate.",
+        "initial": (4, 4), "controls": "Escaping and media/content validation; auth/ownership; administrators may delete any post/comment; deleting a non-leaf comment promotes direct replies to root comments through ON DELETE SET NULL; posts/comments/reports/reactions retained with NULL ownership and exact משתמש שנמחק label; private identity data deleted.",
+        "detect": "Forum reports and admin review; 401/403/404/429 trends; abnormal activity; privacy regression checks for former username/email.", "recover": "Administratively remove abusive content; suspend active accounts; preserve necessary incident evidence; correct anonymization/migration; notify affected users when required.",
+        "residual": (3, 3), "owner": "Product / Backend / Privacy", "evidence": "admin moderation, account deletion, retained-reaction and migration tests",
     },
     {
         "id": "R20", "category": "Model & data", "scenario": "Market regime/data drift, bad source data, or model/version mismatch makes scores misleading.",
@@ -164,6 +163,18 @@ RISKS = [
         "initial": (4, 5), "controls": "CI on push/PR; full tests; three-image build/start/persistence checks; health endpoints; documented stop/restart.",
         "detect": "CI status, deployment health/readiness, logs; centralized production alerts are not yet configured.", "recover": "Block release on failed CI; redeploy last known-good images; restore DB only when required; conduct incident review.",
         "residual": (3, 5), "owner": "DevOps / Project lead", "evidence": "GitHub Actions; Azure deploy/rollback/monitoring drills open",
+    },
+    {
+        "id": "R23", "category": "Malware", "scenario": "A syntactically valid forum video contains known or unknown malicious content even though the application never intentionally executes it.",
+        "initial": (4, 4), "controls": "Strict MP4/codec/profile validation and full decode; random storage names; referenced-only serving; optional private ClamAV INSTREAM scan; scanner failures fail closed whenever configured or required.",
+        "detect": "ClamAV result/readiness, upload rejection patterns, dependency and endpoint security alerts.", "recover": "Disable uploads or require the scanner; quarantine/delete affected files; update signatures; investigate referenced posts and access logs; notify affected users if evidence warrants.",
+        "residual": (3, 4), "owner": "Security / DevOps", "evidence": "scanner protocol, fail-closed and media-validation tests; no claim of virus-free content",
+    },
+    {
+        "id": "R24", "category": "Media storage", "scenario": "Forum media or quarantine/orphan files exhaust the upload volume, are lost independently of PostgreSQL, or become inconsistent with post references.",
+        "initial": (4, 3), "controls": "Per-video 1 MiB cap; forum creation budgets; dedicated persistent forum-uploads volume; random names and atomic publication; post deletion cleanup; referenced-only serving; startup reconciliation of stale quarantine and unreferenced videos after a grace period.",
+        "detect": "Volume capacity/inode alerts, upload failure rate, orphan/reconciliation counts and database-to-file inventory checks.", "recover": "Stop uploads before exhaustion; expand or restore the volume; reconcile against database references; delete only verified stale/unreferenced files; document media backup and retention policy.",
+        "residual": (2, 3), "owner": "DevOps / Backend", "evidence": "forum media cleanup, serving-reference and reconciliation tests",
     },
 ]
 
@@ -250,7 +261,7 @@ def set_repeat_section_header(section) -> None:
     p = right.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     p.paragraph_format.space_after = Pt(0)
-    run = p.add_run("v1.1  •  24 AUG 2026")
+    run = p.add_run("v1.2  •  25 AUG 2026")
     run.font.name = "Aptos"
     run.font.size = Pt(8.5)
     run.font.color.rgb = RGBColor.from_string("D8E5EE")
@@ -403,9 +414,9 @@ def create_report() -> Path:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     doc = Document()
     doc.core_properties.title = "StockVision Backend Risk Management"
-    doc.core_properties.subject = "Availability, scalability, spam/cost, security, persistence and operational recovery"
+    doc.core_properties.subject = "Availability, scalability, media security, moderation, persistence and operational recovery"
     doc.core_properties.author = "StockVision project team"
-    doc.core_properties.keywords = "StockVision, backend, risk management, Docker, PostgreSQL, security"
+    doc.core_properties.keywords = "StockVision, backend, risk management, Docker, PostgreSQL, PyAV, ClamAV, moderation, privacy"
     doc.core_properties.comments = "No credentials or private production data are included."
 
     styles = doc.styles
@@ -449,7 +460,7 @@ def create_report() -> Path:
     p = mast.cell(0, 1).paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     p.paragraph_format.space_after = Pt(0)
-    r = p.add_run("COURSE DELIVERABLE\n24 AUGUST 2026")
+    r = p.add_run("COURSE DELIVERABLE\n25 AUGUST 2026")
     r.font.name = "Aptos"
     r.font.size = Pt(8.5)
     r.font.color.rgb = RGBColor.from_string("D9E7EF")
@@ -483,13 +494,13 @@ def create_report() -> Path:
 
     doc.add_paragraph().paragraph_format.space_after = Pt(28)
     add_body(doc, "Scope. Availability and redundancy, scalability and concurrency, spam/cost exposure, security boundaries, persistent-data safety, feature correctness, operational abuse, and recovery.", bold_lead="Scope.")
-    add_body(doc, "System baseline. Flask web image with cached real homepage data, separate prediction-worker image, PostgreSQL 17, durable notification outbox, Turnstile-verified registration, verified-account email, Web Push, support workflow, and threaded forum.", bold_lead="System baseline.")
+    add_body(doc, "System baseline. Flask web image with cached real homepage data and constrained forum media handling, separate prediction-worker image, PostgreSQL 17, durable notification outbox, callback-gated and server-verified Turnstile registration, verified-account email, Web Push, support workflow, administrator moderation, and threaded forum with anonymized retained activity.", bold_lead="System baseline.")
 
     doc.add_paragraph().paragraph_format.space_after = Pt(42)
     cover_table = doc.add_table(rows=4, cols=2)
     cover_table.alignment = WD_TABLE_ALIGNMENT.LEFT
     labels = ["Document owner", "Version / status", "Assessment date", "Classification"]
-    values = ["StockVision project team", "1.1 / implementation baseline", "24 August 2026", "Course project • no credentials"]
+    values = ["StockVision project team", "1.2 / implementation baseline", "25 August 2026", "Course project • no credentials"]
     for index, (label, value) in enumerate(zip(labels, values)):
         cover_table.cell(index, 0).text = label.upper()
         cover_table.cell(index, 1).text = value
@@ -508,11 +519,11 @@ def create_report() -> Path:
     add_callout(
         doc,
         "Decision",
-        "The implemented controls are appropriate for a local/course deployment and materially reduce notification, forum and isolation risks. Public production release is not approved until the seven residual HIGH risks have owners, dates and verified treatments—especially backup/restore, secret rotation, shared rate limiting, dependency scanning, model monitoring, production observability and deployment rollback.",
+        "The implemented controls are appropriate for a local/course deployment and materially reduce notification, forum, media and isolation risks. Public production release is not approved until every residual HIGH risk has an owner, date and verified treatment—especially backup/restore, secret rotation, shared rate limiting and proxy validation, native dependency scanning, malware controls, model monitoring, production observability and deployment rollback.",
         PALE_GOLD,
     )
     add_body(doc, "The architecture now separates client-facing HTTP, live prediction work and persistent data into three images. Only the web service publishes a port. Stateful operations use PostgreSQL transactions; notifications use an event/outbox model so provider failure is recoverable rather than coupled to the request that caused an event.")
-    add_body(doc, "The most important remaining risks are operational rather than missing feature logic: there is one PostgreSQL instance, local rate limiting is process-scoped, production backups/monitoring are not yet exercised, testing credentials must be rotated before exposure, automated Azure deployment is intentionally absent, and model drift is not centrally monitored.")
+    add_body(doc, "The most important remaining risks are operational: there is one PostgreSQL instance; rate-limit state is process-scoped; the PyAV/FFmpeg media parser and optional antivirus service require patching and monitoring; database and forum-media backup/restore are not yet exercised; testing credentials must be rotated before exposure; automated Azure deployment is intentionally absent; and model drift is not centrally monitored.")
 
     initial_high = sum(1 for risk in RISKS if rating(risk["initial"][0] * risk["initial"][1])[0] == "HIGH")
     residual_high = sum(1 for risk in RISKS if rating(risk["residual"][0] * risk["residual"][1])[0] == "HIGH")
@@ -543,6 +554,8 @@ def create_report() -> Path:
         "Rotate all testing credentials and verify that no secret is present in reachable Git history, images, logs, or documentation.",
         "Use managed PostgreSQL or documented replication plus encrypted, immutable backups; complete a timed restore drill.",
         "Move rate-limit state to a shared store before adding web replicas, then load-test expected and abusive traffic.",
+        "Validate the exact reverse-proxy hop count and forwarded-header boundary in the target environment; retain the secure zero-hop default otherwise.",
+        "For public video upload, operate a private monitored ClamAV service in required mode, update signatures, monitor the upload volume and keep PyAV/FFmpeg patched.",
         "Add centralized metrics/alerts for availability, snapshot age, outbox age/failures, security anomalies and resource capacity.",
         "Add a gated Azure deployment/rollback job, trusted TLS, environment approvals, image/dependency scanning and a known-good rollback exercise.",
         "Validate Web Push on supported phone/browser combinations and monitor prediction/data drift before relying on signals.",
@@ -555,7 +568,7 @@ def create_report() -> Path:
         ("Purpose", "Meet the course backend risk-assessment requirement and define actionable production controls."),
         ("In scope", "Web, prediction worker, PostgreSQL, SMTP/Web Push, notifications, forum, CI and operating procedures."),
         ("Out of scope", "Broker execution, financial advice, cloud-provider contract selection and formal penetration-test certification."),
-        ("Evidence baseline", "Implementation and automated tests on branch forum-code, plus isolated Docker and real test-mail smoke checks."),
+        ("Evidence baseline", "Implementation and automated evidence from the main working tree as of 25 August 2026, plus separately recorded Docker, browser and provider smoke checks."),
         ("Review trigger", "Before public deployment; after material architecture/security change; after an incident; at least each project release."),
         ("Risk owner rule", "The named role accepts the residual risk or supplies a dated treatment and evidence."),
     ]
@@ -610,9 +623,9 @@ def create_report() -> Path:
     add_heading(doc, "Critical assets", 2)
     for item in (
         "Account identity: password hashes, verification/reset token hashes, session state and email address.",
-        "Private user data: watchlists, price rules, push subscriptions, forum authorship/likes, support reports and administrator resolution notes.",
+        "Private user data: watchlists, price rules, push subscriptions, active forum authorship and support reports; after account deletion, shared forum/report/reaction activity is retained with NULL ownership and the exact display label משתמש שנמחק.",
         "Integrity state: managed symbol catalog, last observed prices, BUY transition state, event and delivery idempotency keys.",
-        "Availability state: PostgreSQL data, prediction snapshot/model artifacts, delivery backlog and configuration.",
+        "Availability state: PostgreSQL data, persistent forum-upload volume, prediction snapshot/model artifacts, delivery backlog and configuration.",
         "Secrets: Flask signing key, database password, SMTP app password, VAPID private key and deployment credentials.",
     ):
         add_bullet(doc, item)
@@ -660,6 +673,7 @@ def create_report() -> Path:
         ("PostgreSQL", "Readiness 503; stateful actions unavailable", "Volume/backup is authoritative", "Restart or restore to replacement; validate schema", "RPO/RTO must be approved after restore drill"),
         ("SMTP / Push", "Request succeeds only after event is committed; delivery may be delayed", "Outbox records pending/retrying/failed state", "Provider/config fix; retry; re-subscribe endpoint", "No duplicate logical event; dispatcher tests"),
         ("Market provider", "Last real data is labeled stale, or unavailable before first success", "No fabricated homepage number or partial prediction snapshot", "Retry later/change provider config; model remains isolated", "Cache/failure tests; age alert planned"),
+        ("Forum media scanner", "When configured or required, readiness fails and new videos are rejected", "Quarantine is not published; existing referenced media remains", "Restore private ClamAV/signatures or disable video until the policy is satisfied", "Fail-closed scanner and media tests"),
         ("Deployment", "Old release remains until checks pass", "DB backup precedes destructive migration", "Redeploy known-good images; restore only if migration changed data", "Automated rollback drill open"),
     ]
     for values in recovery_rows:
@@ -677,6 +691,7 @@ def create_report() -> Path:
         "Use automated encrypted PostgreSQL backups stored outside the service host/volume, with retention and deletion protection.",
         "Perform a scheduled restore into an isolated replacement database, validate required tables/invariants and measure elapsed time.",
         "Back up before migrations; retain image/version and migration identifiers needed to reconstruct a compatible release.",
+        "Define a separate backup, restore, retention and integrity policy for the persistent forum-uploads volume; PostgreSQL rows alone cannot restore attached media.",
         "After restore, reconcile notification-event/delivery states to avoid missing or blindly duplicating external messages.",
     ):
         add_bullet(doc, item)
@@ -691,7 +706,7 @@ def create_report() -> Path:
         ("Prediction", "Separate worker; atomic publication; one logical snapshot writer", "Coordinate leader/partition if replicas are introduced", "Duplicate publisher/failover exercise"),
         ("Notifications", "Durable outbox, idempotency, claim/retry/backoff", "Scale dispatcher consumers against DB locks/provider quotas", "Backlog drain and provider outage test"),
         ("PostgreSQL", "Transactions, constraints, health gate, persistent volume", "Tune pool/indexes; managed HA for public use", "Slow-query, failover and restore tests"),
-        ("Forum", "Length/type/image validation, escaping, auth, route/shared-reaction limits, durable 10/24h discussion and 10/user/thread comment caps", "Paginate and add moderation/object storage before large audience", "Large-thread, image-capacity and moderation tests"),
+        ("Forum", "Length/type validation, image XOR constrained video, referenced-only serving, escaping, auth, user/IP and shared-reaction limits, durable creation caps, admin moderation", "Use shared limiter/object storage or managed volume before large audience", "Large-thread, media-capacity, parser and moderation tests"),
     ]
     for values in scale_rows:
         row = scale.add_row()
@@ -705,7 +720,8 @@ def create_report() -> Path:
         "Rapid/random clicks: prove unique constraints, CSRF, idempotency and transactions prevent duplicate or cross-owner effects.",
         "Abort mid-service: terminate web/worker during a committed event and show durable delivery can resume; abort before commit and show no partial state.",
         "Mass request spam: verify shared rate limits, provider quota protection, bounded queues and cost alerts once production infrastructure exists.",
-        "Wrong types and huge bodies: return controlled 4xx before persistence/provider calls; current post images have size/type/content/pixel/path checks, while future media types require their own scanning/storage controls.",
+        "Wrong types and huge bodies: return controlled 4xx before persistence/provider calls; images retain type/content/pixel/path checks, while MP4 video is limited to 1 MiB/30 seconds and must pass strict profile checks and a bounded full decode before publication.",
+        "Hostile media: exercise corrupt headers, unsupported streams/codecs, decoder timeout/crash, packet/frame bombs, scanner detection/unavailability and stale quarantine/orphan reconciliation without claiming that accepted content is virus-free.",
     ):
         add_bullet(doc, item)
 
@@ -719,7 +735,8 @@ def create_report() -> Path:
         ("Request integrity", "CSRF, POST-only mutation, authentication and owner checks", "Central auth/security alerts and periodic penetration test"),
         ("Browser safety", "Escaping, secure cookie flags, security headers, safe redirects", "Trusted HTTPS, CSP review, mobile/browser acceptance"),
         ("Persistent integrity", "PostgreSQL transactions, constraints, schema readiness, public-only seed import", "Managed HA, backup/restore, migration staging and audit retention"),
-        ("Dependency trust", "Split/non-root images and pip checks", "Lock hashes/SBOM, dependency and image scanning, signed provenance"),
+        ("Media isolation", "Quarantine, strict MP4 profile, bounded full-decode subprocess, minimal environment, file-only protocol, resource limits and referenced-only serving", "Private required antivirus, parser patch SLA and stronger OS/container sandbox if exposure grows"),
+        ("Dependency trust", "Split/non-root images, constrained PyAV 18.x and pip checks", "Lock hashes/SBOM, PyAV/FFmpeg and image scanning, signed provenance"),
     ]
     for values in security_rows:
         row = security.add_row()
@@ -741,6 +758,9 @@ def create_report() -> Path:
         ("Removed stock cleans affected state", "Single transaction; per-owner event then delete", "Rollback complete removal on queue failure", "symbol deactivation lifecycle"),
         ("Correct forum recipient", "Direct post versus immediate parent author; self suppression", "No notification for unrelated nested reply", "forum integration tests"),
         ("Forum creation budgets", "Durable per-user discussion/comment ledgers plus owner-row locking", "429 with no post/comment/event; deletion cannot reset count", "forum quota, deletion and isolation tests"),
+        ("Forum media publication", "Image XOR MP4; quarantine; strict H.264/AAC profile; bounded full decode; atomic final rename; DB-referenced serving", "Reject and clean partial/invalid/unreferenced files", "forum video service, route and reconciliation tests"),
+        ("Administrator moderation", "Admin may delete every post/comment; ON DELETE SET NULL promotes direct replies of a deleted non-leaf comment to discussion roots", "Preserve unrelated discussion context and retained reactions", "admin authorization and deletion graph tests"),
+        ("Deleted-account activity", "Hard-delete identity/private state and quota ledgers; retain posts/comments/reports/likes/dislikes with NULL ownership and משתמש שנמחק", "No former email/username and no owner notification", "account deletion, migration and retained-reaction tests"),
         ("Support resolution", "Five-open cap; atomic fixed timestamp/note/owner event; Israel-time presentation", "400/409/413/503 without partial closure", "support resolution, migration and timezone tests"),
         ("Correct Web Push endpoint", "Authenticated subscription ownership/rebinding; VAPID validation", "Reject unsafe endpoint; revoke expired endpoint", "routes/service/dispatcher tests"),
     ]
@@ -751,16 +771,17 @@ def create_report() -> Path:
     style_table(correctness, header=True, font_size=7.7)
 
     add_heading(doc, "9. Verification evidence", 1)
-    add_body(doc, "Evidence was refreshed on 24 August 2026 from the forum-code implementation baseline. Automated test totals are recorded in docs/TEST_REPORT.md so the report remains auditable when the suite grows.")
+    add_body(doc, "Evidence was refreshed on 25 August 2026 from the main working tree. Automated test totals and exact commands are recorded in docs/TEST_REPORT.md; this risk document deliberately avoids a hard-coded suite total so it remains accurate as the suite grows.")
     verification = doc.add_table(rows=1, cols=4)
     for col, text in enumerate(("EVIDENCE", "SCOPE", "RESULT", "LIMITATION / FOLLOW-UP")):
         verification.cell(0, col).text = text
     verification_rows = [
-        ("Full pytest suite", "Unit, integration, system/E2E, concurrency/load, security and architecture", "624 passed; seven documented skips; three non-failing warnings", "See versioned TEST_REPORT for exact count/command"),
+        ("Full pytest suite", "Unit, integration, system/E2E, concurrency/load, security and architecture", "Run result and exact total are maintained in the versioned test report", "See docs/TEST_REPORT.md for the current command, count, skips and warnings"),
         ("Three-image Docker smoke", "PostgreSQL, web and prediction worker health; internal network; only web port", "All three services healthy in isolated Compose project", "Repeat in deployment environment with production resources"),
         ("Prediction image", "CPU inference dependency and bundled two-pair model", "Dependency check and model load succeed", "Performance/drift acceptance remains environment-specific"),
         ("Account email", "Registration verification and forgot-password reset", "Both messages arrived at configured testing mailbox", "Provider deliverability/quota/failover not load-tested"),
-        ("Human verification", "Visible Turnstile widget, server-side verification before user/email creation, dummy-key production guard", "Positive and fail-closed tests pass without live secrets", "Use real hostname-bound keys in production"),
+        ("Human verification", "Turnstile callbacks, submit gating, server verification, fail-closed defaults and dummy-key production guard", "Automated paths plus a localhost browser callback and official dummy Siteverify request passed", "Use real hostname-bound keys with test mode disabled in production"),
+        ("Forum video security", "1 MiB/30-second H.264 MP4 with optional AAC, bounded full decode, quarantine, referenced serving and optional fail-closed private ClamAV", "Focused validation, cleanup, scanner and route tests are maintained", "Signature scanning cannot prove virus-free content; public deployment needs operational scanner/storage evidence"),
         ("Homepage market data", "Coalesced allowlisted batch, date-only bars, source/model age, latest volume, cache, indicators and provider failure", "Only real/current-or-labeled-stale values or explicit unavailable state", "Provider SLA and shared cache remain production choices"),
         ("VAPID configuration", "Public/private key compatibility in container", "Key pair validates; manifest/service worker routes respond", "Real phone matrix over trusted HTTPS remains open"),
         ("PostgreSQL persistence", "Data survives database-container replacement", "CI scenario defined; isolated stack uses named volume", "Complete scheduled backup-restore drill before production"),
@@ -780,10 +801,12 @@ def create_report() -> Path:
         ("P0", "R01, R15, R16", "Managed/replicated PostgreSQL, encrypted off-host backups and timed restore/migration drill.", "DBA / DevOps", "Approved RPO/RTO; successful restore and rollback", "Before production data"),
         ("P0", "R07, R09", "Shared limiter, exact trusted-proxy-hop policy and cost/abuse alerts; run expected/peak/spam load profiles.", "DevOps / Security", "Correct client identity, cross-replica limits and acceptable SLO/cost", "Before horizontal scale"),
         ("P0", "R22", "Central metrics/log alerts and gated Azure deploy/rollback workflow over trusted TLS.", "DevOps", "Alert delivery and known-good rollback drill", "Before public release"),
-        ("P1", "R14", "Lock dependencies; SBOM, CVE/image scan and update policy.", "Security / DevOps", "No unaccepted critical finding", "Before release candidate"),
+        ("P0", "R10, R14, R23", "Patch and scan PyAV/FFmpeg; require a private monitored ClamAV service for public video; exercise parser/scanner failures and a video-disable response.", "Security / DevOps / Backend", "No unaccepted critical finding; current signatures; fail-closed and disable drill", "Before public video upload"),
+        ("P1", "R14", "Lock dependencies; produce an SBOM and run CVE/base-image scans under a documented update policy.", "Security / DevOps", "No unaccepted critical finding", "Before release candidate"),
         ("P1", "R03, R05, R17, R18", "Backlog/snapshot alerts and phone push/provider outage acceptance.", "Backend / DevOps", "Mobile matrix; retry/backlog and stale-state drills", "Before relying on notifications"),
         ("P1", "R20", "Data-quality, drift and realized-performance monitoring with disable/rollback rule.", "ML", "Approved thresholds and rollback exercise", "Before claims beyond research use"),
-        ("P2", "R06, R08, R19, R21", "Soak/large-thread tests, moderation workflow, pagination/index tuning and runbooks.", "Backend / Product", "Measured capacity and abuse recovery evidence", "Before broad audience"),
+        ("P1", "R15, R24", "Monitor forum-upload capacity; define retention; back up and restore database plus media volume; reconcile file references.", "DBA / DevOps / Backend", "Timed DB/media restore and clean reconciliation", "Before production data/media"),
+        ("P2", "R06, R08, R19, R21", "Run soak/large-thread tests; approve the administrator moderation and anonymized-retention/privacy workflow; tune pagination/indexes and publish runbooks.", "Backend / Product / Privacy", "Measured capacity, privacy review and abuse recovery evidence", "Before broad audience"),
     ]
     for values in treatment_rows:
         row = treatment.add_row()
@@ -814,11 +837,11 @@ def create_report() -> Path:
     appendix_rows = [
         ("Authentication / secrets", "Auth, recovery, admin identity, account-email security, .env ignore/secret scan", "Secret manager, rotation, history/image scan record"),
         ("Notification integrity", "Service/routes/dispatcher/lifecycle tests; DB constraints; outbox", "Provider outage/backlog drill and mobile push matrix"),
-        ("Forum safety", "Models/integration: auth, validation, escaping, ownership, nesting, likes, rate limits", "Moderation and large-thread/soak exercise"),
+        ("Forum safety", "Models/integration: auth, image/video validation, bounded probe, optional scanner, referenced serving, admin moderation, anonymized reactions, nesting and user/IP limits", "Required production scanner, media capacity, privacy review and large-thread/soak exercise"),
         ("Availability", "Health/smoke, Docker health, last-known snapshot, persistent DB volume", "HA/failover, alert routing and backup restore"),
         ("Scalability / abuse", "Baseline load, multiprocess startup, throttles, request-size cap", "Shared limiter and production-capacity test"),
         ("Container isolation", "Compose policy verifier, architecture tests, non-root checks", "Cloud network/firewall external validation"),
-        ("Data persistence", "Seed/privacy, migration, transaction rollback and container replacement", "Encrypted off-host backup and timed restore"),
+        ("Data persistence", "Seed/privacy, retained anonymous activity, reaction migration, transaction rollback, media reconciliation and container replacement", "Encrypted off-host database/media backup and timed restore"),
         ("CI / deployment", "Full tests and three-image build/start/persistence workflow", "Gated Azure deploy, TLS, rollback and monitoring drill"),
         ("Model risk", "Artifact/model-load and prediction feature/service tests", "Data quality, drift and realized-performance monitoring"),
     ]
@@ -832,7 +855,7 @@ def create_report() -> Path:
     p.paragraph_format.space_before = Pt(8)
     p.paragraph_format.space_after = Pt(0)
     p.paragraph_format.keep_together = True
-    r = p.add_run("REVISION 1.1  •  24 AUG 2026  •  IMPLEMENTED BASELINE\n")
+    r = p.add_run("REVISION 1.2  •  25 AUG 2026  •  IMPLEMENTED BASELINE\n")
     r.bold = True
     r.font.color.rgb = RGBColor.from_string(TEAL)
     r = p.add_run("Review this register whenever the architecture, providers, deployment environment, model artifacts or user-data scope changes.")

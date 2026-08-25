@@ -6,10 +6,11 @@ from flask_login import current_user, login_required
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from . import db, limiter
+from . import db, ip_rate_limit_key, limiter
 from .models import BugReport, ManagedSymbol, SymbolRequest, User, Watchlist, utc_now
 from .services import database_service
 from .services import email_service
+from .services import forum_video_service
 from .services import human_verification_service
 from .services import home_market_service
 from .services import live_prediction_service
@@ -174,6 +175,7 @@ def stock_search() -> Response:
 @views.route("/symbols/request", methods=["POST"])
 @login_required
 @limiter.limit("10 per hour")
+@limiter.limit("50 per hour", key_func=ip_rate_limit_key)
 def request_symbol() -> Response:
     """Store a validated request containing both symbol and company name.
 
@@ -255,6 +257,7 @@ def stock_detail(symbol):
 @views.route("/watchlist/<symbol>/add", methods=["POST"])
 @login_required
 @limiter.limit("30 per minute")
+@limiter.limit("150 per minute", key_func=ip_rate_limit_key)
 def add_to_watchlist(symbol: str) -> Response:
     """Add a supported stock to the authenticated user's watchlist.
 
@@ -298,6 +301,7 @@ def add_to_watchlist(symbol: str) -> Response:
 @views.route("/watchlist/<symbol>/remove", methods=["POST"])
 @login_required
 @limiter.limit("30 per minute")
+@limiter.limit("150 per minute", key_func=ip_rate_limit_key)
 def remove_from_watchlist(symbol: str) -> Response:
     """Remove a supported stock from the authenticated user's watchlist.
 
@@ -388,6 +392,7 @@ def live_symbol_prediction_api(symbol):
 @views.route("/reports/bug", methods=["POST"])
 @login_required
 @limiter.limit("3 per 10 minutes")
+@limiter.limit("20 per 10 minutes", key_func=ip_rate_limit_key)
 def report_bug() -> Response:
     """Validate, persist, and email one authenticated support request.
 
@@ -587,6 +592,7 @@ def status() -> Response:
     human_verification_ready = (
         not human_verification_required or human_verification_configured
     )
+    video_scanner = forum_video_service.video_scanner_health()
     prediction_status["enabled"] = predictions_enabled
     prediction_status["health"] = health.component_health
     if not predictions_enabled:
@@ -599,6 +605,7 @@ def status() -> Response:
         database_health.ready
         and email_health.ready
         and human_verification_ready
+        and video_scanner.ready
     )
     payload = {
         "version": "1.2",
@@ -628,6 +635,13 @@ def status() -> Response:
             "provider": "cloudflare_turnstile",
             "required": human_verification_required,
             "ready": human_verification_ready,
+        },
+        "forum_video_antivirus": {
+            "configured": video_scanner.configured,
+            "health": video_scanner.health,
+            "provider": "clamav",
+            "required": video_scanner.required,
+            "ready": video_scanner.ready,
         },
         "live_predictions": prediction_status,
     }

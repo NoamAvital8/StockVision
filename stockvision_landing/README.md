@@ -13,10 +13,11 @@ The project is for research and learning. Its output is not investment advice.
   email verification, login/logout, and forgot/reset password.
 - Authenticated self-service account deletion with current-password and exact
   username confirmation. Credentials and private account/notification data are
-  removed; support and forum history remain without username or email
-  attribution so the team and community can keep track of prior activity.
+  removed; reports, discussions, comments, likes, and dislikes remain without
+  username or email attribution and are shown as `משתמש שנמחק`.
 - Hashed passwords, one-use expiring tokens, reset-session invalidation, CSRF
-  protection, secure cookies, browser security headers, and route rate limits.
+  protection, secure cookies, browser security headers, and layered IP plus
+  account-identity/user rate limits on authentication and forum write routes.
 - Searchable administrator-managed US stock catalog and detailed stock pages.
 - Personal watchlists used specifically for BUY-signal notifications.
 - Up to 10 active price rules per user on any active supported stock.
@@ -30,10 +31,11 @@ The project is for research and learning. Its output is not investment advice.
 - Automatic rule cleanup and user notification when an administrator removes a
   stock from the site.
 - Public threaded forum with authenticated posts, replies, mutually exclusive
-  likes/dislikes, an optional post image attachment, validation, rate
-  limiting, safe HTML rendering, and author-scoped deletion. A user may create
-  at most 10 discussions in a rolling 24 hours and write at most 10 comments
-  in one discussion; database ledgers keep deletion from resetting the quota.
+  likes/dislikes, either one optional image or one deliberately small MP4 post
+  attachment, validation, rate limiting, safe HTML rendering, author deletion,
+  and administrator moderation of every post and comment. A user may create at
+  most 10 discussions in a rolling 24 hours and write at most 10 comments in
+  one discussion; database ledgers keep deletion from resetting the quota.
 - Forum notifications: a direct post comment notifies only the post author; a
   reply notifies only the immediate parent-comment author. Self-notifications
   are suppressed.
@@ -82,6 +84,9 @@ Browser / installed PWA
 - A VAPID key pair for Web Push.
 - A free Cloudflare Turnstile widget (site key and secret key) when the public
   registration human check is enabled.
+- Optionally, a private firewalled ClamAV `clamd` endpoint for known-signature
+  video scanning. It is an external defense-in-depth service, not a fourth
+  required Compose image.
 
 Docker Desktop must be started before `docker compose`; otherwise PowerShell
 reports that `dockerDesktopLinuxEngine` cannot be found.
@@ -124,6 +129,18 @@ TURNSTILE_EXPECTED_ACTION=register
 # Use the exact public host in production; it may stay blank for local testing.
 TURNSTILE_EXPECTED_HOSTNAME=
 
+# Trust forwarded client addresses only behind exactly this many controlled
+# reverse-proxy hops. Keep 0 for direct local access.
+TRUSTED_PROXY_HOPS=0
+
+# Optional forum-video scanning through a private clamd TCP endpoint.
+FORUM_VIDEO_MAX_BYTES=1048576
+FORUM_VIDEO_PROBE_TIMEOUT_SECONDS=5
+CLAMAV_HOST=
+CLAMAV_PORT=3310
+CLAMAV_TIMEOUT_SECONDS=3
+FORUM_VIDEO_VIRUS_SCAN_REQUIRED=0
+
 # Real homepage data; 300 seconds is the default cache duration.
 HOME_MARKET_DATA_ENABLED=1
 HOME_MARKET_CACHE_TTL_SECONDS=300
@@ -153,11 +170,26 @@ Cloudflare's documented always-pass dummy site/secret pair together with
 `TURNSTILE_TEST_MODE=1`. The server accepts those keys only in that explicit
 mode. Production must use a real widget pair and `TURNSTILE_TEST_MODE=0`.
 
+```dotenv
+TURNSTILE_ENABLED=1
+TURNSTILE_TEST_MODE=1
+TURNSTILE_SITE_KEY=1x00000000000000000000AA
+TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA
+```
+
+These are public provider test values from Cloudflare's
+[testing documentation](https://developers.cloudflare.com/turnstile/troubleshooting/testing/),
+not credentials. Put them only in the ignored local `.env` (CI supplies them
+explicitly for its isolated smoke job). Checked-in `.env.example` and Compose
+fallbacks deliberately use test mode `0` with blank keys, so an unconfigured
+checkout fails closed instead of silently accepting an always-pass challenge.
+
 Optional settings are documented in `.env.example`, including image tags, web
 port, prediction cadence, market-data timeout, model paths, and the upload
 limits `MAX_REQUEST_BYTES` (every request body, default 3 MB) and
 `FORUM_IMAGE_MAX_BYTES` (one forum post image, default 2 MB; must stay below
-`MAX_REQUEST_BYTES`).
+`MAX_REQUEST_BYTES`). `FORUM_VIDEO_MAX_BYTES` independently limits one post
+video to 1 MiB by default. A post accepts an image or a video, never both.
 
 The UI includes the standard mobile viewport declaration and responsive
 breakpoints for wide desktop, tablet, and narrow phone layouts. Navigation,
@@ -202,8 +234,9 @@ Invoke-WebRequest http://localhost:5000/status
 ```
 
 `/health/live` proves the web process is alive. `/status` is readiness: it also
-checks schema, email-dispatcher state, local Turnstile configuration, and the
-configured prediction state.
+checks schema, email-dispatcher state, local Turnstile configuration, the forum
+video scanner state, and the configured prediction state. An unconfigured
+scanner is reported as optional unless scanning is explicitly required.
 
 ## Real homepage market data
 
@@ -246,8 +279,12 @@ It also upgrades existing `bug_report` tables in place with nullable `fixed`,
 `(user_id, created_at)`. Existing report text and delivery audit fields are
 preserved. Forum quota-ledger tables are created/backfilled so post deletion
 does not erase the 24-hour discussion count and comment deletion does not erase
-the per-discussion comment count. A short internal report surrogate ID remains
-for safe administrator action URLs and notification source references.
+the per-discussion comment count. Forum upgrades also add the optional video
+column and the one-image-or-video constraint, and convert legacy reaction
+tables to nullable `ON DELETE SET NULL` ownership with surrogate IDs. Existing
+reaction counts survive account deletion while the active-user unique pairs
+continue to prevent duplicate reactions. A short internal report surrogate ID
+remains for safe administrator action URLs and notification source references.
 
 For production, take a PostgreSQL backup before deployment and test restoration.
 The local Compose volume is persistence, not a backup.
@@ -345,7 +382,7 @@ per affected owner. If any part fails, the removal rolls back.
   records are retained until their owner explicitly deletes them.
 - Deleting an account never deletes its support records. Their owner key is
   changed atomically to `NULL`, and the administrator table displays
-  "חשבון שנמחק" without the former username or email. An administrator may
+  `משתמש שנמחק` without the former username or email. An administrator may
   still close the request and store a note/time, but no notification is queued
   for the nonexistent account.
 - `/admin` shows all currently open user reports. The admin-only, CSRF-protected
@@ -371,10 +408,10 @@ failure returns 503 with rollback and retry guidance.
 
 On success, the account, password hash, email, sessions, tokens, watchlist,
 price/BUY notifications, push endpoints, user notification history, symbol
-requests, forum reactions, and quota ledgers are removed. Support requests,
-forum discussions, comments/replies, and attached post images remain, while
-their former `user_id`/`author_id` becomes `NULL`. Every relevant page displays
-`חשבון שנמחק` instead of the former username or email. Administrator/symbol
+requests, and quota ledgers are removed. Support requests, forum discussions,
+comments/replies, likes, dislikes, and attached post media remain, while their
+former `user_id`/`author_id` becomes `NULL`. Every relevant page displays
+`משתמש שנמחק` instead of the former username or email. Administrator/symbol
 audit references also become `NULL`, allowing deletion without erasing managed
 records. The username and email are then available for a future new account.
 
@@ -409,15 +446,15 @@ both the rendered page and server configuration.
 ## Forum behavior
 
 - Everyone can read posts and comment threads.
-- Signed-in users can create a subject/body post, optionally with one image
-  attachment, comment on a post, reply to any comment, and toggle one like or
-  one dislike on a post or comment. Setting one clears the other, so a user
-  can never hold both at once on the same target; the database's composite
-  primary key (the same design proven safe under real concurrent requests
-  for likes) makes each of the four reaction tables enforce "one row per
-  user and target" on its own.
+- Signed-in users can create a subject/body post, optionally with one image or
+  one video attachment, comment on a post, reply to any comment, and toggle one
+  like or one dislike on a post or comment. Setting one clears the other, so a
+  user can never hold both at once on the same target. Each reaction has a
+  surrogate ID plus an active-user/target unique pair; this keeps concurrent
+  active reactions unique while allowing several retained anonymous reactions
+  after their users are deleted.
 - Content length validation, global request-size limits, CSRF, escaping, and
-  per-user/IP rate limits reduce spam and malicious input.
+  separate per-user and per-IP rate limits reduce spam and malicious input.
 - Discussion creation is additionally capped at 10 per user in a rolling
   24-hour window, and comments at 10 per user in each discussion. Both limits
   use durable database ledgers and return HTTP 429, so deleting content cannot
@@ -426,26 +463,27 @@ both the rendered page and server configuration.
 - A combined reaction limiter bounds rapid switching across all four post and
   comment like/dislike endpoints, in addition to each endpoint's own limiter.
 - A post author may delete their post. A comment author may delete only a leaf
-  comment, which prevents silently deleting other users' replies.
+  comment, which prevents silently deleting other users' replies. An
+  administrator may delete any post or comment, including anonymous content;
+  deleting a non-leaf comment retains its replies as root comments.
 - Direct comments notify only the post author. Replies notify only the author
   of the immediate parent comment. The post author is not notified merely
   because someone replies inside another participant's thread.
 
-Comment images, direct messaging, live in-app reaction notifications, and a
-personal likes/dislikes rollup are outside the current requested forum scope
-and are listed as future course-rubric work.
+Comment media, direct messaging, live in-app reaction notifications, and a
+personal likes/dislikes rollup are outside the current requested forum scope.
 
 When an account is deleted, its discussions and comments are not removed. Their
 nullable author foreign keys use `ON DELETE SET NULL`, and the templates render
-`חשבון שנמחק`. This preserves the context of public discussions “to keep
-track,” while reactions and other account-private rows are still deleted.
+`משתמש שנמחק`. Likes and dislikes also remain with nullable ownership, so the
+historical counts are preserved without retaining the former identity.
 
-### Post image uploads
+### Post media uploads
 
-- One optional image per post (PNG, JPG, GIF, or WEBP). Comments do not accept
-  images yet. After choosing a file, the compose form shows its preview and
-  filename and provides explicit controls to replace or remove it before the
-  post is submitted.
+- One optional attachment per post: either an image (PNG, JPG, GIF, or WEBP) or
+  an MP4 video, never both. Comments do not accept media. The compose form shows
+  a preview and filename and lets the user replace or remove the file before
+  submission.
 - The upload is rejected, not silently resized or stripped, when it fails
   validation: an empty file returns HTTP 400, an unsupported or content-
   mismatched extension returns 415, a file over `FORUM_IMAGE_MAX_BYTES`
@@ -459,7 +497,32 @@ track,” while reactions and other account-private rows are still deleted.
   then stored under a random generated filename — the original filename is
   never trusted or persisted — and served back read-only through a dedicated
   route.
-- The image-upload route shares the post-creation rate limit, so repeated
+- Video is limited to 1 MiB and 30 seconds by default. It must be an MP4 with
+  one H.264 video stream, a `yuv420p`/`yuvj420p` pixel format, at most 1920×1080
+  pixels and 60 FPS, and at most one optional AAC audio stream (48 kHz and two
+  channels maximum). Container signatures, MIME type, stream count, codec
+  properties, packet/frame bounds, decoded duration, and every media frame are
+  checked; a truncated or corrupt tail is therefore rejected even if its first
+  frame is valid.
+- Video bytes first receive a random quarantine name. A timeout-bounded helper
+  process fully decodes the file with one decoder thread and, on POSIX, CPU,
+  address-space, file-descriptor, and core-dump limits. This provides resource,
+  timeout, and parser-crash containment; it is not a complete security sandbox.
+  Only a successful result is atomically renamed to its final random filename.
+- When `CLAMAV_HOST` is configured, the quarantined bytes are sent with the
+  ClamAV `INSTREAM` protocol before media parsing. Any scanner timeout, error,
+  malformed reply, or detected signature rejects the upload. Setting
+  `FORUM_VIDEO_VIRUS_SCAN_REQUIRED=1` also rejects uploads when no host is
+  configured. The clamd TCP endpoint has no application authentication and
+  must remain private and firewalled.
+- ClamAV is an optional known-signature defense. A clean result reduces risk;
+  it does not prove that a video is virus-free. The default three-image local
+  stack does not add a ClamAV container.
+- Stored media is served only when a forum-post database row references the
+  generated filename. Startup reconciliation removes stale quarantined files
+  and old unreferenced generated videos after a one-hour grace period; deleting
+  a post also performs best-effort media cleanup.
+- The media-upload route shares the post-creation rate limit, so repeated
   invalid or malicious uploads are throttled the same way spam text posts are.
 - At container startup, the web entrypoint repairs ownership of the persistent
   upload volume and then drops to the unprivileged `stockvision` user before
@@ -479,9 +542,11 @@ widgets can be bypassed.
 We added Turnstile because the existing `3 per hour` registration limit and
 email ownership check limit abuse but do not prove the visitor is human. The
 new challenge is an additional layer; CSRF protection, local form validation,
-the IP rate limit, strong password rules, and email verification all remain in
-place. This makes bulk automated account creation harder, including attacks
-distributed across enough addresses to avoid one IP's limit.
+the IP and submitted-email/username identity limits, strong password rules, and
+email verification all remain in place. Submitted identities are normalized
+and HMAC-pseudonymized before they become limiter keys, so raw usernames and
+email addresses are not stored in the limiter backend. The identity scope also
+continues to throttle one account target when a client rotates addresses.
 
 Cloudflare's **Free** Turnstile plan documents **unlimited challenges and
 verification requests**, so the project does not pay per human check and does
@@ -502,9 +567,12 @@ is required because verification uses the standard-library HTTPS client.
 The server validates the human token after ordinary field validation and
 before it inserts a user or queues the verification email. Tests explicitly
 record that order and prove that missing/rejected proof creates no user and
-queues no email. Official dummy keys are rejected unless explicit local test
-mode is enabled, preventing an always-pass development widget from being used
-silently in production.
+queues no email. Client callbacks enable the submit button only after success,
+disable it again on error, expiration, or timeout, and block a form submission
+without the response token. This client behavior is usability protection; the
+server-side Siteverify decision remains authoritative. Official dummy keys are
+rejected unless explicit local test mode is enabled, preventing an always-pass
+development widget from being used silently in production.
 
 The failure contract is explicit and fail-closed: a missing, malformed,
 expired, duplicated, or rejected visitor token returns HTTP 400 without a user
@@ -514,9 +582,12 @@ Turnstile is enabled but locally misconfigured. A Cloudflare outage blocks only
 new registrations; existing login and the rest of the site remain available.
 CI's unit-test job disables external verification and exercises every
 success/failure branch with mocked provider responses. The container smoke job
-enables explicit test mode with Cloudflare's official dummy key pair and checks
-that the widget is visible, without submitting registration or calling
-`Siteverify`. Neither job sends a real secret or depends on the live service.
+enables explicit test mode with Cloudflare's official always-pass dummy key
+pair and checks that the widget is visible, without submitting registration or
+calling `Siteverify`. For local Compose, place the documented public dummy pair
+in the ignored `.env` and enable explicit test mode as shown above. Production
+must replace both keys, set `TURNSTILE_TEST_MODE=0`, and bind the hostname.
+Neither CI job sends a real secret or depends on the live service.
 
 ## Email flows
 
@@ -583,11 +654,13 @@ python -m pytest -q
 
 The suite covers unit, integration, real-HTTP system/E2E, concurrency/load,
 security, account email/deletion, schema migration and anonymous support
-retention, notification delivery/retry, threshold-derived BUY transitions,
-cross-strategy score ordering, stock-removal rollback, threaded forum behavior,
+and forum/reaction retention, notification delivery/retry, threshold-derived
+BUY transitions, cross-strategy score ordering, stock-removal rollback,
+threaded forum behavior, bounded MP4 decoding and optional ClamAV protocol
+handling, administrator moderation, IP/identity limits, trusted-proxy policy,
 server-validated Turnstile registration, and container architecture. Market
-data, SMTP, Web Push, and Cloudflare are mocked unless a test is explicitly an
-operational smoke check.
+data, SMTP, Web Push, Cloudflare, and ClamAV are mocked unless a test is
+explicitly an operational smoke check.
 
 Build and inspect the three-image architecture locally:
 
@@ -646,7 +719,7 @@ load is unaffected and still gets Flask's normal HTML error page.
 | `/notifications`, `/notifications/stocks/<symbol>/new` | Combined personal support history and price-rule management |
 | `/reports/bug` | Authenticated, limited plain-text bug-report submission |
 | `/forum`, `/forum/posts/<id>` | Forum index and threaded post |
-| `/forum/uploads/<filename>` | Read-only serving of a validated, stored post image |
+| `/forum/uploads/<filename>` | Reference-checked serving of a validated, stored post image or MP4 video |
 | `/admin` | Open bug reports plus symbol/user administration |
 | `/health/live`, `/status` | Liveness and readiness |
 
@@ -656,29 +729,36 @@ load is unaffected and still gets Flask's normal HTML error page.
 - Rotate testing credentials before any public deployment.
 - Use a persistent shared rate-limit store (for example Redis) when horizontally
   scaling; the local default is process-local.
-- The anti-spam audit found a limiter on every current state-changing route.
+- State-changing routes have both user/account or submitted-identity limits and
+  broader IP limits. Authentication identity keys are HMAC-pseudonymized.
   Database-backed caps additionally protect watchlists (20), active price rules
   (10), open support requests (5), discussions (10/rolling 24 h), and comments
   (10/user/discussion). Remaining production concerns are distributed-source
   traffic, process-local counters, accumulated inactive push endpoints/symbol
-  requests, total image storage, and very large aggregate discussion trees;
+  requests, total media storage, and very large aggregate discussion trees;
   monitor these and add shared/edge quotas from measured use before public
   scale-out.
 - Keep Turnstile enabled on the public registration route and restrict the
   widget to the deployment hostname in both Cloudflare and `.env`.
 - Before placing the app behind Azure or another reverse proxy, configure and
-  test the exact trusted proxy-hop policy. The application intentionally does
-  not trust arbitrary `X-Forwarded-For` headers; without a trusted proxy setup,
-  client-IP rate limits and Turnstile's `remoteip` can see the proxy address
-  instead of the visitor address.
+  test the exact `TRUSTED_PROXY_HOPS` value and force every request through
+  proxies that replace forwarded headers. The default is zero and ignores
+  arbitrary `X-Forwarded-For`; without a correct trusted-proxy setup, client-IP
+  rate limits and Turnstile's `remoteip` can see the proxy address instead of
+  the visitor address.
 - Run the worker as a single logical publisher or retain event idempotency when
   adding replicas.
 - Add metrics/alerts for outbox backlog, failed mail/push deliveries, worker
   snapshot age, PostgreSQL capacity, HTTP errors, and rate-limit spikes.
 - Back up and restore-test PostgreSQL on a defined schedule.
-- Forum post images live on the `forum-uploads` named volume, separate from
-  the PostgreSQL data; back it up too, or move it to object storage before
-  running more than one `web` replica (a named volume is local to one host).
+- Forum post media lives on the `forum-uploads` named volume, separate from the
+  PostgreSQL data; back it up too, or move it to reference-aware object storage
+  before running more than one `web` replica (a named volume is local to one
+  host).
+- If ClamAV scanning is enabled, run `clamd` as a separately managed private
+  service, keep its signatures current, firewall its unauthenticated TCP port,
+  monitor `/status`, and test both detection and fail-closed outage behavior.
+  Do not expose clamd publicly or add it as an implied fourth application image.
 
 The detailed risk register and recovery recommendations are in
 `docs/StockVision_Risk_Management.docx`.

@@ -28,7 +28,13 @@ from website.forum_models import (
     ForumPostDislike,
     ForumPostLike,
 )
-from website.models import NotificationDelivery, NotificationEvent, User, utc_now
+from website.models import (
+    AdminUser,
+    NotificationDelivery,
+    NotificationEvent,
+    User,
+    utc_now,
+)
 from website.services import forum_notification_service, notification_service
 
 from .helpers import create_user, login_as
@@ -1025,7 +1031,7 @@ def test_concurrent_likes_on_the_same_post_never_create_duplicate_rows(
     post from separate threads and prove the result is never more than one
     row. Production runs this route across multiple gunicorn threads
     sharing one process, so a Python-level lock could not protect this
-    even if one existed; the composite primary key on forum_post_like is
+    even if one existed; the active-user unique pair on forum_post_like is
     what actually has to hold, and this proves it does under a genuine
     race, not just sequential toggling.
 
@@ -1126,6 +1132,111 @@ def test_only_authors_can_delete_forum_content(
     assert forum_client.post(f"/forum/posts/{post_id}/delete").status_code == 302
     with forum_app.app_context():
         assert db.session.get(ForumPost, post_id) is None
+
+
+def test_verified_admin_can_delete_any_post_or_comment(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+) -> None:
+    """Let a verified administrator moderate owned and anonymous content.
+
+    Deleting a parent comment keeps its replies and moves them to the root;
+    deleting a discussion still cascades through its remaining content.
+    """
+    post_author = create_user(forum_app, "ModeratedPostAuthor")
+    comment_author = create_user(forum_app, "ModeratedCommentAuthor")
+    administrator = create_user(forum_app, "ForumModerator")
+    anonymous_author = create_user(forum_app, "DeletedForumAuthor")
+    with forum_app.app_context():
+        db.session.add(
+            AdminUser(
+                user_id=administrator.id,
+                email=administrator.email,
+            )
+        )
+        db.session.commit()
+
+    post_id = _post_id(forum_app, post_author.id, subject="Moderated post")
+    parent_id = _comment_id(
+        forum_app,
+        post_id,
+        comment_author.id,
+        body="Moderated parent",
+    )
+    reply_id = _comment_id(
+        forum_app,
+        post_id,
+        post_author.id,
+        body="Reply must survive parent moderation",
+        parent_comment_id=parent_id,
+    )
+    anonymous_post_id = _post_id(
+        forum_app,
+        anonymous_author.id,
+        subject="Anonymous moderated post",
+    )
+    anonymous_comment_id = _comment_id(
+        forum_app,
+        anonymous_post_id,
+        anonymous_author.id,
+        body="Anonymous moderated comment",
+    )
+    with forum_app.app_context():
+        db.session.delete(db.session.get(User, anonymous_author.id))
+        db.session.commit()
+        assert db.session.get(ForumPost, anonymous_post_id).author_id is None
+        assert db.session.get(ForumComment, anonymous_comment_id).author_id is None
+
+    login_as(forum_client, "ForumModerator")
+    detail_html = forum_client.get(
+        f"/forum/posts/{post_id}"
+    ).get_data(as_text=True)
+    assert f'/forum/posts/{post_id}/delete' in detail_html
+    assert f'/forum/comments/{parent_id}/delete' in detail_html
+
+    assert forum_client.post(
+        f"/forum/comments/{parent_id}/delete"
+    ).status_code == 302
+    with forum_app.app_context():
+        assert db.session.get(ForumComment, parent_id) is None
+        retained_reply = db.session.get(ForumComment, reply_id)
+        assert retained_reply is not None
+        assert retained_reply.parent_comment_id is None
+
+    assert forum_client.post(
+        f"/forum/comments/{anonymous_comment_id}/delete"
+    ).status_code == 302
+    assert forum_client.post(
+        f"/forum/posts/{anonymous_post_id}/delete"
+    ).status_code == 302
+    assert forum_client.post(f"/forum/posts/{post_id}/delete").status_code == 302
+    with forum_app.app_context():
+        assert db.session.get(ForumPost, anonymous_post_id) is None
+        assert db.session.get(ForumPost, post_id) is None
+
+
+def test_comment_deletion_database_failure_returns_503_and_rolls_back(
+    forum_app: Flask,
+    forum_client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Return a controlled failure and retain the comment when commit fails."""
+    author = create_user(forum_app, "CommentDeleteRollback")
+    post_id = _post_id(forum_app, author.id)
+    comment_id = _comment_id(forum_app, post_id, author.id)
+    login_as(forum_client, "CommentDeleteRollback")
+    with forum_app.app_context():
+        session_class = type(db.session())
+
+    def fail_commit(_session: object) -> None:
+        raise OperationalError("DELETE", {}, RuntimeError("database unavailable"))
+
+    monkeypatch.setattr(session_class, "commit", fail_commit)
+    response = forum_client.post(f"/forum/comments/{comment_id}/delete")
+
+    assert response.status_code == 503
+    with forum_app.app_context():
+        assert db.session.get(ForumComment, comment_id) is not None
 
 
 def test_deleting_post_cascades_to_all_comments_replies_and_reactions(

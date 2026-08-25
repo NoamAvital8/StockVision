@@ -14,7 +14,7 @@
         <h1>{{ post.subject }}</h1>
       </div>
       <div class="forum-post-meta">
-        <strong>{{ post.author.username if post.author else 'חשבון שנמחק' }}</strong>
+        <strong>{{ post.author.username if post.author else 'משתמש שנמחק' }}</strong>
         <time datetime="{{ post.created_at|israel_datetime_iso }}">{{ post.created_at|israel_datetime }}</time>
       </div>
     </header>
@@ -24,6 +24,11 @@
         src="{{ url_for('forum.uploaded_image', filename=post.image_filename) }}"
         alt=""
       >
+    {% elif post.video_filename %}
+      <video class="forum-topic-video" controls playsinline preload="metadata">
+        <source src="{{ url_for('forum.uploaded_image', filename=post.video_filename) }}" type="video/mp4">
+        הדפדפן אינו תומך בהצגת וידאו.
+      </video>
     {% endif %}
     <p class="forum-topic-body">{{ post.body }}</p>
     <footer class="forum-topic-actions">
@@ -39,7 +44,7 @@
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button class="forum-text-button" type="submit">{% if disliked_post %}הסרת דיסלייק{% else %}דיסלייק{% endif %}</button>
         </form>
-        {% if current_user.id == post.author_id %}
+        {% if current_user.id == post.author_id or viewer_is_admin %}
           <form action="{{ url_for('forum.delete_post', post_id=post.id) }}" method="post">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="forum-text-button forum-danger-button" type="submit">מחיקת הדיון</button>
@@ -75,7 +80,7 @@
     {% if comment_tree %}
       <div class="forum-comment-list">
         {% for node in comment_tree %}
-          {{ render_comment(node, liked_comment_ids, disliked_comment_ids) }}
+          {{ render_comment(node, liked_comment_ids, disliked_comment_ids, viewer_is_admin) }}
         {% endfor %}
       </div>
     {% else %}

@@ -14,4 +14,5 @@ filelock
 gunicorn>=23,<24
 psycopg[binary]>=3.2,<4
 Pillow>=10,<12
+av>=18.1,<19
 tzdata>=2025.2

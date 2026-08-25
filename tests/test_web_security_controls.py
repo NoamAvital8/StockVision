@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import re
 import uuid
 from collections.abc import Iterator
@@ -10,7 +11,8 @@ from flask import Flask
 from flask.testing import FlaskClient
 from pytest import MonkeyPatch
 
-from website import create_app
+from website import create_app, ip_rate_limit_key
+from website import auth as auth_module
 from website.models import BugReport, User
 from website.services import report_service
 
@@ -174,11 +176,198 @@ def test_registration_rate_limit_returns_too_many_requests(
     assert limited_response.status_code == 429
 
 
+def test_login_identity_limit_survives_client_ip_rotation() -> None:
+    """Rotating source addresses cannot brute-force one submitted email."""
+    application = security_test_app(
+        WTF_CSRF_ENABLED=False,
+        RATELIMIT_ENABLED=True,
+    )
+    create_user(application, "IdentityLogin")
+    client = application.test_client()
+    form = {
+        "email": email_for("IdentityLogin"),
+        "password": "wrong-password",
+    }
+
+    responses = [
+        client.post(
+            "/login",
+            data=form,
+            environ_overrides={"REMOTE_ADDR": f"203.0.113.{index}"},
+        )
+        for index in range(1, 12)
+    ]
+
+    assert [response.status_code for response in responses[:10]] == [401] * 10
+    assert responses[10].status_code == 429
+
+
+def test_registration_email_limit_survives_client_ip_rotation() -> None:
+    """Different usernames cannot bypass one email's registration limit."""
+    application = security_test_app(
+        WTF_CSRF_ENABLED=False,
+        RATELIMIT_ENABLED=True,
+    )
+    client = application.test_client()
+    responses = []
+    for index in range(1, 8):
+        form = registration_data(f"EmailTarget{index}")
+        form["email"] = "same-target@example.test"
+        form["confirm_password"] = "different-password"
+        responses.append(
+            client.post(
+                "/register",
+                data=form,
+                environ_overrides={"REMOTE_ADDR": f"198.51.100.{index}"},
+            )
+        )
+
+    assert [response.status_code for response in responses[:6]] == [400] * 6
+    assert responses[6].status_code == 429
+
+
+def test_registration_username_limit_survives_client_ip_rotation() -> None:
+    """Different emails cannot bypass one username's registration limit."""
+    application = security_test_app(
+        WTF_CSRF_ENABLED=False,
+        RATELIMIT_ENABLED=True,
+    )
+    client = application.test_client()
+    responses = []
+    for index in range(1, 8):
+        form = registration_data("SameUsername")
+        form["email"] = f"different-{index}@example.test"
+        form["confirm_password"] = "different-password"
+        responses.append(
+            client.post(
+                "/register",
+                data=form,
+                environ_overrides={"REMOTE_ADDR": f"192.0.2.{index}"},
+            )
+        )
+
+    assert [response.status_code for response in responses[:6]] == [400] * 6
+    assert responses[6].status_code == 429
+
+
+def test_recovery_email_limit_survives_client_ip_rotation() -> None:
+    """One recovery target is independently bounded across source IPs."""
+    application = security_test_app(
+        WTF_CSRF_ENABLED=False,
+        RATELIMIT_ENABLED=True,
+        SMTP_HOST="smtp.example.test",
+        SMTP_USERNAME="mailer@example.test",
+        SMTP_PASSWORD="test-only-password",
+        SMTP_FROM_EMAIL="mailer@example.test",
+    )
+    client = application.test_client()
+    responses = [
+        client.post(
+            "/forgot-password",
+            data={"email": "same-recovery-target@example.test"},
+            environ_overrides={"REMOTE_ADDR": f"203.0.113.{index}"},
+        )
+        for index in range(1, 12)
+    ]
+
+    assert [response.status_code for response in responses[:10]] == [200] * 10
+    assert responses[10].status_code == 429
+
+
+def test_submitted_identity_keys_are_normalized_and_do_not_expose_pii() -> None:
+    """Limiter keys contain an HMAC rather than submitted account text."""
+    application = security_test_app(RATELIMIT_ENABLED=False)
+
+    with application.test_request_context(
+        "/login",
+        method="POST",
+        data={"email": " Visible.Person@Example.Test "},
+    ):
+        first_key = auth_module._login_email_rate_limit_key()
+    with application.test_request_context(
+        "/login",
+        method="POST",
+        data={"email": "visible.person@example.test"},
+    ):
+        normalized_key = auth_module._login_email_rate_limit_key()
+
+    assert first_key == normalized_key
+    assert "visible.person" not in first_key.casefold()
+    assert "example.test" not in first_key.casefold()
+    assert re.fullmatch(r"auth-login-email:[0-9a-f]{64}", first_key)
+
+
+def _install_client_ip_probe(application: Flask) -> None:
+    """Register a test-only endpoint that exposes the selected limiter key."""
+
+    @application.get("/_test/client-ip")
+    def client_ip_probe() -> str:
+        return ip_rate_limit_key()
+
+
+def test_forwarded_for_is_ignored_without_a_trusted_proxy_policy() -> None:
+    """A direct client cannot spoof its limiter identity with a header."""
+    application = security_test_app(
+        RATELIMIT_ENABLED=False,
+        TRUSTED_PROXY_HOPS=0,
+    )
+    _install_client_ip_probe(application)
+
+    response = application.test_client().get(
+        "/_test/client-ip",
+        headers={"X-Forwarded-For": "198.51.100.7"},
+        environ_overrides={"REMOTE_ADDR": "10.0.0.4"},
+    )
+
+    assert response.get_data(as_text=True) == "ip:10.0.0.4"
+
+
+def test_exact_trusted_proxy_hop_count_selects_the_expected_address() -> None:
+    """Opt-in proxy handling trusts exactly the configured rightmost hops."""
+    one_hop_app = security_test_app(
+        RATELIMIT_ENABLED=False,
+        TRUSTED_PROXY_HOPS=1,
+    )
+    two_hop_app = security_test_app(
+        RATELIMIT_ENABLED=False,
+        TRUSTED_PROXY_HOPS=2,
+    )
+    _install_client_ip_probe(one_hop_app)
+    _install_client_ip_probe(two_hop_app)
+    request_options = {
+        "headers": {
+            "X-Forwarded-For": "198.51.100.7, 192.0.2.9",
+        },
+        "environ_overrides": {"REMOTE_ADDR": "10.0.0.4"},
+    }
+
+    one_hop = one_hop_app.test_client().get(
+        "/_test/client-ip",
+        **request_options,
+    )
+    two_hop = two_hop_app.test_client().get(
+        "/_test/client-ip",
+        **request_options,
+    )
+
+    assert one_hop.get_data(as_text=True) == "ip:192.0.2.9"
+    assert two_hop.get_data(as_text=True) == "ip:198.51.100.7"
+
+
+@pytest.mark.parametrize("invalid_hops", [-1, 11, 1.5, True, "one"])
+def test_invalid_trusted_proxy_hop_configuration_is_rejected(
+    invalid_hops: object,
+) -> None:
+    """Malformed or unsafe proxy-hop settings stop application startup."""
+    with pytest.raises(ValueError, match="TRUSTED_PROXY_HOPS"):
+        security_test_app(TRUSTED_PROXY_HOPS=invalid_hops)
+
+
 def test_bug_report_rate_limit_is_per_authenticated_user(
     rate_limited_app: Flask,
     monkeypatch: MonkeyPatch,
 ) -> None:
-    """One user's report limit does not consume another user's allowance."""
+    """A user cannot rotate IPs, while another user keeps an allowance."""
     create_user(rate_limited_app, "Alice")
     create_user(rate_limited_app, "Bob")
     alice_client = rate_limited_app.test_client()
@@ -203,6 +392,7 @@ def test_bug_report_rate_limit_is_per_authenticated_user(
                 "description": "A repeated but separately keyed report.",
                 "idempotency_key": f"{index:064x}",
             },
+            environ_overrides={"REMOTE_ADDR": f"198.51.100.{index + 1}"},
         )
         for index in range(3)
     ]
@@ -212,6 +402,7 @@ def test_bug_report_rate_limit_is_per_authenticated_user(
             "description": "This report exceeds Alice's allowance.",
             "idempotency_key": f"{99:064x}",
         },
+        environ_overrides={"REMOTE_ADDR": "198.51.100.4"},
     )
     bob_response = bob_client.post(
         "/reports/bug",
@@ -219,6 +410,7 @@ def test_bug_report_rate_limit_is_per_authenticated_user(
             "description": "Bob still has an independent allowance.",
             "idempotency_key": f"{100:064x}",
         },
+        environ_overrides={"REMOTE_ADDR": "198.51.100.4"},
     )
 
     assert [response.status_code for response in alice_responses] == [302] * 3
@@ -226,6 +418,126 @@ def test_bug_report_rate_limit_is_per_authenticated_user(
     assert bob_response.status_code == 302
     with rate_limited_app.app_context():
         assert BugReport.query.count() == 4
+
+
+def test_bug_report_ip_limit_aggregates_multiple_authenticated_users(
+    rate_limited_app: Flask,
+    monkeypatch: MonkeyPatch,
+) -> None:
+    """Many accounts on one IP cannot bypass the broader network cap."""
+
+    def successful_delivery(
+        user: object,
+        description: str,
+        page_url: str,
+        user_agent: str,
+    ) -> None:
+        return None
+
+    monkeypatch.setattr(report_service, "send_bug_report", successful_delivery)
+    clients: list[FlaskClient] = []
+    for user_index in range(7):
+        name = f"SharedIpUser{user_index}"
+        create_user(rate_limited_app, name)
+        user_client = rate_limited_app.test_client()
+        login_response = user_client.post(
+            "/login",
+            data={"email": email_for(name), "password": DEFAULT_PASSWORD},
+            environ_overrides={
+                "REMOTE_ADDR": f"192.0.2.{user_index + 1}",
+            },
+        )
+        assert login_response.status_code == 302
+        clients.append(user_client)
+
+    responses = []
+    request_index = 0
+    for user_client in clients:
+        for _ in range(3):
+            responses.append(
+                user_client.post(
+                    "/reports/bug",
+                    data={
+                        "description": "A shared-address aggregate request.",
+                        "idempotency_key": f"{request_index:064x}",
+                    },
+                    environ_overrides={"REMOTE_ADDR": "203.0.113.200"},
+                )
+            )
+            request_index += 1
+
+    assert [response.status_code for response in responses[:20]] == [302] * 20
+    assert responses[20].status_code == 429
+    with rate_limited_app.app_context():
+        assert BugReport.query.count() == 20
+
+
+@pytest.mark.parametrize(
+    ("module_name", "function_name"),
+    [
+        ("views.py", "request_symbol"),
+        ("views.py", "add_to_watchlist"),
+        ("views.py", "remove_from_watchlist"),
+        ("views.py", "report_bug"),
+        ("notification_routes.py", "delete_bug_report"),
+        ("notification_routes.py", "new_stock_notification"),
+        ("notification_routes.py", "delete_stock_notification"),
+        ("notification_routes.py", "register_push_subscription"),
+        ("notification_routes.py", "revoke_push_subscription"),
+        ("admin.py", "mark_bug_report_fixed"),
+        ("admin.py", "add_symbol"),
+        ("admin.py", "remove_symbol"),
+        ("admin.py", "add_admin"),
+        ("admin.py", "remove_admin"),
+        ("auth.py", "logout"),
+        ("auth.py", "delete_account"),
+    ],
+)
+def test_sensitive_authenticated_mutations_declare_an_ip_limit(
+    module_name: str,
+    function_name: str,
+) -> None:
+    """Every listed user-keyed mutation also declares an independent IP key."""
+    module_path = (
+        Path(__file__).resolve().parents[1]
+        / "stockvision_landing"
+        / "web"
+        / "website"
+        / module_name
+    )
+    tree = ast.parse(module_path.read_text(encoding="utf-8"))
+    function = next(
+        node
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == function_name
+    )
+    has_ip_limit = any(
+        isinstance(decorator, ast.Call)
+        and isinstance(decorator.func, ast.Attribute)
+        and decorator.func.attr == "limit"
+        and any(
+            keyword.arg == "key_func"
+            and isinstance(keyword.value, ast.Name)
+            and keyword.value.id == "ip_rate_limit_key"
+            for keyword in decorator.keywords
+        )
+        for decorator in function.decorator_list
+    )
+    has_default_user_limit = any(
+        isinstance(decorator, ast.Call)
+        and isinstance(decorator.func, ast.Attribute)
+        and decorator.func.attr == "limit"
+        and not any(
+            keyword.arg == "key_func" for keyword in decorator.keywords
+        )
+        for decorator in function.decorator_list
+    )
+
+    assert has_ip_limit, f"{module_name}:{function_name} lacks an IP limit"
+    assert has_default_user_limit, (
+        f"{module_name}:{function_name} lost its per-user limit"
+    )
 
 
 def test_public_prediction_api_rate_limit_returns_too_many_requests(

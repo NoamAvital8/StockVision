@@ -150,9 +150,37 @@ def test_disabled_status_is_explicitly_ready_and_uncached(app, client) -> None:
         "ready": True,
         "required": False,
     }
+    assert payload["forum_video_antivirus"] == {
+        "configured": False,
+        "health": "optional",
+        "provider": "clamav",
+        "ready": True,
+        "required": False,
+    }
     assert payload["live_predictions"]["enabled"] is False
     assert payload["live_predictions"]["health"] == "disabled"
     assert payload["live_predictions"]["phase"] == "disabled"
+
+
+def test_required_unconfigured_video_scanner_blocks_readiness(app, client) -> None:
+    """Production-required malware scanning fails closed without a daemon."""
+    app.config.update(
+        FORUM_VIDEO_VIRUS_SCAN_REQUIRED=True,
+        CLAMAV_HOST="",
+    )
+
+    response = client.get("/status")
+    payload = response.get_json()
+
+    assert response.status_code == 503
+    assert payload["ready"] is False
+    assert payload["forum_video_antivirus"] == {
+        "configured": False,
+        "health": "configuration_error",
+        "provider": "clamav",
+        "ready": False,
+        "required": True,
+    }
 
 
 @pytest.mark.parametrize("phase", ["not_started", "starting", "loading_models", "warming"])

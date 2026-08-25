@@ -70,6 +70,28 @@ REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
         "forum_comment_creation",
     }
 )
+FORUM_REACTION_TABLES = {
+    "forum_post_like": (
+        "post_id",
+        "forum_post",
+        "uq_forum_post_like_user_post",
+    ),
+    "forum_post_dislike": (
+        "post_id",
+        "forum_post",
+        "uq_forum_post_dislike_user_post",
+    ),
+    "forum_comment_like": (
+        "comment_id",
+        "forum_comment",
+        "uq_forum_comment_like_user_comment",
+    ),
+    "forum_comment_dislike": (
+        "comment_id",
+        "forum_comment",
+        "uq_forum_comment_dislike_user_comment",
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -595,7 +617,7 @@ def ensure_account_schema() -> None:
 
 
 def ensure_forum_schema() -> None:
-    """Upgrade forum ownership and backfill durable anti-spam quota ledgers.
+    """Upgrade forum retention and backfill durable anti-spam quota ledgers.
 
     ``create_all`` creates the two quota-ledger tables on a fresh or existing
     deployment but does not populate them for discussions and comments that
@@ -605,7 +627,10 @@ def ensure_forum_schema() -> None:
     or repeated startup calls idempotent on both SQLite and PostgreSQL. Legacy
     forum author keys are also changed from required cascade-delete ownership
     to nullable ``ON DELETE SET NULL`` links so account deletion anonymizes
-    contributions instead of erasing community history.
+    contributions instead of erasing community history. Reaction rows receive
+    surrogate primary keys and nullable delete-to-null user links for the same
+    reason, while a separate unique pair still limits every active user to one
+    reaction of each kind per target.
 
     :return: Nothing.
     """
@@ -619,6 +644,25 @@ def ensure_forum_schema() -> None:
             text("ALTER TABLE forum_post ADD COLUMN image_filename VARCHAR(80)")
         )
         db.session.commit()
+    if "video_filename" not in columns:
+        db.session.execute(
+            text("ALTER TABLE forum_post ADD COLUMN video_filename VARCHAR(80)")
+        )
+        db.session.commit()
+    db.session.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_forum_post_image_filename "
+            "ON forum_post(image_filename)"
+        )
+    )
+    db.session.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_forum_post_video_filename "
+            "ON forum_post(video_filename)"
+        )
+    )
+    db.session.commit()
+    _ensure_forum_single_media_invariant()
 
     schema = inspect(db.engine)
     if _forum_author_links_require_upgrade(schema):
@@ -630,6 +674,30 @@ def ensure_forum_schema() -> None:
         else:
             raise DatabaseInitializationError(
                 "Forum account-retention migration supports SQLite and PostgreSQL."
+            )
+
+    schema = inspect(db.engine)
+    reaction_tables_to_upgrade = [
+        table_name
+        for table_name, (target_column, _, _) in FORUM_REACTION_TABLES.items()
+        if _forum_reaction_table_requires_upgrade(
+            schema,
+            table_name,
+            target_column,
+        )
+    ]
+    if reaction_tables_to_upgrade:
+        dialect = db.engine.dialect.name
+        if dialect == "sqlite":
+            _rebuild_sqlite_forum_reactions(reaction_tables_to_upgrade)
+        elif dialect == "postgresql":
+            _upgrade_postgresql_forum_reactions(
+                schema,
+                reaction_tables_to_upgrade,
+            )
+        else:
+            raise DatabaseInitializationError(
+                "Forum reaction-retention migration supports SQLite and PostgreSQL."
             )
 
     ledger_tables = {
@@ -788,6 +856,7 @@ def _rebuild_sqlite_forum_author_links() -> None:
                 subject VARCHAR(160) NOT NULL,
                 body TEXT NOT NULL,
                 image_filename VARCHAR(80),
+                video_filename VARCHAR(80),
                 created_at DATETIME NOT NULL,
                 updated_at DATETIME NOT NULL,
                 PRIMARY KEY (id),
@@ -797,6 +866,9 @@ def _rebuild_sqlite_forum_author_links() -> None:
                 CONSTRAINT ck_forum_post_body_length CHECK (
                     length(trim(body)) BETWEEN 1 AND 10000
                 ),
+                CONSTRAINT ck_forum_post_single_media CHECK (
+                    image_filename IS NULL OR video_filename IS NULL
+                ),
                 FOREIGN KEY(author_id) REFERENCES user (id) ON DELETE SET NULL
             )
             """
@@ -804,10 +876,12 @@ def _rebuild_sqlite_forum_author_links() -> None:
         cursor.execute(
             """
             INSERT INTO forum_post_author_upgrade (
-                id, author_id, subject, body, image_filename, created_at, updated_at
+                id, author_id, subject, body, image_filename, video_filename,
+                created_at, updated_at
             )
             SELECT
-                id, author_id, subject, body, image_filename, created_at, updated_at
+                id, author_id, subject, body, image_filename, video_filename,
+                created_at, updated_at
             FROM forum_post
             """
         )
@@ -860,6 +934,14 @@ def _rebuild_sqlite_forum_author_links() -> None:
             "CREATE INDEX ix_forum_post_created_at ON forum_post(created_at)"
         )
         cursor.execute(
+            "CREATE INDEX ix_forum_post_image_filename "
+            "ON forum_post(image_filename)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_post_video_filename "
+            "ON forum_post(video_filename)"
+        )
+        cursor.execute(
             "CREATE INDEX ix_forum_comment_author_id ON forum_comment(author_id)"
         )
         cursor.execute(
@@ -880,6 +962,364 @@ def _rebuild_sqlite_forum_author_links() -> None:
         if violation is not None:
             raise DatabaseInitializationError(
                 "SQLite forum ownership migration failed its foreign-key check."
+            )
+        connection.commit()
+    except BaseException:
+        connection.rollback()
+        raise
+    finally:
+        try:
+            cursor.execute("PRAGMA foreign_keys=ON")
+        finally:
+            cursor.close()
+            connection.close()
+
+
+def _forum_reaction_table_requires_upgrade(
+    schema: object,
+    table_name: str,
+    target_column: str,
+) -> bool:
+    """Return whether one reaction table would lose rows with its user.
+
+    :param schema: SQLAlchemy inspector for the active runtime database.
+    :param table_name: One trusted reaction table from
+        :data:`FORUM_REACTION_TABLES`.
+    :param target_column: ``post_id`` or ``comment_id`` for that table.
+    :return: ``True`` unless the surrogate primary key, nullable user link,
+        delete-to-null action, and active-user unique pair are all present.
+    """
+    if table_name not in set(schema.get_table_names()):
+        return False
+    columns = {
+        column["name"]: column for column in schema.get_columns(table_name)
+    }
+    user_column = columns.get("user_id")
+    if "id" not in columns or user_column is None or not bool(
+        user_column.get("nullable")
+    ):
+        return True
+
+    primary_key = schema.get_pk_constraint(table_name)
+    if tuple(primary_key.get("constrained_columns") or ()) != ("id",):
+        return True
+
+    user_key_is_retained = False
+    for foreign_key in schema.get_foreign_keys(table_name):
+        if (
+            tuple(foreign_key.get("constrained_columns") or ())
+            != ("user_id",)
+            or foreign_key.get("referred_table") != "user"
+        ):
+            continue
+        on_delete = str(
+            (foreign_key.get("options") or {}).get("ondelete") or ""
+        ).upper()
+        user_key_is_retained = on_delete == "SET NULL"
+        break
+    if not user_key_is_retained:
+        return True
+
+    required_pair = {"user_id", target_column}
+    unique_pairs = {
+        frozenset(constraint.get("column_names") or ())
+        for constraint in schema.get_unique_constraints(table_name)
+    }
+    unique_pairs.update(
+        frozenset(index.get("column_names") or ())
+        for index in schema.get_indexes(table_name)
+        if bool(index.get("unique"))
+    )
+    return frozenset(required_pair) not in unique_pairs
+
+
+def _upgrade_postgresql_forum_reactions(
+    schema: object,
+    table_names: list[str],
+) -> None:
+    """Upgrade legacy PostgreSQL reactions without dropping their rows.
+
+    PostgreSQL DDL is transactional. Each old two-column primary key is
+    replaced with a generated integer identity, the former key becomes a
+    unique active-user pair, and deleting a user anonymizes rather than
+    cascades the reaction.
+
+    :param schema: Inspector captured before this atomic schema mutation.
+    :param table_names: Trusted reaction tables requiring an upgrade.
+    :return: Nothing after all requested tables commit together.
+    """
+    preparer = db.engine.dialect.identifier_preparer
+    for table_name in table_names:
+        target_column, _, unique_name = FORUM_REACTION_TABLES[table_name]
+        quoted_table = preparer.quote(table_name)
+        columns = {
+            column["name"]: column
+            for column in schema.get_columns(table_name)
+        }
+        if "id" not in columns:
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} "
+                    "ADD COLUMN id SERIAL NOT NULL"
+                )
+            )
+
+        primary_key = schema.get_pk_constraint(table_name)
+        primary_columns = tuple(
+            primary_key.get("constrained_columns") or ()
+        )
+        if primary_columns != ("id",):
+            primary_name = primary_key.get("name")
+            if not primary_name:
+                raise DatabaseInitializationError(
+                    f"Could not identify the primary key for {table_name}."
+                )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} DROP CONSTRAINT "
+                    f"{preparer.quote(str(primary_name))}"
+                )
+            )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} ADD CONSTRAINT "
+                    f"{preparer.quote(f'{table_name}_pkey')} PRIMARY KEY (id)"
+                )
+            )
+
+        matching_user_keys = [
+            foreign_key
+            for foreign_key in schema.get_foreign_keys(table_name)
+            if tuple(foreign_key.get("constrained_columns") or ())
+            == ("user_id",)
+            and foreign_key.get("referred_table") == "user"
+        ]
+        user_key_is_retained = any(
+            str(
+                (foreign_key.get("options") or {}).get("ondelete") or ""
+            ).upper()
+            == "SET NULL"
+            for foreign_key in matching_user_keys
+        )
+        if not bool(columns["user_id"].get("nullable")):
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} "
+                    "ALTER COLUMN user_id DROP NOT NULL"
+                )
+            )
+        if not user_key_is_retained:
+            for foreign_key in matching_user_keys:
+                constraint_name = foreign_key.get("name")
+                if not constraint_name:
+                    raise DatabaseInitializationError(
+                        f"Could not identify the user key for {table_name}."
+                    )
+                db.session.execute(
+                    text(
+                        f"ALTER TABLE {quoted_table} DROP CONSTRAINT "
+                        f"{preparer.quote(str(constraint_name))}"
+                    )
+                )
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} ADD CONSTRAINT "
+                    f"{preparer.quote(f'fk_{table_name}_user_id_user')} "
+                    'FOREIGN KEY (user_id) REFERENCES "user" (id) '
+                    "ON DELETE SET NULL"
+                )
+            )
+
+        required_pair = frozenset({"user_id", target_column})
+        unique_pairs = {
+            frozenset(constraint.get("column_names") or ())
+            for constraint in schema.get_unique_constraints(table_name)
+        }
+        unique_pairs.update(
+            frozenset(index.get("column_names") or ())
+            for index in schema.get_indexes(table_name)
+            if bool(index.get("unique"))
+        )
+        if required_pair not in unique_pairs:
+            db.session.execute(
+                text(
+                    f"ALTER TABLE {quoted_table} ADD CONSTRAINT "
+                    f"{preparer.quote(unique_name)} UNIQUE "
+                    f"(user_id, {preparer.quote(target_column)})"
+                )
+            )
+
+        db.session.execute(
+            text(
+                f"CREATE INDEX IF NOT EXISTS "
+                f"{preparer.quote(f'ix_{table_name}_user_id')} "
+                f"ON {quoted_table} (user_id)"
+            )
+        )
+        db.session.execute(
+            text(
+                f"CREATE INDEX IF NOT EXISTS "
+                f"{preparer.quote(f'ix_{table_name}_{target_column}')} "
+                f"ON {quoted_table} ({preparer.quote(target_column)})"
+            )
+        )
+    db.session.commit()
+
+
+def _ensure_forum_single_media_invariant() -> None:
+    """Enforce that a forum post cannot reference both image and video.
+
+    Fresh tables receive the model CHECK constraint. PostgreSQL deployments
+    upgraded in place receive the same named constraint. SQLite cannot add a
+    CHECK without rebuilding a referenced table, so idempotent insert/update
+    triggers enforce the identical condition for already-current schemas.
+
+    :return: Nothing after the dialect-specific guard is present.
+    """
+    dialect = db.engine.dialect.name
+    if dialect == "postgresql":
+        db.session.execute(
+            text(
+                """
+                DO $stockvision$
+                BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1
+                        FROM pg_constraint
+                        WHERE conname = 'ck_forum_post_single_media'
+                          AND conrelid = 'forum_post'::regclass
+                    ) THEN
+                        ALTER TABLE forum_post
+                        ADD CONSTRAINT ck_forum_post_single_media
+                        CHECK (
+                            image_filename IS NULL OR video_filename IS NULL
+                        );
+                    END IF;
+                END
+                $stockvision$
+                """
+            )
+        )
+    elif dialect == "sqlite":
+        db.session.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS ck_forum_post_single_media_insert
+                BEFORE INSERT ON forum_post
+                WHEN NEW.image_filename IS NOT NULL
+                 AND NEW.video_filename IS NOT NULL
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'forum_post permits only one media attachment'
+                    );
+                END
+                """
+            )
+        )
+        db.session.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS ck_forum_post_single_media_update
+                BEFORE UPDATE OF image_filename, video_filename ON forum_post
+                WHEN NEW.image_filename IS NOT NULL
+                 AND NEW.video_filename IS NOT NULL
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'forum_post permits only one media attachment'
+                    );
+                END
+                """
+            )
+        )
+    db.session.commit()
+
+
+def _rebuild_sqlite_forum_reactions(table_names: list[str]) -> None:
+    """Rebuild legacy SQLite reactions with anonymizing user ownership.
+
+    Reaction IDs are not referenced externally, so legacy rows without an ID
+    can receive deterministic SQLite row IDs during the copy. Existing IDs are
+    retained when rerunning after an incomplete historic migration. All four
+    possible tables are replaced in one transaction and verified before commit.
+
+    :param table_names: Trusted reaction tables requiring an upgrade.
+    :return: Nothing after preserved rows pass SQLite's foreign-key check.
+    """
+    db.session.commit()
+    db.session.remove()
+    connection = db.engine.raw_connection()
+    cursor = connection.cursor()
+    try:
+        cursor.execute("PRAGMA foreign_keys=OFF")
+        cursor.execute("BEGIN")
+        for table_name in table_names:
+            target_column, target_table, unique_name = FORUM_REACTION_TABLES[
+                table_name
+            ]
+            upgrade_table = f"{table_name}_retention_upgrade"
+            cursor.execute(f'DROP TABLE IF EXISTS "{upgrade_table}"')
+            cursor.execute(
+                f'''
+                CREATE TABLE "{upgrade_table}" (
+                    id INTEGER NOT NULL,
+                    user_id INTEGER,
+                    {target_column} INTEGER NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    PRIMARY KEY (id),
+                    CONSTRAINT {unique_name}
+                        UNIQUE (user_id, {target_column}),
+                    FOREIGN KEY(user_id)
+                        REFERENCES user (id) ON DELETE SET NULL,
+                    FOREIGN KEY({target_column})
+                        REFERENCES {target_table} (id) ON DELETE CASCADE
+                )
+                '''
+            )
+            legacy_columns = {
+                row[1]
+                for row in cursor.execute(
+                    f'PRAGMA table_info("{table_name}")'
+                ).fetchall()
+            }
+            if "id" in legacy_columns:
+                cursor.execute(
+                    f'''
+                    INSERT INTO "{upgrade_table}" (
+                        id, user_id, {target_column}, created_at
+                    )
+                    SELECT id, user_id, {target_column}, created_at
+                    FROM "{table_name}"
+                    '''
+                )
+            else:
+                cursor.execute(
+                    f'''
+                    INSERT INTO "{upgrade_table}" (
+                        user_id, {target_column}, created_at
+                    )
+                    SELECT user_id, {target_column}, created_at
+                    FROM "{table_name}"
+                    '''
+                )
+            cursor.execute(f'DROP TABLE "{table_name}"')
+            cursor.execute(
+                f'ALTER TABLE "{upgrade_table}" RENAME TO "{table_name}"'
+            )
+            cursor.execute(
+                f'CREATE INDEX "ix_{table_name}_user_id" '
+                f'ON "{table_name}" (user_id)'
+            )
+            cursor.execute(
+                f'CREATE INDEX "ix_{table_name}_{target_column}" '
+                f'ON "{table_name}" ({target_column})'
+            )
+
+        violation = cursor.execute("PRAGMA foreign_key_check").fetchone()
+        if violation is not None:
+            raise DatabaseInitializationError(
+                "SQLite forum reaction migration failed its foreign-key check."
             )
         connection.commit()
     except BaseException:
