@@ -111,8 +111,11 @@ jobs:
 
       - name: Verify Azure production Compose boundaries
         env:
-          STOCKVISION_WEB_IMAGE: ghcr.io/example/stockvision-web
-          STOCKVISION_PREDICTION_IMAGE: ghcr.io/example/stockvision-prediction-worker
+          # This step validates the production topology before the release
+          # images are built below, so use syntactically valid digest refs as
+          # non-pulled fixtures. The deploy job supplies real build digests.
+          STOCKVISION_WEB_IMAGE_REF: ghcr.io/example/stockvision-web@sha256:0000000000000000000000000000000000000000000000000000000000000001
+          STOCKVISION_PREDICTION_IMAGE_REF: ghcr.io/example/stockvision-prediction-worker@sha256:0000000000000000000000000000000000000000000000000000000000000002
           APP_BASE_URL: https://stockvision.example.invalid
           HTTPS_SECURITY_ENABLED: "1"
           TRUSTED_PROXY_HOPS: "1"
