@@ -1855,6 +1855,11 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_text_everywhere(document, "23 August 2026", REPORT_DATE)
     replace_text_everywhere(document, "24 August 2026", REPORT_DATE)
     replace_text_everywhere(document, "25 August 2026", REPORT_DATE)
+    replace_text_everywhere(
+        document,
+        "Noam, Eli and Gal",
+        "Noam Avital, Ilay Braunshtein and Gal Pinto",
+    )
     replace_unique_literal_preserving_markup(
         document,
         LEGACY_REPOSITORY_URL,
