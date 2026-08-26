@@ -3,11 +3,59 @@
 {% block title %}StockVision | החשבון שלי{% endblock %}
 
 {% block content %}
+{% set account_preferences = preferences if preferences is defined else current_preferences %}
 <main class="placeholder-main account-page">
   <section class="placeholder-card account-card">
     <p class="section-kicker">Account Settings</p>
     <h1>החשבון שלי</h1>
     <p>מחוברים בתור <strong>{{ current_user.username }}</strong></p>
+
+    <section class="account-preferences-card" aria-labelledby="account-preferences-title">
+      <h2 id="account-preferences-title">העדפות תצוגה והתראות</h2>
+      <form class="auth-form" method="post" action="{{ url_for('auth.update_preferences') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label for="account-theme">ערכת תצוגה</label>
+        <select id="account-theme" name="theme" required>
+          <option value="dark"{% if account_preferences.theme == 'dark' %} selected{% endif %}>כהה</option>
+          <option value="light"{% if account_preferences.theme == 'light' %} selected{% endif %}>בהירה</option>
+          <option value="system"{% if account_preferences.theme == 'system' %} selected{% endif %}>לפי מערכת ההפעלה</option>
+        </select>
+        <label class="account-checkbox" for="forum-live-notifications">
+          <input id="forum-live-notifications" name="forum_live_notifications" type="checkbox"{% if account_preferences.forum_live_notifications %} checked{% endif %}>
+          הצגת התראות חיות על לייקים ודיסלייקים בפורום
+        </label>
+        <button class="cta-button cta-primary" type="submit">שמירת העדפות</button>
+      </form>
+    </section>
+
+    <section class="account-preferences-card" aria-labelledby="symbol-request-history-title">
+      <h2 id="symbol-request-history-title">בקשות להוספת מניות</h2>
+      <p>הסטטוס נשמר גם לאחר אישור או דחייה, כולל תשובת מנהלי האתר.</p>
+      {% if symbol_requests %}
+      <div class="responsive-table" tabindex="0" aria-label="היסטוריית בקשות סימולים">
+        <table class="support-request-table">
+          <thead><tr><th>סימול</th><th>חברה</th><th>סטטוס</th><th>עודכן</th><th>הערה</th></tr></thead>
+          <tbody>
+          {% for item in symbol_requests %}
+            <tr>
+              <td class="ltr-value">{{ item.symbol }}</td>
+              <td>{{ item.company_name }}</td>
+              <td>
+                {% if item.status == 'approved' %}<span class="status-pill status-fixed">אושרה</span>
+                {% elif item.status == 'rejected' %}<span class="status-pill status-open">נדחתה</span>
+                {% else %}<span class="status-pill">ממתינה</span>{% endif %}
+              </td>
+              <td><time datetime="{{ item.updated_at|israel_datetime_iso }}">{{ item.updated_at|israel_datetime }}</time></td>
+              <td>{{ item.resolution_note or '—' }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <p>עדיין לא שלחתם בקשה להוספת מניה.</p>
+      {% endif %}
+    </section>
 
     <section class="account-danger-card" aria-labelledby="delete-account-title">
       <h2 id="delete-account-title">מחיקת החשבון לצמיתות</h2>

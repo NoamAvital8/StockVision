@@ -50,6 +50,36 @@
     {% endif %}
   </section>
 
+  <section class="content-panel" aria-labelledby="community-events-title">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">Community Reactions</p>
+        <h2 id="community-events-title">תגובות לפעילות שלי בפורום</h2>
+        <p class="muted-copy">30 הלייקים והדיסלייקים האחרונים שסומנו בדיונים ובתגובות שלכם.</p>
+      </div>
+      <a class="back-link" href="{{ url_for('forum.my_activity') }}">לסיכום הפעילות שלי</a>
+    </div>
+    {% if community_events %}
+      <div class="forum-post-list">
+        {% for event in community_events %}
+        <article class="forum-post-card">
+          <div class="forum-post-meta">
+            <strong>{{ event.title }}</strong>
+            <time datetime="{{ event.created_at|israel_datetime_iso }}">{{ event.created_at|israel_datetime }}</time>
+          </div>
+          <p class="forum-post-excerpt">{{ event.body }}</p>
+          <a class="back-link" href="{{ event.target_url }}">לצפייה בתוכן</a>
+        </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state compact-empty">
+        <h3>אין עדיין תגובות קהילה</h3>
+        <p>אירועים חדשים יופיעו כאן וגם בהתראה חיה בזמן הגלישה.</p>
+      </div>
+    {% endif %}
+  </section>
+
   <section class="content-panel" aria-labelledby="my-bug-reports-title">
     <div class="panel-heading">
       <div>

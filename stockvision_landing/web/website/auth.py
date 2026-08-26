@@ -9,6 +9,7 @@ import re
 from flask import (
     Blueprint,
     Response,
+    abort,
     current_app,
     flash,
     make_response,
@@ -24,8 +25,13 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from . import db, ip_rate_limit_key, limiter
-from .models import User, utc_now
-from .services import account_service, email_service, human_verification_service
+from .models import SymbolRequest, User, utc_now
+from .services import (
+    account_service,
+    email_service,
+    human_verification_service,
+    preference_service,
+)
 from .services.account_email_dispatcher import AccountEmailDispatcher
 
 
@@ -577,7 +583,40 @@ def account() -> Response:
         "account.html",
         200,
         active_page="account",
+        symbol_requests=(
+            SymbolRequest.query.filter_by(user_id=current_user.id)
+            .order_by(SymbolRequest.updated_at.desc(), SymbolRequest.id.desc())
+            .limit(100)
+            .all()
+        ),
+        preferences=preference_service.preference_for_user(current_user.id),
     )
+
+
+@auth.post("/account/preferences")
+@login_required
+@limiter.limit("10 per minute")
+@limiter.limit("40 per minute", key_func=ip_rate_limit_key)
+def update_preferences() -> Response:
+    """Validate and persist supported account display/notification settings.
+
+    :return: Redirect to the account page after success; defined HTTP 400 for
+        malformed input or HTTP 503 when persistence is unavailable.
+    """
+    if "theme" in request.files or "forum_live_notifications" in request.files:
+        abort(400, description="Account preferences must be plain text.")
+    try:
+        preference_service.update_preferences(
+            current_user.id,
+            request.form.get("theme"),
+            request.form.get("forum_live_notifications"),
+        )
+    except preference_service.PreferenceValidationError as exc:
+        abort(400, description=str(exc))
+    except preference_service.PreferencePersistenceError as exc:
+        abort(503, description=str(exc))
+    flash("ההעדפות נשמרו.", "success")
+    return redirect(url_for("auth.account"))
 
 
 @auth.route("/account/delete", methods=["POST"])

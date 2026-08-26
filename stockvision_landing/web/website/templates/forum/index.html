@@ -10,7 +10,12 @@
       <h1>פורום המשקיעים</h1>
       <p>שאלו שאלות, שתפו רעיונות והגיבו לדיונים של חברי הקהילה.</p>
     </div>
-    <span class="forum-count">{{ posts|length }} דיונים בעמוד</span>
+    <div class="forum-hero-actions">
+      {% if current_user.is_authenticated %}
+      <a class="back-link" href="{{ url_for('forum.my_activity') }}">הפעילות והתגובות שלי</a>
+      {% endif %}
+      <span class="forum-count">{{ posts|length }} דיונים בעמוד</span>
+    </div>
   </header>
 
   <div class="forum-layout">

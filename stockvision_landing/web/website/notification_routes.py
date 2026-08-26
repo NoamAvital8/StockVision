@@ -17,12 +17,15 @@ from flask import (
 from flask_login import current_user, login_required
 
 from . import ip_rate_limit_key, limiter
-from .models import BugReport, ManagedSymbol, StockNotification
+from .models import BugReport, ManagedSymbol, NotificationEvent, StockNotification
 from .services import notification_service, report_service, symbol_service
+from .services.forum_notification_service import REACTION_EVENT_KINDS
 
 
 notifications = Blueprint("notifications", __name__)
 BUG_REPORTS_PER_PAGE = 25
+COMMUNITY_EVENTS_PER_PAGE = 30
+MAX_DATABASE_INTEGER = 2_147_483_647
 
 
 def _web_push_configuration_ready() -> bool:
@@ -112,7 +115,7 @@ def _render_stock_notification_form(
 @login_required
 @limiter.limit("60 per minute")
 def notifications_overview() -> str:
-    """List the user's active price rules and persistent support requests.
+    """List active rules, community events, and persistent support requests.
 
     Bug reports are paginated because fixed records are deliberately retained
     instead of being deleted. Reports are isolated by authenticated user ID.
@@ -150,6 +153,15 @@ def notifications_overview() -> str:
         }
         for index, report in enumerate(reports)
     ]
+    community_events = (
+        NotificationEvent.query.filter(
+            NotificationEvent.user_id == current_user.id,
+            NotificationEvent.event_type.in_(REACTION_EVENT_KINDS),
+        )
+        .order_by(NotificationEvent.created_at.desc(), NotificationEvent.id.desc())
+        .limit(COMMUNITY_EVENTS_PER_PAGE)
+        .all()
+    )
     return render_template(
         "notifications_overview.html",
         active_page="notifications",
@@ -160,6 +172,64 @@ def notifications_overview() -> str:
         bug_report_count=bug_report_count,
         bug_page=bug_page,
         bug_page_count=bug_page_count,
+        community_events=community_events,
+    )
+
+
+@notifications.get("/api/notifications/forum")
+@login_required
+@limiter.limit("60 per minute")
+@limiter.limit("180 per minute", key_func=ip_rate_limit_key)
+def forum_notification_feed() -> Response:
+    """Return bounded reaction events newer than an authenticated cursor.
+
+    The response contains only events owned by the current user, uses a local
+    target URL previously validated by the notification service, and never
+    exposes email addresses or forum body text.  Browsers poll this endpoint
+    for live in-app reaction toasts.
+
+    :return: JSON containing at most twenty ordered events and the next cursor.
+    """
+    raw_after_id = request.args.get("after_id", "0")
+    if (
+        not isinstance(raw_after_id, str)
+        or not raw_after_id.isascii()
+        or not raw_after_id.isdecimal()
+        or len(raw_after_id) > 10
+    ):
+        abort(400, description="The notification cursor is invalid.")
+    after_id = int(raw_after_id)
+    if after_id < 0 or after_id > MAX_DATABASE_INTEGER:
+        abort(400, description="The notification cursor is invalid.")
+
+    query = NotificationEvent.query.filter(
+        NotificationEvent.user_id == current_user.id,
+        NotificationEvent.event_type.in_(REACTION_EVENT_KINDS),
+        NotificationEvent.id > after_id,
+    )
+    if after_id == 0:
+        rows = list(
+            reversed(
+                query.order_by(NotificationEvent.id.desc()).limit(20).all()
+            )
+        )
+    else:
+        rows = query.order_by(NotificationEvent.id.asc()).limit(20).all()
+    next_after_id = rows[-1].id if rows else after_id
+    return jsonify(
+        {
+            "events": [
+                {
+                    "id": event.id,
+                    "title": event.title,
+                    "message": event.body,
+                    "target_url": event.target_url,
+                    "created_at": event.created_at.isoformat(),
+                }
+                for event in rows
+            ],
+            "next_after_id": next_after_id,
+        }
     )
 
 

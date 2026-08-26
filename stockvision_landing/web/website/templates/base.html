@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}">
     {% block head_extra %}{% endblock %}
   </head>
-  <body class="{{ body_class|default('') }}">
+  <body class="{{ body_class|default('') }} theme-{{ current_preferences.theme }}">
     <header class="site-header">
       <nav class="nav-shell" aria-label="ניווט ראשי">
         <a class="brand" href="{{ url_for('views.home') }}" aria-label="StockVision">
@@ -29,6 +29,7 @@
           <a class="{% if active_page == 'home' %}active{% endif %}" href="{{ url_for('views.home') }}">דף הבית</a>
           <a href="{{ url_for('views.home') }}#how-it-works">איך זה עובד</a>
           <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
+          <a class="{% if active_page == 'market' %}active{% endif %}" href="{{ url_for('views.market_overview') }}">סקירת שוק וחדשות</a>
           <a class="{% if active_page == 'forum' %}active{% endif %}" href="{{ url_for('forum.index') }}">פורום</a>
           {% if current_user.is_authenticated %}
           <a
@@ -112,7 +113,26 @@
         </a>
         <button type="button" data-chat-toast-close aria-label="סגירת ההתראה">×</button>
       </aside>
+      {% if current_preferences.forum_live_notifications %}
+      <aside
+        class="chat-notification-toast forum-notification-toast"
+        data-forum-notification-toast
+        data-feed-url="{{ url_for('notifications.forum_notification_feed') }}"
+        hidden
+        aria-live="polite"
+        aria-atomic="true"
+      >
+        <a href="{{ url_for('forum.index') }}" data-forum-notification-link>
+          <strong data-forum-notification-title>תגובה חדשה בפורום</strong>
+          <span data-forum-notification-message>מישהו הגיב לתוכן שלכם.</span>
+        </a>
+        <button type="button" data-forum-notification-close aria-label="סגירת ההתראה">×</button>
+      </aside>
+      {% endif %}
       <script src="{{ url_for('static', filename='js/chat_notifications.js') }}" defer></script>
+      {% if current_preferences.forum_live_notifications %}
+      <script src="{{ url_for('static', filename='js/forum_notifications.js') }}" defer></script>
+      {% endif %}
     {% endif %}
 
     <footer class="site-footer">

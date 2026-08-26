@@ -32,14 +32,19 @@ The project is for research and learning. Its output is not investment advice.
 - Automatic rule cleanup and user notification when an administrator removes a
   stock from the site.
 - Public threaded forum with authenticated posts, replies, mutually exclusive
-  likes/dislikes, either one optional image or one deliberately small MP4 post
-  attachment, validation, rate limiting, safe HTML rendering, author deletion,
+  likes/dislikes, either one optional image or one deliberately small MP4
+  attachment on a post, comment, or reply, validation, rate limiting, safe HTML rendering, author deletion,
   and administrator moderation of every post and comment. A user may create at
   most 10 discussions in a rolling 24 hours and write at most 10 comments in
   one discussion; database ledgers keep deletion from resetting the quota.
 - Forum notifications: a direct post comment notifies only the post author; a
   reply notifies only the immediate parent-comment author. Self-notifications
-  are suppressed.
+  are suppressed. New non-self likes/dislikes also create durable Web-Push/live
+  in-app events; reactor usernames and a private received/given rollup are visible.
+- Empty non-test databases receive three public demonstration profiles,
+  discussions, comments, and reactions. Demo profiles use `.invalid` email
+  addresses, unusable password hashes, and unverified status, so they cannot
+  sign in or appear in private-chat recipient discovery.
 - Private one-to-one chat between authenticated users, with participant-only
   history and media access, incremental no-refresh polling, unread badges and
   in-page notices, and Web Push for subscribed recipients. A message requires
@@ -62,11 +67,36 @@ The project is for research and learning. Its output is not investment advice.
   and technical indicators loaded in one cached allowlisted market-data batch.
   Provider failures show an explicit unavailable or stale-real state; the UI
   never substitutes mock numbers.
+- A dedicated `/market-overview` combines the same real index/Bitcoin/VIX
+  state with cached Yahoo Finance headlines; unsafe links and malformed items
+  are discarded, and failures show explicit stale/unavailable states.
+- Persistent account preferences support dark, light, or system theme and an
+  opt-out for live forum-reaction polling. Symbol requests retain pending,
+  approved, or rejected history plus the administrator's bounded reason.
 - Ten base-model predictions and two meta-model scores, with a five-minute live
   refresh aligned to the NYSE calendar. BUY is always recomputed from the raw
   meta score and that strategy's deployed cutoff.
 - Three-service Docker architecture: web, prediction worker, and PostgreSQL.
 - Readiness/liveness endpoints, deterministic tests, and GitHub Actions CI.
+
+### Final fine-tuning: gaps that were closed
+
+| Previously missing or partial item | Final implementation |
+|---|---|
+| Comment/reply media | Image XOR bounded MP4 fields, the same content validators and status contract as posts, reference-checked serving, rollback and deletion cleanup |
+| Reaction identities and live notice | Expandable like/dislike actor lists, durable non-self reaction events, a user-isolated cursor API, Web Push when subscribed, and visible-page polling with backoff |
+| Personal forum rollup | `/forum/me` lists the owner's latest posts/comments and exact received/given like/dislike totals |
+| Cold forum content | Three disabled/unverified `.invalid` demo profiles plus deterministic discussions/comments/reactions, inserted only on a genuinely empty non-test runtime |
+| Symbol-request status | Persistent pending/approved/rejected history, bounded administrator reason, safe resubmission after rejection, and approval audit trail |
+| Proposal market/news page | `/market-overview` reuses the real cached market batch and adds sanitized cached provider headlines with explicit stale/unavailable states |
+| Proposal account preferences | Persistent dark/light/system theme plus opt-out for live forum-reaction polling |
+| Messaging review | No missing core messaging feature remained: text plus image XOR video, participant-only storage/history/media, unread/live polling, Push privacy, idempotency, quotas, deletion cleanup, and defined 400/404/409/413/415/422/429/503 behavior were already implemented and were regression-tested again |
+
+The remaining limitations are operational rather than hidden feature claims:
+the gated Azure deployment still requires real-environment enablement and
+rollback evidence; shared rate-limit storage, managed database redundancy,
+backup restoration, sustained load, native-media patch monitoring, and model
+drift/realized-performance monitoring remain production acceptance work.
 
 ## Architecture
 
@@ -162,6 +192,11 @@ FORUM_VIDEO_VIRUS_SCAN_REQUIRED=0
 # Real homepage data; 300 seconds is the default cache duration.
 HOME_MARKET_DATA_ENABLED=1
 HOME_MARKET_CACHE_TTL_SECONDS=300
+# Real Yahoo Finance news; disabled tests render an explicit unavailable state.
+MARKET_NEWS_ENABLED=1
+MARKET_NEWS_CACHE_TTL_SECONDS=600
+# Seed safe, disabled demonstration profiles only when the runtime forum is empty.
+FORUM_COLD_SEED_ENABLED=1
 ```
 
 For Gmail, `SMTP_PASSWORD` must be an app password, not the normal account
@@ -512,21 +547,21 @@ both the rendered page and server configuration.
   of the immediate parent comment. The post author is not notified merely
   because someone replies inside another participant's thread.
 
-Comment media, live in-app reaction notifications/reactor lists, a personal
-likes/dislikes rollup, and cold-seeded fake forum users/posts/comments remain
-outside the implemented scope. Private direct messaging is implemented
-separately below; its presence does not imply that these other guideline items
-are complete.
+The final fine-tuning pass closed the four forum gaps previously disclosed in
+this section: comment/reply media, live reaction notifications and reactor
+lists, the personal received/given reaction rollup, and safe cold-start sample
+users/posts/comments. Private direct messaging remains the separate,
+participant-authorized subsystem documented below.
 
 When an account is deleted, its discussions and comments are not removed. Their
 nullable author foreign keys use `ON DELETE SET NULL`, and the templates render
 `משתמש שנמחק`. Likes and dislikes also remain with nullable ownership, so the
 historical counts are preserved without retaining the former identity.
 
-### Post media uploads
+### Forum media uploads
 
-- One optional attachment per post: either an image (PNG, JPG, GIF, or WEBP) or
-  an MP4 video, never both. Comments do not accept media. The compose form shows
+- One optional attachment per post, comment, or reply: either an image (PNG,
+  JPG, GIF, or WEBP) or an MP4 video, never both. The post compose form shows
   a preview and filename and lets the user replace or remove the file before
   submission.
 - The upload is rejected, not silently resized or stripped, when it fails
@@ -563,10 +598,11 @@ historical counts are preserved without retaining the former identity.
 - ClamAV is an optional known-signature defense. A clean result reduces risk;
   it does not prove that a video is virus-free. The default three-image local
   stack does not add a ClamAV container.
-- Stored forum media is served only when a forum-post database row references the
+- Stored forum media is served only when a forum-post or forum-comment row references the
   generated filename. Startup reconciliation removes stale quarantined files
   and old unreferenced generated videos after a one-hour grace period; deleting
-  a post also performs best-effort media cleanup.
+  a post or comment also performs best-effort media cleanup; deleting a post
+  cleans every attached comment/reply file in the cascaded thread.
 - The media-upload route shares the post-creation rate limit, so repeated
   invalid or malicious uploads are throttled the same way spam text posts are.
 - At container startup, the web entrypoint repairs ownership of the persistent
@@ -842,21 +878,23 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
 | Route | Purpose |
 |---|---|
 | `/` | Landing page |
+| `/market-overview` | Cached real indices/Bitcoin/VIX and sanitized market news |
 | `/register`, `/login`, `/logout` | Account registration and sessions |
-| `/account`, `/account/delete` | Private account settings and permanent self-deletion |
+| `/account`, `/account/preferences`, `/account/delete` | Persistent display/live-forum settings, symbol-request history, and permanent self-deletion |
 | `/verify-email/<token>` | Email ownership confirmation |
 | `/forgot-password`, `/reset-password/<token>` | Account recovery |
 | `/stocks`, `/stocks/<symbol>` | Catalog and stock detail |
 | `/watchlist` | Watched stocks and BUY-notification scope |
 | `/notifications`, `/notifications/stocks/<symbol>/new` | Combined personal support history and price-rule management |
 | `/reports/bug` | Authenticated, limited plain-text bug-report submission |
-| `/forum`, `/forum/posts/<id>` | Forum index and threaded post |
-| `/forum/uploads/<filename>` | Reference-checked serving of a validated, stored post image or MP4 video |
+| `/forum`, `/forum/posts/<id>`, `/forum/me` | Forum index/thread plus private contribution and reaction rollup |
+| `/forum/uploads/<filename>` | Reference-checked serving of validated post/comment image or MP4 media |
+| `/api/notifications/forum` | Authenticated cursor-based live forum-reaction events |
 | `/chat`, `/chat/with/<user_id>` | Private conversation/contact list and one participant-scoped history |
 | `/chat/contacts`, `/chat/with/<user_id>/messages` | Bounded contact search, direct-message send and cursor-based incremental history |
 | `/chat/with/<user_id>/read`, `/chat/unread` | CSRF-protected read acknowledgement and generic unread state |
 | `/chat/media/<message_id>` | Participant-only, private/no-store serving of one validated message attachment |
-| `/admin` | Open bug reports plus symbol/user administration |
+| `/admin` | Open bug reports plus approve/reject symbol requests and user administration |
 | `/health/live`, `/status` | Liveness and readiness |
 
 ## Operational notes

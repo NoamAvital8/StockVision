@@ -32,8 +32,14 @@
     {% endif %}
     <p class="forum-topic-body">{{ post.body }}</p>
     <footer class="forum-topic-actions">
-      <span>{{ post.likes|length }} לייקים</span>
-      <span>{{ post.dislikes|length }} דיסלייקים</span>
+      <details class="forum-reactor-list">
+        <summary>{{ post.likes|length }} לייקים</summary>
+        <span>{% if post.likes %}{% for reaction in post.likes[:50] %}{{ reaction.user.username if reaction.user else 'משתמש שנמחק' }}{% if not loop.last %}, {% endif %}{% endfor %}{% if post.likes|length > 50 %} ועוד {{ post.likes|length - 50 }}{% endif %}{% else %}עדיין אין לייקים{% endif %}</span>
+      </details>
+      <details class="forum-reactor-list">
+        <summary>{{ post.dislikes|length }} דיסלייקים</summary>
+        <span>{% if post.dislikes %}{% for reaction in post.dislikes[:50] %}{{ reaction.user.username if reaction.user else 'משתמש שנמחק' }}{% if not loop.last %}, {% endif %}{% endfor %}{% if post.dislikes|length > 50 %} ועוד {{ post.dislikes|length - 50 }}{% endif %}{% else %}עדיין אין דיסלייקים{% endif %}</span>
+      </details>
       <span>{{ comment_count }} תגובות</span>
       {% if current_user.is_authenticated %}
         <form action="{{ url_for('forum.toggle_post_like', post_id=post.id) }}" method="post">
@@ -61,7 +67,7 @@
     </div>
 
     {% if current_user.is_authenticated %}
-      <form action="{{ url_for('forum.create_comment', post_id=post.id) }}" method="post" class="forum-form forum-main-comment-form">
+      <form action="{{ url_for('forum.create_comment', post_id=post.id) }}" method="post" enctype="multipart/form-data" class="forum-form forum-main-comment-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label for="forum-comment-body">תגובה ישירה לדיון</label>
         <textarea
@@ -71,6 +77,13 @@
           rows="5"
           required
         >{% if draft_parent_id is none %}{{ draft_comment }}{% endif %}</textarea>
+        <div class="forum-comment-media-fields">
+          <label for="forum-comment-image">תמונה (לא חובה, PNG/JPG/GIF/WEBP, עד 2MB)</label>
+          <input id="forum-comment-image" name="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
+          <label for="forum-comment-video">וידאו (לא חובה, MP4 עם H.264/AAC, עד {{ max_video_bytes // (1024 * 1024) }}MB ו-30 שניות)</label>
+          <input id="forum-comment-video" name="video" type="file" accept="video/mp4,.mp4">
+          <small>ניתן לצרף קובץ אחד בלבד: תמונה או וידאו.</small>
+        </div>
         <button class="cta-button cta-primary" type="submit">פרסום תגובה</button>
       </form>
     {% else %}

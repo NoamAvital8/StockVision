@@ -44,11 +44,13 @@ FORUM_SECURITY_HEADING = (
 )
 CHAT_UPDATE_HEADING = "C.7 Private direct chat, live feedback, and abuse controls"
 CD_UPDATE_HEADING = "C.8 Azure VM continuous deployment"
+FINAL_TUNING_HEADING = "C.9 Final proposal and forum fine-tuning"
 LEGACY_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/forum-code"
 )
 CURRENT_REPOSITORY_URL = (
-    "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/main"
+    "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/"
+    "codex/last-fine-tuning-branch"
 )
 LEGACY_CHAT_GAP_CONCLUSION = (
     "The current baseline is appropriate for instructor review and local "
@@ -69,8 +71,20 @@ CURRENT_CHAT_GAP_CONCLUSION = (
     "is implemented but remains disabled until the VM is prepared. Turnstile "
     "must also be enabled with "
     "real deployment keys and hostname binding. Participant-only private live "
-    "chat is implemented; the forum still has project-specification gaps for "
-    "comment media, reaction actor views/rollups and bundled cold seeding."
+    "chat is implemented. The formerly disclosed forum gaps are now closed: "
+    "comments/replies accept validated image XOR video media, reaction actors "
+    "and personal rollups are visible, non-self reactions produce durable live "
+    "events, and an empty runtime receives safe disabled-profile sample content."
+)
+LEGACY_PARTIAL_GAP_CONCLUSION = (
+    "These gaps explain why the Stock Advisor forum and deployment guideline "
+    "sections are only partially complete. They are also reflected as residual "
+    "HIGH risks where the missing work affects public production readiness."
+)
+CURRENT_PARTIAL_GAP_CONCLUSION = (
+    "The forum-specific rubric gaps are closed. Deployment and production-"
+    "operations acceptance remain partial and are reflected as residual risks "
+    "where missing real-environment evidence affects public readiness."
 )
 
 
@@ -91,6 +105,9 @@ def _normalize_comment_context(text: str) -> str:
     ).replace(
         LEGACY_CHAT_GAP_CONCLUSION,
         CURRENT_CHAT_GAP_CONCLUSION,
+    ).replace(
+        LEGACY_PARTIAL_GAP_CONCLUSION,
+        CURRENT_PARTIAL_GAP_CONCLUSION,
     )
 
 
@@ -850,8 +867,8 @@ def add_feature_test_table(document: DocumentType) -> None:
         ),
         (
             "Forum media and moderation",
-            "A post accepts one validated image or one MP4 video. Video is limited to 1 MiB and 30 seconds, fully decoded under process/resource bounds, and served only while referenced by a post. Administrators may delete any post or comment.",
-            "Image plus video, unsupported streams/codecs, corrupt media, oversized input and unreferenced files are rejected. Deleting a non-leaf comment promotes its direct replies to root comments of the same discussion.",
+            "A post, comment or reply accepts one validated image XOR MP4 video. Video is limited to 1 MiB and 30 seconds, fully decoded under process/resource bounds, and served only while referenced. Reactor identities, exact personal rollups and durable live events are visible. Administrators may delete any post or comment.",
+            "Image plus video, unsupported streams/codecs, corrupt media, oversized input, unsafe cursors and unreferenced files are rejected with defined status codes and no partial row/file/event. Deleting a non-leaf comment promotes its direct replies to root comments of the same discussion.",
         ),
         (
             "Private direct chat",
@@ -872,6 +889,11 @@ def add_feature_test_table(document: DocumentType) -> None:
             "Real homepage data",
             "One coalesced allowlisted Yahoo Finance batch, date-only trading labels, derived AAPL chart/indicators/latest volume, five real market cards, cache and age-validated model result.",
             "Old/empty/malformed/partial/provider-failure paths show labeled stale-real or unavailable values; missing latest volume/model time is unavailable; static legacy prices and Fear & Greed value are absent.",
+        ),
+        (
+            "Proposal completion",
+            "The market overview combines real cached index/Bitcoin/VIX values with sanitized HTTPS provider headlines. Account preferences persist dark/light/system theme and live-forum opt-out. Symbol requests retain pending/approved/rejected history and an administrator reason.",
+            "Provider failure is stale/unavailable rather than fabricated; unsafe links and malformed preferences/reasons return controlled failures. Rejected requests may be resubmitted without erasing their prior resolution transition.",
         ),
         (
             "Spam audit",
@@ -1184,7 +1206,8 @@ def add_forum_security_update(
     """
     document.add_heading(FORUM_SECURITY_HEADING, level=2)
     document.add_paragraph(
-        "A forum post may contain one validated image or one video, never both. "
+        "A forum post, comment or reply may contain one validated image or one "
+        "video, never both. "
         "Videos are limited to 1 MiB and 30 seconds: exactly one H.264 "
         "yuv420p/yuvj420p stream and at most one AAC stream. Resolution, frame "
         "rate, audio properties, stream, packet and frame counts are bounded. A "
@@ -1201,7 +1224,7 @@ def add_forum_security_update(
     )
     document.add_paragraph(
         "Randomly named media is served only with an allowlisted type and a current "
-        "post reference; startup reconciliation removes stale quarantine and "
+        "post or comment reference; startup reconciliation removes stale quarantine and "
         "unreferenced videos. Administrators may delete any post or comment. "
         "Deleting a non-leaf comment promotes its direct replies to discussion "
         "roots through ON DELETE SET NULL."
@@ -1426,8 +1449,92 @@ def add_cd_update(
     )
 
 
+def add_final_tuning_update(
+    document: DocumentType,
+    result_text: str,
+) -> None:
+    """Append the final proposal/forum completion evidence and honest limits.
+
+    :param document: Updated report receiving the final fine-tuning section.
+    :param result_text: Exact successful complete-suite result.
+    :return: Nothing after the completion matrix and residual limits are added.
+    """
+    document.add_heading(FINAL_TUNING_HEADING, level=2)
+    document.add_paragraph(
+        "The final pass closed the items previously named as incomplete in the "
+        "forum and original-proposal review. Existing private messaging was "
+        "reviewed rather than duplicated: its participant authorization, text "
+        "plus image XOR video contract, bounded polling, unread state, generic "
+        "Push, idempotency, deletion cleanup and rate/quota controls remain intact."
+    )
+    rows = (
+        (
+            "Comment/reply media",
+            "Optional validated image XOR bounded MP4, reference-checked MIME serving, schema invariant, rollback cleanup and delete/post-cascade cleanup.",
+            "400/413/415/422/429/503 paths and no partial database/file state.",
+        ),
+        (
+            "Forum reactions",
+            "Expandable actor lists (bounded to 50 rendered names), exact received/given rollup, durable non-self event, Web Push when subscribed and cursor-based live polling.",
+            "Self suppression, user-isolated feeds, invalid cursors, concurrency and event-failure rollback are tested.",
+        ),
+        (
+            "Cold-start forum",
+            "Three deterministic public demonstration profiles/posts/comments/reactions are inserted only into an empty non-test runtime.",
+            "Profiles use .invalid email, unusable password hashes and unverified status, so they cannot log in or enter private-chat discovery; seeding is idempotent.",
+        ),
+        (
+            "Proposal workflows",
+            "Real-data market/news overview, persistent theme/live-reaction preference and retained symbol-request approval/rejection history with a bounded administrator reason.",
+            "No fake provider values; unsafe HTTPS links, invalid settings, missing/oversized reasons and persistence errors have defined outcomes.",
+        ),
+    )
+    table = document.add_table(rows=1, cols=3)
+    table.style = "Table Grid"
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    for index, heading in enumerate(("Closed gap", "Implemented behavior", "Negative/security evidence")):
+        cell = table.rows[0].cells[index]
+        cell.text = heading
+        set_cell_fill(cell, NAVY)
+        for run in cell.paragraphs[0].runs:
+            run.bold = True
+            run.font.color.rgb = RGBColor(255, 255, 255)
+            run.font.size = Pt(8)
+    repeat_table_header(table.rows[0])
+    for values in rows:
+        row = table.add_row()
+        for index, value in enumerate(values):
+            row.cells[index].text = value
+            row.cells[index].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+            if index == 0:
+                set_cell_fill(row.cells[index], PALE_BLUE)
+            for paragraph in row.cells[index].paragraphs:
+                paragraph.paragraph_format.space_after = Pt(2)
+                for run in paragraph.runs:
+                    run.font.size = Pt(7.5)
+                    if index == 0:
+                        run.bold = True
+                        run.font.color.rgb = RGBColor.from_string(NAVY)
+    evidence = document.add_paragraph()
+    evidence.add_run("Verified repository evidence. ").bold = True
+    evidence.add_run(
+        f"python -m pytest -q completed with {result_text}. Dedicated positive, "
+        "negative, isolation, rollback and rate-limit coverage is recorded in "
+        "test_completion_features.py and test_admin_and_symbol_requests.py."
+    )
+    limits = document.add_paragraph()
+    limits.add_run("Remaining production acceptance. ").bold = True
+    limits.add_run(
+        "The protected Azure workflow still needs real-VM enablement and rollback "
+        "evidence. Shared rate-limit storage, managed database redundancy, off-host "
+        "backup restoration, sustained load, native-media patch monitoring, and "
+        "model drift/realized-performance monitoring remain operational work; no "
+        "implemented feature claim substitutes for those release gates."
+    )
+
+
 def synchronize_test_inventory(document: DocumentType) -> None:
-    """Synchronize Appendix A with the current 771-case test collection.
+    """Synchronize Appendix A with the current 786-case test collection.
 
     :param document: Updated report whose complete test inventory is normalized.
     :return: Nothing after counts, missing rows, order and formatting are verified.
@@ -1449,7 +1556,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_account_deletion.py": 9,
         "test_account_email_dispatcher.py": 5,
         "test_account_recovery_integration.py": 20,
-        "test_admin_and_symbol_requests.py": 7,
+        "test_admin_and_symbol_requests.py": 10,
         "test_admin_identity_security.py": 3,
         "test_admin_security_integration.py": 20,
         "test_auth_integration.py": 33,
@@ -1461,6 +1568,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_chat_media_and_deletion.py": 17,
         "test_chat_models.py": 10,
         "test_container_architecture.py": 7,
+        "test_completion_features.py": 12,
         "test_continuous_deployment.py": 4,
         "test_database_seed.py": 1,
         "test_database_service.py": 14,
@@ -1511,6 +1619,9 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         ),
         "test_continuous_deployment.py": (
             "Gated Azure VM deployment, backup, readiness and rollback"
+        ),
+        "test_completion_features.py": (
+            "Final forum/proposal positive, negative, rollback and rate-limit cases"
         ),
         "test_forum_video_service.py": (
             "Strict video validation, scanner isolation and cleanup"
@@ -1573,9 +1684,9 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         int(row.cells[1].text.strip())
         for row in inventory.rows[1:]
     )
-    if recorded_total != 771:
+    if recorded_total != 786:
         raise ValueError(
-            f"Appendix A records {recorded_total} cases instead of 771."
+            f"Appendix A records {recorded_total} cases instead of 786."
         )
 
 
@@ -1692,7 +1803,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         "Application, feature tests, CI evidence and backend risk assessment"
     )
     document.core_properties.keywords = (
-        "StockVision, Flask, tests, risk assessment, forum, private chat, Turnstile"
+        "StockVision, Flask, tests, risk assessment, forum, private chat, "
+        "market news, preferences, Turnstile"
     )
     result_text = (
         f"{arguments.passed} passed, {arguments.skipped} skipped, "
@@ -1705,11 +1817,20 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     forum_security_update_exists = has_forum_security_update(document)
     chat_update_exists = has_chat_update(document)
     cd_update_exists = has_cd_update(document)
+    final_tuning_update_exists = any(
+        paragraph.text.strip() == FINAL_TUNING_HEADING
+        for paragraph in document.paragraphs
+    )
     ensure_contents_entry(document)
     replace_unique_prefixed_paragraph(
         document,
         "Evidence baseline:",
-        f"Evidence baseline: main working tree on {REPORT_DATE}; {result_text}. Deterministic tests mock external Turnstile and antivirus boundaries. Official Cloudflare dummy keys are used only under explicit test mode; production configuration rejects them. CI and operational Docker/browser/provider checks are recorded separately from this pre-commit report build.",
+        f"Evidence baseline: codex/last-fine-tuning-branch working tree on "
+        f"{REPORT_DATE}; {result_text}. Deterministic tests mock external "
+        "Turnstile, antivirus and market-news boundaries. Official Cloudflare "
+        "dummy keys are used only under explicit test mode; production "
+        "configuration rejects them. CI and operational Docker/browser/provider "
+        "checks are recorded separately from this pre-commit report build.",
     )
     replace_regex_everywhere(
         document,
@@ -1742,7 +1863,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     branch_metadata_replacements = (
         (
             "The report was derived from the current forum-code implementation, README, test plan, verification report, Docker Compose definition, GitHub Actions workflow, both guideline PDFs, and a fresh full test run. It does not infer features that are absent from the repository.",
-            "The report was derived from the current implementation on main, README, test plan, verification report, Docker Compose definition, GitHub Actions workflow, both guideline PDFs, and a fresh full test run. It does not infer features that are absent from the repository.",
+            "The report was derived from the current implementation on codex/last-fine-tuning-branch, README, test plan, verification report, Docker Compose definition, GitHub Actions workflow, both guideline PDFs, and a fresh full test run. It does not infer features that are absent from the repository.",
         ),
         (
             "Latest successful run: GitHub Actions run 32583078019",
@@ -1751,13 +1872,15 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         (
             "Source and tests in the forum-code working tree based on commit "
             "8e75b50.",
-            "Source and tests in the uncommitted main working tree; prior CI "
+            "Source and tests in the uncommitted codex/last-fine-tuning-branch "
+            "working tree; prior CI "
             "evidence is identified separately.",
         ),
-        ("forum-code", "main"),
+        ("forum-code", "codex/last-fine-tuning-branch"),
         (
             "Commit 8e75b50 and successful CI run 32583078019",
-            f"Pre-commit main working tree; {arguments.passed} passed locally",
+            "Pre-commit codex/last-fine-tuning-branch working tree; "
+            f"{arguments.passed} passed locally",
         ),
     )
     for old_text, new_text in branch_metadata_replacements:
@@ -1773,7 +1896,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         ),
         (
             "Posts, nested comments, likes/dislikes, post image, notifications, deletion",
-            "Posts, nested comments, likes/dislikes, post image XOR video, notifications, deletion",
+            "Posts, nested comments/replies, likes/dislikes with actor rollups/live events, post/comment image XOR video, notifications, deletion and safe cold seeding",
         ),
         (
             "PostgreSQL data, prediction snapshots and forum images use named volumes.",
@@ -1873,6 +1996,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
             "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image.",
             "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after deletion.",
             "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with either one validated PNG/JPG/JPEG/GIF/WEBP image or one constrained MP4 video, comment/reply, and toggle mutually exclusive likes/dislikes. Owners may delete authorized content; administrators may delete any post or comment. Admin deletion of a non-leaf comment promotes its direct replies to root comments of the same discussion. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after content deletion.",
+            "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts, comments and replies with either one validated PNG/JPG/JPEG/GIF/WEBP image or one constrained MP4 video, and toggle mutually exclusive likes/dislikes. Reactor names, exact personal received/given rollups and durable live non-self reaction events are available. Empty non-test runtimes receive disabled-profile sample content. Owners may delete authorized content; administrators may delete any post or comment. Admin deletion of a non-leaf comment promotes its direct replies to root comments of the same discussion. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after content deletion.",
         ),
     )
     replace_versioned_paragraph(
@@ -1907,14 +2031,19 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         LEGACY_CHAT_GAP_CONCLUSION,
         CURRENT_CHAT_GAP_CONCLUSION,
     )
+    replace_unique_literal_preserving_markup(
+        document,
+        LEGACY_PARTIAL_GAP_CONCLUSION,
+        CURRENT_PARTIAL_GAP_CONCLUSION,
+    )
     legacy_chat_corrections = (
         (
             "Moderate abusive content/accounts, preserve evidence and tighten limits. Direct chat, video/comment media and moderation workflow are not implemented.",
-            "Moderate abusive content/accounts, preserve evidence, tighten limits and monitor media capacity. Private direct chat, forum-post video and administrator delete-any moderation are implemented; comment media, reaction actor views and bundled cold seeding remain open.",
+            "Moderate abusive content/accounts, preserve evidence, tighten limits and monitor media capacity. Private direct chat, post/comment/reply image XOR video, reaction actor views/rollups/live events, safe cold seeding and administrator delete-any moderation are implemented.",
         ),
         (
             "Honesty rule: The items below are not implemented and receive no 'tested' claim in this report. They should not be inferred from adjacent forum or notification features.",
-            "Scope-status rule: The table below distinguishes implemented private chat from remaining forum and production gaps; no unimplemented item receives a tested claim.",
+            "Scope-status rule: The table below records the implemented private-chat and forum completion; real-environment production acceptance remains separately identified and receives no tested claim.",
         ),
         (
             "Gap",
@@ -1930,11 +2059,59 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         ),
         (
             "Posts support one image; videos and comment images/videos are absent.",
-            "Forum posts support one image XOR constrained video; comment images/videos remain absent.",
+            "Forum posts, comments and replies support one validated image XOR constrained video with reference-checked serving and cleanup.",
+        ),
+        (
+            "Users can see per-item counts but no personal total likes/dislikes dashboard or reactor list.",
+            "Users can inspect bounded reactor lists and a private exact rollup of received and given likes/dislikes across their forum activity.",
+        ),
+        (
+            "No bundled fake clients/posts/comments are created to seed the forum.",
+            "An empty non-test runtime receives deterministic sample posts/comments/reactions owned by disabled, unverified .invalid demonstration profiles.",
+        ),
+        (
+            "Read the public forum; while signed in, create posts with an optional validated image, reply in nested threads, react, and delete authorized content.",
+            "Read the public forum; while signed in, create posts, comments and replies with an optional validated image XOR video, react, inspect personal reaction activity, receive live non-self reaction notices, delete authorized content, and use participant-only private chat.",
         ),
     )
     for versions in legacy_chat_corrections:
         replace_versioned_text_everywhere(document, versions)
+
+    scope_tables = [
+        table
+        for table in document.tables
+        if table.rows
+        and [cell.text.strip() for cell in table.rows[0].cells]
+        == ["Area", "Current behavior", "Status"]
+    ]
+    if len(scope_tables) != 1:
+        raise ValueError(
+            f"Expected one implemented-scope table, found {len(scope_tables)}."
+        )
+    scope_rows = {
+        row.cells[0].text.strip(): row
+        for row in scope_tables[0].rows[1:]
+    }
+    for area, behavior in (
+        (
+            "Stock research",
+            "Search, stock pages, history, indicators, prediction snapshots and real market/news overview",
+        ),
+        (
+            "Personalization",
+            "Watchlist, price rules, persistent preferences and symbol-request decision history",
+        ),
+    ):
+        row = scope_rows.get(area)
+        if row is None:
+            raise ValueError(f"Implemented-scope table is missing {area}.")
+        row.cells[1].text = behavior
+    forum_scope_row = scope_rows.get("Forum")
+    if forum_scope_row is None:
+        raise ValueError("Implemented-scope table is missing Forum.")
+    forum_scope_row.cells[2].text = "Implemented"
+    set_cell_fill(forum_scope_row.cells[2], PALE_GREEN)
+    forum_scope_row.cells[2].vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
     if account_signal_update_exists:
         replace_unique_prefixed_paragraph(
             document,
@@ -1993,6 +2170,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         add_chat_update(document, result_text)
     if not cd_update_exists:
         add_cd_update(document, result_text)
+    if not final_tuning_update_exists:
+        add_final_tuning_update(document, result_text)
     synchronize_test_inventory(document)
     normalize_updated_risk_register_row(document)
     prevent_orphaned_security_register_header(document)

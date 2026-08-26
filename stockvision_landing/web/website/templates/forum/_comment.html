@@ -5,11 +5,41 @@
       <strong>{{ comment.author.username if comment.author else 'משתמש שנמחק' }}</strong>
       <time datetime="{{ comment.created_at|israel_datetime_iso }}">{{ comment.created_at|israel_datetime }}</time>
     </header>
+    {% if comment.image_filename %}
+      <img
+        class="forum-comment-media"
+        src="{{ url_for('forum.uploaded_image', filename=comment.image_filename) }}"
+        alt=""
+      >
+    {% elif comment.video_filename %}
+      <video class="forum-comment-media forum-comment-video" controls playsinline preload="metadata">
+        <source src="{{ url_for('forum.uploaded_image', filename=comment.video_filename) }}" type="video/mp4">
+        הדפדפן אינו תומך בהצגת וידאו.
+      </video>
+    {% endif %}
     <p class="forum-comment-body">{{ comment.body }}</p>
 
     <div class="forum-comment-actions">
-      <span>{{ comment.likes|length }} לייקים</span>
-      <span>{{ comment.dislikes|length }} דיסלייקים</span>
+      <details class="forum-reactor-list">
+        <summary>{{ comment.likes|length }} לייקים</summary>
+        <span>
+          {% if comment.likes %}
+            {% for reaction in comment.likes[:50] %}{{ reaction.user.username if reaction.user else 'משתמש שנמחק' }}{% if not loop.last %}, {% endif %}{% endfor %}{% if comment.likes|length > 50 %} ועוד {{ comment.likes|length - 50 }}{% endif %}
+          {% else %}
+            עדיין אין לייקים
+          {% endif %}
+        </span>
+      </details>
+      <details class="forum-reactor-list">
+        <summary>{{ comment.dislikes|length }} דיסלייקים</summary>
+        <span>
+          {% if comment.dislikes %}
+            {% for reaction in comment.dislikes[:50] %}{{ reaction.user.username if reaction.user else 'משתמש שנמחק' }}{% if not loop.last %}, {% endif %}{% endfor %}{% if comment.dislikes|length > 50 %} ועוד {{ comment.dislikes|length - 50 }}{% endif %}
+          {% else %}
+            עדיין אין דיסלייקים
+          {% endif %}
+        </span>
+      </details>
       {% if current_user.is_authenticated %}
         <form action="{{ url_for('forum.toggle_comment_like', comment_id=comment.id) }}" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -25,7 +55,7 @@
         </form>
         <details class="forum-reply-box" {% if draft_parent_id == comment.id %}open{% endif %}>
           <summary>תגובה</summary>
-          <form action="{{ url_for('forum.create_comment', post_id=comment.post_id) }}" method="post" class="forum-form forum-reply-form">
+          <form action="{{ url_for('forum.create_comment', post_id=comment.post_id) }}" method="post" enctype="multipart/form-data" class="forum-form forum-reply-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="parent_comment_id" value="{{ comment.id }}">
             <label class="sr-only" for="reply-body-{{ comment.id }}">תגובה ל-{{ comment.author.username if comment.author else 'משתמש שנמחק' }}</label>
@@ -36,6 +66,11 @@
               rows="4"
               required
             >{% if draft_parent_id == comment.id %}{{ draft_comment }}{% endif %}</textarea>
+            <label for="reply-image-{{ comment.id }}">תמונה (לא חובה, עד 2MB)</label>
+            <input id="reply-image-{{ comment.id }}" name="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
+            <label for="reply-video-{{ comment.id }}">וידאו (לא חובה, MP4 עד {{ max_video_bytes // (1024 * 1024) }}MB)</label>
+            <input id="reply-video-{{ comment.id }}" name="video" type="file" accept="video/mp4,.mp4">
+            <small>ניתן לצרף תמונה או וידאו אחד, לא את שניהם.</small>
             <button class="nav-button nav-button-primary" type="submit">פרסום תגובה</button>
           </form>
         </details>

@@ -14,6 +14,7 @@ from .services import forum_video_service
 from .services import human_verification_service
 from .services import home_market_service
 from .services import live_prediction_service
+from .services import market_content_service
 from .services import report_service
 from .services import stock_service
 from .services import symbol_service
@@ -55,10 +56,46 @@ def home() -> str:
     )
 
 
+@views.get("/market-overview")
+@limiter.limit("30 per minute")
+@limiter.limit("120 per minute", key_func=ip_rate_limit_key)
+def market_overview() -> str:
+    """Render the proposal market overview with real cached sources only.
+
+    Yahoo market history supplies the index/Bitcoin/VIX cards and Yahoo Finance
+    search supplies bounded headlines. Each provider fails independently to a
+    clearly labeled unavailable or stale state, so the page never substitutes
+    fabricated financial content.
+
+    :return: Rendered public market and news overview page.
+    """
+    market = (
+        home_market_service.get_home_market_snapshot()
+        if current_app.config.get("HOME_MARKET_DATA_ENABLED", not current_app.testing)
+        else home_market_service.unavailable_home_market_snapshot()
+    )
+    news = (
+        market_content_service.get_market_news_snapshot()
+        if current_app.config.get("MARKET_NEWS_ENABLED", not current_app.testing)
+        else market_content_service.unavailable_market_news_snapshot()
+    )
+    return render_template(
+        "market_overview.html",
+        active_page="market",
+        market=market,
+        news=news,
+    )
+
+
 @views.route("/dashboard")
 @login_required
 @limiter.limit("60 per minute")
-def dashboard():
+def dashboard() -> str:
+    """Render the authenticated user's watchlist dashboard.
+
+    Returns:
+        The dashboard page with compact summaries for the user's saved stocks.
+    """
     favorite_items = (
         Watchlist.query.filter_by(user_id=current_user.id)
         .order_by(Watchlist.created_at.desc())
@@ -98,7 +135,10 @@ def stocks() -> str:
     if current_user.is_authenticated:
         requested_symbols = {
             row.symbol
-            for row in SymbolRequest.query.filter_by(user_id=current_user.id).all()
+            for row in SymbolRequest.query.filter_by(
+                user_id=current_user.id,
+                status="pending",
+            ).all()
         }
     matching_symbols = {
         record.symbol
@@ -204,21 +244,29 @@ def request_symbol() -> Response:
         user_id=current_user.id,
         symbol=symbol,
     ).first()
-    if existing is not None:
+    if existing is not None and existing.status == "pending":
         abort(409, description=f"A request for {symbol} already exists.")
 
-    db.session.add(
-        SymbolRequest(
+    if existing is None:
+        db.session.add(SymbolRequest(
             user_id=current_user.id,
             symbol=symbol,
             company_name=catalog_record.security_name,
-        )
-    )
+        ))
+    else:
+        existing.company_name = catalog_record.security_name
+        existing.status = "pending"
+        existing.resolution_note = None
+        existing.resolved_at = None
+        existing.updated_at = utc_now()
     try:
         db.session.commit()
     except IntegrityError:
         db.session.rollback()
         flash(f"כבר שלחת בקשה להוספת {symbol}.", "success")
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The symbol request could not be saved.")
     else:
         flash(f"הבקשה להוספת {symbol} נשלחה למנהלי האתר.", "success")
     return redirect(url_for("views.stocks"))
@@ -226,7 +274,15 @@ def request_symbol() -> Response:
 
 @views.route("/stocks/<symbol>")
 @limiter.limit("60 per minute")
-def stock_detail(symbol):
+def stock_detail(symbol: str) -> tuple[str, int]:
+    """Render one active stock or a controlled unavailable result.
+
+    Args:
+        symbol: Route symbol to validate and normalize before provider access.
+
+    Returns:
+        The rendered stock-detail page and its HTTP status code.
+    """
     if not symbol_service.is_valid_symbol(symbol):
         abort(400, description="The stock symbol is invalid.")
     symbol = stock_service.normalize_symbol(symbol)
@@ -335,7 +391,15 @@ def remove_from_watchlist(symbol: str) -> Response:
 
 @views.route("/api/stocks/<symbol>/history")
 @limiter.limit("60 per minute")
-def stock_history_api(symbol):
+def stock_history_api(symbol: str) -> Response:
+    """Return validated historical market data for one active stock.
+
+    Args:
+        symbol: Route symbol whose range and interval query are requested.
+
+    Returns:
+        A JSON history payload or a defined 400, 404, or 503 error response.
+    """
     period = request.args.get("range", "1mo")
     interval = request.args.get("interval", "1d")
     if not symbol_service.is_valid_symbol(symbol):
@@ -358,21 +422,39 @@ def stock_history_api(symbol):
 
 @views.route("/api/predictions")
 @limiter.limit("60 per minute")
-def live_predictions_api():
+def live_predictions_api() -> Response:
+    """Return the current prediction snapshot for every managed symbol.
+
+    Returns:
+        A JSON mapping containing all currently published predictions.
+    """
     service = live_prediction_service.get_live_prediction_service()
     return jsonify(service.all_predictions_snapshot())
 
 
 @views.route("/api/predictions/summary")
 @limiter.limit("60 per minute")
-def live_prediction_summary_api():
+def live_prediction_summary_api() -> Response:
+    """Return the current aggregate prediction-service summary.
+
+    Returns:
+        A JSON status and signal summary suitable for lightweight polling.
+    """
     service = live_prediction_service.get_live_prediction_service()
     return jsonify(service.prediction_summary_snapshot())
 
 
 @views.route("/api/predictions/<symbol>")
 @limiter.limit("60 per minute")
-def live_symbol_prediction_api(symbol):
+def live_symbol_prediction_api(symbol: str) -> Response:
+    """Return prediction state for one validated active symbol.
+
+    Args:
+        symbol: Route symbol to validate and normalize before lookup.
+
+    Returns:
+        A JSON prediction payload or a defined 400 or 404 error response.
+    """
     if not symbol_service.is_valid_symbol(symbol):
         return jsonify({"error": "invalid_symbol"}), 400
     symbol = stock_service.normalize_symbol(symbol)
@@ -653,7 +735,15 @@ def status() -> Response:
     return response
 
 
-def redirect_after_watchlist_action(symbol):
+def redirect_after_watchlist_action(symbol: str) -> Response:
+    """Redirect a completed watchlist mutation to an allowed local page.
+
+    Args:
+        symbol: Normalized stock symbol used by the stock-detail fallback.
+
+    Returns:
+        A local redirect to the dashboard or the selected stock detail page.
+    """
     if request.form.get("next") == "dashboard":
         return redirect(url_for("views.dashboard"))
     return redirect(url_for("views.stock_detail", symbol=symbol))

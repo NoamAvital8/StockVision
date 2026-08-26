@@ -1,8 +1,9 @@
 from collections.abc import Callable
 from functools import wraps
 
-from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, current_app, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import joinedload
 
 from . import db, ip_rate_limit_key, limiter
@@ -48,6 +49,7 @@ def index() -> str:
 
     request_rows = (
         SymbolRequest.query.join(User)
+        .filter(SymbolRequest.status == "pending")
         .order_by(SymbolRequest.symbol.asc(), SymbolRequest.created_at.asc())
         .all()
     )
@@ -200,6 +202,35 @@ def remove_symbol(symbol: str) -> Response:
         )
     else:
         abort(404, description=f"{symbol} is not active.")
+    return redirect(url_for("admin.index"))
+
+
+@admin.post("/symbol-requests/<symbol>/reject")
+@admin_required
+@limiter.limit("20 per minute")
+@limiter.limit("75 per minute", key_func=ip_rate_limit_key)
+def reject_symbol_requests(symbol: str) -> Response:
+    """Reject all pending requests for one symbol with a visible reason.
+
+    :param symbol: Stock symbol shared by the grouped requests.
+    :return: Redirect to the administrator page after a defined outcome.
+    """
+    if "resolution_note" in request.files:
+        abort(400, description="The rejection reason must be plain text.")
+    try:
+        updated = symbol_service.reject_pending_symbol_requests(
+            symbol,
+            request.form.get("resolution_note", ""),
+        )
+    except symbol_service.SymbolPairValidationError as exc:
+        abort(400, description=str(exc))
+    except SQLAlchemyError:
+        db.session.rollback()
+        current_app.logger.exception("Could not reject symbol requests.")
+        abort(503, description="The symbol requests could not be updated.")
+    if updated == 0:
+        abort(404, description="No pending requests exist for this symbol.")
+    flash(f"{updated} בקשות עבור {symbol_service.normalize_symbol(symbol)} נדחו.", "success")
     return redirect(url_for("admin.index"))
 
 

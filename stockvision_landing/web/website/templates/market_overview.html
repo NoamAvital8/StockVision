@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | סקירת שוק וחדשות{% endblock %}
+
+{% block content %}
+<main class="app-main market-overview-shell">
+  <section class="page-hero compact-hero">
+    <div>
+      <p class="section-kicker">Market Overview</p>
+      <h1>סקירת שוק וחדשות</h1>
+      <p>מדדים, Bitcoin, מדד התנודתיות וכותרות שוק ממקורות חיצוניים אמיתיים—עם סימון ברור של נתונים ישנים או חסרים.</p>
+    </div>
+  </section>
+
+  {% if market.notice %}<div class="inline-notice">{{ market.notice }}</div>{% endif %}
+  <section class="content-panel" aria-labelledby="market-indices-title">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">Yahoo Finance</p>
+        <h2 id="market-indices-title">מדדי שוק וסיכון</h2>
+      </div>
+      {% if market.fetched_at_display %}<small>עודכן: {{ market.fetched_at_display }}</small>{% endif %}
+    </div>
+    <div class="market-overview-grid">
+      {% for item in market.market_items %}
+      <article class="quick-stat-card market-overview-card">
+        <span>{{ item.label }}</span>
+        {% if item.available %}
+          <strong>{{ item.value_display }}{% if item.unit %} {{ item.unit }}{% endif %}</strong>
+          <small class="{{ item.change_class }}">{{ item.change_display }}</small>
+          {% if item.is_stale %}<em>נתון ישן</em>{% endif %}
+        {% else %}
+          <strong>לא זמין</strong><small>לא מוצג ערך דוגמה</small>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="content-panel market-news-panel" aria-labelledby="market-news-title">
+    <div class="panel-heading">
+      <div>
+        <p class="section-kicker">{{ news.provider }}</p>
+        <h2 id="market-news-title">חדשות שוק אחרונות</h2>
+        <p class="muted-copy">הקישורים נפתחים באתר המקור. StockVision אינו משנה את תוכן הכותרות.</p>
+      </div>
+    </div>
+    {% if news.notice %}<div class="inline-notice">{{ news.notice }}</div>{% endif %}
+    {% if news['items'] %}
+      <div class="market-news-grid">
+      {% for item in news['items'] %}
+        <article class="forum-post-card">
+          <div class="forum-post-meta">
+            <strong>{{ item.publisher }}</strong>
+            {% if item.published_at %}<time datetime="{{ item.published_at|israel_datetime_iso }}">{{ item.published_at|israel_datetime }}</time>{% endif %}
+          </div>
+          <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ item.title }}</a></h3>
+          {% if item.summary %}<p class="forum-post-excerpt">{{ item.summary }}</p>{% endif %}
+        </article>
+      {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state compact-empty"><h3>החדשות אינן זמינות כרגע</h3><p>לא מוצגות כותרות דוגמה או תוכן מומצא.</p></div>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

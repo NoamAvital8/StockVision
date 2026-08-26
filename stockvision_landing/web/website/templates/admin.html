@@ -124,6 +124,12 @@
           <input type="hidden" name="company_name" value="{{ group.company_name }}">
           <button class="cta-button cta-primary" type="submit">אשר והוסף את {{ group.symbol }}</button>
         </form>
+        <form class="request-reject-form forum-form" action="{{ url_for('admin.reject_symbol_requests', symbol=group.symbol) }}" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <label for="reject-reason-{{ group.symbol }}">סיבת דחייה שתוצג למבקשים</label>
+          <textarea id="reject-reason-{{ group.symbol }}" name="resolution_note" maxlength="500" rows="3" required></textarea>
+          <button class="icon-text-button danger-button" type="submit">דחה את הבקשות</button>
+        </form>
       </details>
       {% endfor %}
     </div>

@@ -2,7 +2,7 @@
 
 Date: 26 August 2026
 
-Baseline: uncommitted `main` working tree; commit and push require approval
+Baseline: `codex/last-fine-tuning-branch` working tree before the final commit
 
 ## Automated Verification Results
 
@@ -12,27 +12,28 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 760 passed, 11 skipped, 2 warnings in 2128.49 seconds from 771 collected cases.
+Final full regression result: 775 passed, 11 skipped, 0 warnings in 526.59 seconds from 786 collected cases.
 ```
 
-Both warnings are the same non-failing `datetime.utcnow()` deprecation warning
-from the disabled live-prediction status test. No test failed. An earlier
-pre-acceptance run exposed that three threaded HTTP load cases used the shared
-in-memory SQLite fixture instead of this module's file-backed concurrency
-fixture. After correcting that fixture selection, the focused three-case run
-passed and the complete 771-case suite above passed in its normal collection
-order.
+No test failed and the final execution emitted no warning. The 11 skips are
+explicit opt-in or environment-specific checks, including live-provider/SMTP
+and PostgreSQL-only paths; none represents a silently failing required test.
+After the full run exposed a harmless concurrent-delete ORM warning, the four
+reaction mappers were aligned with the routes' documented idempotent toggle
+contract. The exact eight-client concurrency case then passed five consecutive
+runs without a warning.
 
 Affected-feature evidence table for the current working tree:
 
 | Scope | Result |
 |---|---|
+| Final forum/proposal positive, negative, isolation, rollback, and rate-limit cases | 22 passed in 55.92s (`test_completion_features.py` and `test_admin_and_symbol_requests.py`) |
+| Concurrent same-user post-like stress repetition | 5 consecutive runs passed with 8 simultaneous clients each and no warning |
 | `python -m pytest -q tests/test_forum_video_service.py` | 26 passed in 7.41s |
-| Focused forum, account-retention, moderation, and migration run | 55 passed, 4 skipped, 1 warning in 34.95s |
 | Focused human-verification and abuse-control run | 77 passed |
 | Broader authentication/security regression run | 163 passed |
 | Final focused private-chat routes, polling, media, notification, read-race and quota-boundary run | 57 passed, 2 skipped in 31.11s; both skipped cases require `TEST_DATABASE_URL` for their PostgreSQL-only lock and concurrent-boundary assertions, which were then exercised directly in Compose |
-| Continuous-deployment and container-architecture checks | 11 passed; production Compose also parsed successfully in strict production mode |
+| Continuous-deployment and container-architecture checks | Included in the successful full suite; production Compose is also parsed separately before submission |
 
 An isolated localhost browser smoke also loaded Cloudflare's official dummy
 widget through the real provider script. Without submitting an account, the
@@ -77,14 +78,17 @@ recorded separately and does not stand in for the current chat checks.
 | Watchlist-only BUY transition | Publication lifecycle and prior-signal-state tests derive BUY from raw score/cutoff and reject repeated state | Pass |
 | Removed-stock cleanup and owner notice | Multi-owner event/deletion test plus injected rollback failure | Pass |
 | Durable email/Web Push delivery | Completion, retry/backoff, stale claim and expired endpoint tests | Pass |
-| Forum posts, nested comments and reactions | Model, route, migration, notification and account-retention tests | Pass |
+| Forum posts, nested comments and reactions | Model, route, migration, notification and account-retention tests, including comment/reply image XOR video, visible reactor identities, exact received/given rollups, live durable reaction events, and safe cold-start content | Pass |
 | Correct forum notification recipient | Direct-post, immediate-parent, self-suppression and unrelated-reply tests | Pass |
+| Live reaction notification feed | Authenticated cursor validation, owner isolation, bounded newest-first bootstrap, incremental polling, no-overlap/backoff client behavior, self suppression, Web-Push-only delivery when subscribed, and notification-write rollback | Pass |
+| Personal forum activity | Exact database-counted own-post/comment and received/given like/dislike totals with latest contribution history; private authenticated route | Pass |
+| Safe cold-start forum | Empty non-test runtime receives three deterministic demonstration profiles plus posts/comments/reactions; profiles use `.invalid` email, unusable passwords and unverified status, and repeated startup is idempotent | Pass |
 | Forum administration | A verified administrator can delete any post or comment, including anonymous content; deleting a non-leaf comment preserves and re-roots its replies; ordinary users remain ownership- and leaf-restricted | Pass |
 | Forum abuse/security controls | Authentication, CSRF, durable 10-discussions/24-hours and 10-comments/discussion quotas, independent user/IP attempt limits, shared user/IP reaction limits, malformed-request throttling, deletion resistance, validation, XSS and ownership tests | Pass |
-| Forum image upload and pre-submit controls | Real PNG/JPG/JPEG/GIF/WEBP encodings, exact MIME serving, replacement/removal UI wiring, invalid/empty/mismatched/oversized/bomb uploads, and defined storage-failure status tests | Pass |
+| Forum image upload and pre-submit controls | Post/comment/reply PNG/JPG/JPEG/GIF/WEBP encodings, exact MIME serving, replacement/removal UI wiring, invalid/empty/mismatched/oversized/bomb uploads, image-XOR-video enforcement, and defined storage-failure status tests | Pass |
 | Forum MP4 upload and containment | 26 focused cases cover the 1 MiB/30-second H.264 `yuv420p`-family contract, optional AAC, complete decode, stream/dimension/rate/frame/packet limits, quarantine, atomic publication, timeout/resource-bounded helper process, one-image-or-video rule, generated filenames and defined failures | Pass |
 | Optional video malware scan | Mock clamd `INSTREAM` tests cover clean, known-signature detection, unavailable/malformed scanner, invalid configuration, required-without-host and readiness behavior. This is known-signature risk reduction and is not represented as proof that a file is virus-free | Pass (mocked) |
-| Forum media lifecycle | Only database-referenced generated names are served; post deletion removes media best-effort; startup reconciliation removes stale quarantines and old unreferenced videos after a grace period | Pass |
+| Forum media lifecycle | Only post- or comment-referenced generated names are served; comment deletion and post cascades remove their media best-effort; startup reconciliation removes stale quarantines and old unreferenced videos after a grace period | Pass |
 | Private direct-message authorization and history | One canonical conversation per pair; sender/receiver-only HTML, JSON history, unread/read state and media; administrator status grants no bypass; persistent ordered history with 50-message initial/before-ID pages and up to 100 after-ID results; self/unrelated/anonymous/forged or over-32-bit ID paths disclose nothing | Pass (focused regression and PostgreSQL browser smoke) |
 | Live chat feedback and notification | Active conversation polls incrementally about every two seconds after the latest ID without refresh, overlapping requests or duplicate display; hidden/offline states pause or back off; visible non-chat pages poll generic unread state about every 15 seconds, update the badge and show an in-page notice when the newest unread message ID advances even if the count stays flat, or when unread count rises after SQLite safely reuses a cascaded message ID; sidebar markers retain numeric state behind `99+`; a visible-ID boundary prevents an empty-snapshot read race; one committed message creates an idempotent Web-Push-only event for a subscribed recipient without body text or email fallback, while history remains available when Push is unavailable | Pass (focused regression and PostgreSQL browser smoke) |
 | Direct-message content and media | Required non-whitespace 1-2,000-character escaped body; one optional static image XOR MP4; 1 MiB per attachment; image content/pixel checks, animated-image rejection, malformed/truncated-image parser failure mapping and Unicode filename coverage; 30-second H.264/AAC bounded full decode, quarantine and optional ClamAV scan; random names and participant-only no-store serving; defined 400/404/409/413/415/422/429/503 paths and failure cleanup | Pass (focused regression) |
@@ -95,8 +99,11 @@ recorded separately and does not stand in for the current chat checks.
 | Hebrew browser errors and LTR email entry | Ordinary HTML 404 uses the shared Hebrew error page while preserving status; JSON envelope remains stable; registration email uses LTR direction and the database-aligned 255-character maximum | Pass |
 | Israel-local presentation | UTC-at-rest conversion plus Israel-local HTML, ISO and chart-label rendering across support, notifications, forum and stock pages, including daylight-saving boundaries | Pass |
 | Real homepage market data | Single coalesced Yahoo batch, allow-listed instruments, date-only trading labels, real indicators/latest-day volume, age-validated model score, source-age checks, TTL cache, partial/unavailable/stale states, and assertions that legacy mock constants never render | Pass |
+| Market/news overview | Reuses the cached real index/Bitcoin/VIX snapshot and independently normalizes bounded Yahoo headlines; only credential-free absolute HTTPS links survive and provider failure renders stale-real or explicit unavailable state without fake news | Pass |
+| Persistent preferences | Authenticated dark/light/system theme and live-forum-notification opt-out persist per user; malformed enum, checkbox, file, database-failure and user/IP rate-limit paths return defined HTTP outcomes without partial writes | Pass |
+| Symbol-request decision history | Pending/approved/rejected states, bounded administrator rejection reason, timestamps, request history, duplicate-pending conflict and rejected-request resubmission are preserved instead of deleting the request | Pass |
 | Responsive home/support UI | Visitor-only registration CTA, prominent unique-features heading, dynamic market cards, mobile viewport/breakpoints, and layout tests | Pass |
-| Legacy database upgrade | Old notification constraints retain the newest direction; support/forum ownership becomes nullable/SET NULL; reaction tables gain surrogate IDs and nullable owners without losing counts; the forum post schema gains optional video plus the single-media invariant; chat adds canonical participant pairs, bounded messages, unread indexes, a send ledger and cascading private ownership | Pass locally; current schema also bootstrapped successfully on PostgreSQL Compose |
+| Legacy database upgrade | Old notification constraints retain the newest direction; support/forum ownership becomes nullable/SET NULL; reaction tables gain surrogate IDs and nullable owners without losing counts; posts and comments gain optional media plus single-media invariants; symbol requests gain durable decision state/reason/timestamps; chat adds canonical participant pairs, bounded messages, unread indexes, a send ledger and cascading private ownership | Pass locally; current schema also bootstrapped successfully on PostgreSQL Compose |
 | IP and identity rate limiting | Authentication uses IP plus normalized HMAC-pseudonymized email/username keys; authenticated forum/chat state changes use user plus IP scopes; base chat sends use 30/minute and 100/hour per user plus 150/minute and 500/hour per IP, attachments add 10/hour per user and 50/hour per IP, and polling has separate higher read budgets; tests cover address rotation, multiple users behind one address and non-disclosure of raw PII | Pass (focused regression) |
 | Trusted proxy policy | Zero trusted hops ignores spoofed `X-Forwarded-For`; configured one/two-hop paths select the expected address; invalid values fail startup instead of silently trusting headers | Pass |
 | Three-service boundary | Compose/parser tests assert web, prediction worker, PostgreSQL, one port and one snapshot writer; PyAV remains web-only and optional external ClamAV does not add a fourth required image | Pass |
@@ -141,8 +148,10 @@ public/register rendering, and PostgreSQL persistence after database-container
 replacement. Ordinary pytest discovery must include private-chat privacy,
 polling, media, account-deletion, notification and rate-limit cases in addition
 to the existing media, retention, moderation and CAPTCHA coverage. Polling uses
-browser `fetch`, Flask and the existing Pillow/PyAV/Web Push stack, so no new
-runtime dependency is required and no requirements file needed a change.
+browser `fetch`, Flask and the existing Pillow/PyAV/Web Push stack. The existing
+Yahoo Finance dependency is now consistently bounded as `yfinance>=0.2.54,<2`
+in all three requirement manifests because it serves both historical market
+data and the proposal's headline search; no additional package was introduced.
 ClamAV protocol tests use a controlled mock daemon and do not add a fourth
 image. Teardown runs even after failure.
 
@@ -160,8 +169,9 @@ and the CI production-Compose parsing step cover those repository-level
 invariants. No Azure execution is claimed until the protected environment and
 VM are configured and the gate is deliberately enabled.
 
-Because this working tree has not been committed or pushed, no CI run is yet
-claimed for it. The next approved push must pass the workflow before release.
+Because this report is generated before the final commit and push, no remote CI
+run is claimed for this branch yet. The pushed branch must pass the workflow
+before release.
 
 ## Production Acceptance Still Required
 

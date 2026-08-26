@@ -202,6 +202,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "FORUM_VIDEO_VIRUS_SCAN_REQUIRED",
         False,
     )
+    app.config["FORUM_COLD_SEED_ENABLED"] = environment_flag(
+        "FORUM_COLD_SEED_ENABLED",
+        True,
+    )
     app.config["FORUM_UPLOAD_DIR"] = str(instance_path / "forum_uploads")
     Path(app.config["FORUM_UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     app.config["CHAT_UPLOAD_DIR"] = str(
@@ -258,6 +262,14 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     app.config["HOME_MARKET_CACHE_TTL_SECONDS"] = os.environ.get(
         "HOME_MARKET_CACHE_TTL_SECONDS",
         "300",
+    ).strip()
+    app.config["MARKET_NEWS_ENABLED"] = environment_flag(
+        "MARKET_NEWS_ENABLED",
+        True,
+    )
+    app.config["MARKET_NEWS_CACHE_TTL_SECONDS"] = os.environ.get(
+        "MARKET_NEWS_CACHE_TTL_SECONDS",
+        "600",
     ).strip()
     app.config["DISPLAY_TIMEZONE"] = "Asia/Jerusalem"
     app.config["HTTPS_SECURITY_ENABLED"] = environment_flag(
@@ -337,11 +349,15 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             app.config["TURNSTILE_ENABLED"] = False
         if not test_config or "HOME_MARKET_DATA_ENABLED" not in test_config:
             app.config["HOME_MARKET_DATA_ENABLED"] = False
+        if not test_config or "MARKET_NEWS_ENABLED" not in test_config:
+            app.config["MARKET_NEWS_ENABLED"] = False
         if not test_config or "LIVE_PREDICTION_STATE_PATH" not in test_config:
             app.config["LIVE_PREDICTION_STATE_PATH"] = str(
                 instance_path
                 / f"test-live-predictions-{secrets.token_hex(12)}.json"
             )
+        if not test_config or "FORUM_COLD_SEED_ENABLED" not in test_config:
+            app.config["FORUM_COLD_SEED_ENABLED"] = False
 
     trusted_proxy_hops = _validated_trusted_proxy_hops(
         app.config["TRUSTED_PROXY_HOPS"]
@@ -362,6 +378,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         database_service,
         email_service,
         forum_video_service,
+        forum_seed_service,
         human_verification_service,
         time_service,
     )
@@ -397,7 +414,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     from . import chat_models  # noqa: F401 - register private-chat tables
     from . import forum_models  # noqa: F401 - register forum tables in metadata
     from .chat_models import ChatMessage
-    from .forum_models import ForumPost
+    from .forum_models import ForumComment, ForumPost
     from .models import AdminUser, User
     from .notification_routes import notifications
     from .services import symbol_service
@@ -612,7 +629,23 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         Returns:
             Template context containing one cryptographically random key.
         """
-        return {"bug_report_idempotency_key": secrets.token_hex(32)}
+        preferences = {
+            "theme": "dark",
+            "forum_live_notifications": True,
+        }
+        if current_user.is_authenticated:
+            stored_preference = current_user.preference
+            if stored_preference is not None:
+                preferences = {
+                    "theme": stored_preference.theme,
+                    "forum_live_notifications": (
+                        stored_preference.forum_live_notifications
+                    ),
+                }
+        return {
+            "bug_report_idempotency_key": secrets.token_hex(32),
+            "current_preferences": preferences,
+        }
 
     with app.app_context():
         startup_lock = (
@@ -631,6 +664,8 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             database_service.ensure_account_schema()
             database_service.ensure_bug_report_schema()
             database_service.ensure_forum_schema()
+            if app.config["FORUM_COLD_SEED_ENABLED"]:
+                forum_seed_service.seed_forum_if_empty()
             symbol_service.ensure_symbol_catalog_indexes()
             symbol_service.ensure_symbol_request_company_name_column()
             symbol_service.seed_admin_and_symbols()
@@ -639,11 +674,18 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             if not app.config["TESTING"]:
                 referenced_videos = {
                     filename
-                    for (filename,) in db.session.query(
-                        ForumPost.video_filename
-                    ).filter(ForumPost.video_filename.is_not(None))
+                    for (filename,) in db.session.query(ForumPost.video_filename).filter(
+                        ForumPost.video_filename.is_not(None)
+                    )
                     if isinstance(filename, str)
                 }
+                referenced_videos.update(
+                    filename
+                    for (filename,) in db.session.query(
+                        ForumComment.video_filename
+                    ).filter(ForumComment.video_filename.is_not(None))
+                    if isinstance(filename, str)
+                )
                 cleanup = forum_video_service.reconcile_video_storage(
                     referenced_videos
                 )

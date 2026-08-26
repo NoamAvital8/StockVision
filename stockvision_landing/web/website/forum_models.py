@@ -76,7 +76,12 @@ class ForumPost(db.Model):
 
 
 class ForumComment(db.Model):
-    """Store a comment or reply, including content from a deleted account."""
+    """Store a comment or reply, including optional validated media.
+
+    Comment ownership is deliberately nullable so public discussion history
+    survives account deletion.  As with a discussion post, one comment may
+    reference either an image or a video, never both.
+    """
 
     __tablename__ = "forum_comment"
     __table_args__ = (
@@ -87,6 +92,10 @@ class ForumComment(db.Model):
         db.CheckConstraint(
             "parent_comment_id IS NULL OR parent_comment_id <> id",
             name="ck_forum_comment_not_own_parent",
+        ),
+        db.CheckConstraint(
+            "image_filename IS NULL OR video_filename IS NULL",
+            name="ck_forum_comment_single_media",
         ),
         db.Index(
             "ix_forum_comment_post_parent_created",
@@ -116,6 +125,8 @@ class ForumComment(db.Model):
         index=True,
     )
     body = db.Column(db.Text, nullable=False)
+    image_filename = db.Column(db.String(80), nullable=True, index=True)
+    video_filename = db.Column(db.String(80), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
     updated_at = db.Column(
         db.DateTime,
@@ -242,6 +253,11 @@ class ForumPostLike(db.Model):
     """
 
     __tablename__ = "forum_post_like"
+    # Simultaneous toggle requests may legitimately delete the same row after
+    # both sessions observed it.  The operation is intentionally idempotent,
+    # so a zero-row DELETE is an accepted concurrent outcome rather than a
+    # stale-data warning.
+    __mapper_args__ = {"confirm_deleted_rows": False}
     __table_args__ = (
         db.UniqueConstraint(
             "user_id",
@@ -273,6 +289,7 @@ class ForumCommentLike(db.Model):
     """Represent one user's retained like on one forum comment."""
 
     __tablename__ = "forum_comment_like"
+    __mapper_args__ = {"confirm_deleted_rows": False}
     __table_args__ = (
         db.UniqueConstraint(
             "user_id",
@@ -310,6 +327,7 @@ class ForumPostDislike(db.Model):
     """
 
     __tablename__ = "forum_post_dislike"
+    __mapper_args__ = {"confirm_deleted_rows": False}
     __table_args__ = (
         db.UniqueConstraint(
             "user_id",
@@ -344,6 +362,7 @@ class ForumCommentDislike(db.Model):
     """
 
     __tablename__ = "forum_comment_dislike"
+    __mapper_args__ = {"confirm_deleted_rows": False}
     __table_args__ = (
         db.UniqueConstraint(
             "user_id",

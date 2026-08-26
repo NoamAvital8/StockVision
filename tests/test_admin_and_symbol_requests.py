@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import uuid
 from pathlib import Path
 
 import pytest
@@ -32,6 +33,8 @@ def app():
             "TESTING": True,
             "LIVE_PREDICTIONS_ENABLED": False,
             "SQLALCHEMY_DATABASE_URI": "sqlite://",
+            "RATELIMIT_ENABLED": True,
+            "RATELIMIT_KEY_PREFIX": f"admin-symbol-{uuid.uuid4().hex}",
         }
     )
     with application.app_context():
@@ -212,7 +215,10 @@ def test_admin_can_approve_remove_symbols_and_promote_another_user(
         managed = db.session.get(ManagedSymbol, "EXMPL")
         assert managed is not None
         assert managed.is_active
-        assert SymbolRequest.query.filter_by(symbol="EXMPL").count() == 0
+        approved_request = SymbolRequest.query.filter_by(symbol="EXMPL").one()
+        assert approved_request.status == "approved"
+        assert approved_request.resolved_at is not None
+        assert "אומת" in approved_request.resolution_note
 
     stocks_page = client.get("/stocks").get_data(as_text=True)
     assert 'data-stock-symbol="EXMPL"' in stocks_page
@@ -228,3 +234,71 @@ def test_admin_can_approve_remove_symbols_and_promote_another_user(
     client.post("/logout")
     login(client, "dana@example.com")
     assert client.get("/admin/").status_code == 200
+
+
+def test_admin_rejects_pending_requests_with_visible_reason(app, client):
+    """Rejecting a group preserves user history and permits a new request."""
+    login(client, "dana@example.com")
+    request_data = {
+        "symbol": "EXMPL",
+        "company_name": "EXMPL Test Corporation",
+    }
+    assert client.post("/symbols/request", data=request_data).status_code == 302
+    client.post("/logout")
+    login(client, PRIMARY_ADMIN_EMAIL)
+
+    response = client.post(
+        "/admin/symbol-requests/EXMPL/reject",
+        data={"resolution_note": "הסימול עדיין אינו מתאים לכיסוי המודלים."},
+    )
+
+    assert response.status_code == 302
+    with app.app_context():
+        request_row = SymbolRequest.query.one()
+        assert request_row.status == "rejected"
+        assert request_row.resolved_at is not None
+        assert "אינו מתאים" in request_row.resolution_note
+    client.post("/logout")
+    login(client, "dana@example.com")
+    account_html = client.get("/account").get_data(as_text=True)
+    assert "נדחתה" in account_html
+    assert "אינו מתאים" in account_html
+    assert client.post("/symbols/request", data=request_data).status_code == 302
+    with app.app_context():
+        request_row = SymbolRequest.query.one()
+        assert request_row.status == "pending"
+        assert request_row.resolution_note is None
+
+
+def test_admin_rejection_has_defined_negative_statuses(app, client):
+    """Missing/oversized/nonexistent rejection operations fail safely."""
+    login(client, PRIMARY_ADMIN_EMAIL)
+    assert client.post(
+        "/admin/symbol-requests/EXMPL/reject",
+        data={"resolution_note": ""},
+    ).status_code == 400
+    assert client.post(
+        "/admin/symbol-requests/EXMPL/reject",
+        data={"resolution_note": "x" * 501},
+    ).status_code == 400
+    assert client.post(
+        "/admin/symbol-requests/EXMPL/reject",
+        data={"resolution_note": "No pending rows"},
+    ).status_code == 404
+
+
+def test_admin_rejection_is_rate_limited(app, client):
+    """The twenty-first rejection attempt in one minute returns HTTP 429."""
+    login(client, PRIMARY_ADMIN_EMAIL)
+    for _ in range(20):
+        assert client.post(
+            "/admin/symbol-requests/EXMPL/reject",
+            data={"resolution_note": "No pending rows"},
+        ).status_code == 404
+
+    limited = client.post(
+        "/admin/symbol-requests/EXMPL/reject",
+        data={"resolution_note": "No pending rows"},
+    )
+    assert limited.status_code == 429
+    assert limited.headers["Retry-After"]

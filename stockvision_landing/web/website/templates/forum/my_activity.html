@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | הפעילות שלי בפורום{% endblock %}
+
+{% block content %}
+<main class="app-main forum-shell">
+  <header class="forum-hero">
+    <div>
+      <p class="section-kicker">My Community Activity</p>
+      <h1>הפעילות שלי בפורום</h1>
+      <p>הדיונים והתגובות שפרסמתם, יחד עם סיכום מדויק של הלייקים והדיסלייקים.</p>
+    </div>
+    <a class="back-link" href="{{ url_for('forum.index') }}">חזרה לפורום</a>
+  </header>
+
+  <section class="forum-activity-summary" aria-label="סיכום פעילות">
+    <article><strong>{{ totals.posts }}</strong><span>דיונים שפרסמתי</span></article>
+    <article><strong>{{ totals.comments }}</strong><span>תגובות שפרסמתי</span></article>
+    <article data-received-likes="{{ totals.received_likes }}"><strong>{{ totals.received_likes }}</strong><span>לייקים שקיבלתי</span></article>
+    <article data-received-dislikes="{{ totals.received_dislikes }}"><strong>{{ totals.received_dislikes }}</strong><span>דיסלייקים שקיבלתי</span></article>
+    <article><strong>{{ totals.given_likes }}</strong><span>לייקים שסימנתי</span></article>
+    <article><strong>{{ totals.given_dislikes }}</strong><span>דיסלייקים שסימנתי</span></article>
+  </section>
+
+  <section class="content-panel">
+    <div class="forum-section-heading"><h2>הדיונים שלי</h2><span>{{ totals.posts }}</span></div>
+    {% if own_posts %}
+      <div class="forum-post-list">
+        {% for post in own_posts %}
+        <article class="forum-post-card">
+          <h3><a href="{{ url_for('forum.post_detail', post_id=post.id) }}">{{ post.subject }}</a></h3>
+          <p class="forum-post-excerpt">{{ post.body }}</p>
+          <div class="forum-card-stats">
+            <span>{{ post.comments|length }} תגובות</span>
+            <span>{{ post.likes|length }} לייקים</span>
+            <span>{{ post.dislikes|length }} דיסלייקים</span>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="forum-empty-comments">עדיין לא פרסמתם דיון.</p>
+    {% endif %}
+  </section>
+
+  <section class="content-panel forum-activity-comments">
+    <div class="forum-section-heading"><h2>התגובות שלי</h2><span>{{ totals.comments }}</span></div>
+    {% if own_comments %}
+      <div class="forum-comment-list">
+        {% for comment in own_comments %}
+        <article class="forum-comment">
+          <a href="{{ url_for('forum.post_detail', post_id=comment.post_id, _anchor='comment-' ~ comment.id) }}">{{ comment.post.subject }}</a>
+          <p class="forum-comment-body">{{ comment.body }}</p>
+          <div class="forum-comment-actions">
+            <span>{{ comment.likes|length }} לייקים</span>
+            <span>{{ comment.dislikes|length }} דיסלייקים</span>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <p class="forum-empty-comments">עדיין לא פרסמתם תגובה.</p>
+    {% endif %}
+  </section>
+  {% if totals.posts > 100 or totals.comments > 100 %}
+  <p class="forum-pagination">מוצגות 100 הרשומות האחרונות מכל סוג.</p>
+  {% endif %}
+</main>
+{% endblock %}

@@ -553,6 +553,7 @@ def _render_post(
         draft_comment=draft_comment,
         draft_parent_id=draft_parent_id,
         max_comment_body_length=MAX_COMMENT_BODY_LENGTH,
+        max_video_bytes=current_app.config["FORUM_VIDEO_MAX_BYTES"],
     )
     if status_code == 200:
         return rendered
@@ -564,6 +565,73 @@ def _render_post(
 def index() -> str | tuple[str, int]:
     """Show newest forum discussions and a creation form for signed-in users."""
     return _render_index()
+
+
+@forum.get("/me")
+@login_required
+@limiter.limit("60 per minute")
+def my_activity() -> str:
+    """Show one user's contributions and complete reaction rollup.
+
+    Both reactions received on the user's public posts/comments and reactions
+    the user gave are counted.  The contribution lists are ownership-filtered
+    and bounded, preventing another account's private activity from leaking
+    through a forged query parameter.
+
+    :return: Rendered private community-activity page.
+    """
+    own_posts = (
+        ForumPost.query.filter_by(author_id=current_user.id)
+        .order_by(ForumPost.created_at.desc(), ForumPost.id.desc())
+        .limit(100)
+        .all()
+    )
+    own_comments = (
+        ForumComment.query.filter_by(author_id=current_user.id)
+        .order_by(ForumComment.created_at.desc(), ForumComment.id.desc())
+        .limit(100)
+        .all()
+    )
+    post_count = ForumPost.query.filter_by(author_id=current_user.id).count()
+    comment_count = ForumComment.query.filter_by(author_id=current_user.id).count()
+    received_likes = (
+        ForumPostLike.query.join(ForumPost)
+        .filter(ForumPost.author_id == current_user.id)
+        .count()
+        + ForumCommentLike.query.join(ForumComment)
+        .filter(ForumComment.author_id == current_user.id)
+        .count()
+    )
+    received_dislikes = (
+        ForumPostDislike.query.join(ForumPost)
+        .filter(ForumPost.author_id == current_user.id)
+        .count()
+        + ForumCommentDislike.query.join(ForumComment)
+        .filter(ForumComment.author_id == current_user.id)
+        .count()
+    )
+    given_likes = ForumPostLike.query.filter_by(user_id=current_user.id).count()
+    given_likes += ForumCommentLike.query.filter_by(user_id=current_user.id).count()
+    given_dislikes = ForumPostDislike.query.filter_by(
+        user_id=current_user.id
+    ).count()
+    given_dislikes += ForumCommentDislike.query.filter_by(
+        user_id=current_user.id
+    ).count()
+    return render_template(
+        "forum/my_activity.html",
+        active_page="forum",
+        own_posts=own_posts,
+        own_comments=own_comments,
+        totals={
+            "posts": post_count,
+            "comments": comment_count,
+            "received_likes": received_likes,
+            "received_dislikes": received_dislikes,
+            "given_likes": given_likes,
+            "given_dislikes": given_dislikes,
+        },
+    )
 
 
 @forum.post("/posts")
@@ -675,7 +743,13 @@ def uploaded_image(filename: str) -> Response:
             ForumPost.video_filename == filename,
         )
     ).first()
-    if referenced_post is None:
+    referenced_comment = ForumComment.query.with_entities(ForumComment.id).filter(
+        or_(
+            ForumComment.image_filename == filename,
+            ForumComment.video_filename == filename,
+        )
+    ).first()
+    if referenced_post is None and referenced_comment is None:
         abort(404)
     return send_from_directory(upload_dir, filename, mimetype=mimetype)
 
@@ -692,11 +766,13 @@ def post_detail(post_id: int) -> str | tuple[str, int]:
 @limiter.limit("30 per hour")
 @limiter.limit("150 per hour", key_func=ip_rate_limit_key)
 def create_comment(post_id: int) -> Response | tuple[str, int]:
-    """Create a direct comment or reply with quota and delivery atomicity.
+    """Create a direct comment or reply with optional validated media.
 
     Direct comments and replies share a maximum of ten successful creations
-    per user in this discussion. The comment, durable quota ledger, and its
-    one notification event commit together or all roll back.
+    per user in this discussion. A comment may carry an image or a video,
+    never both. The comment, media reference, durable quota ledger, and its
+    notification event commit together or all roll back; a rejected database
+    transaction removes any newly stored file.
 
     :param post_id: Discussion receiving the new comment or reply.
     :return: A redirect after success, a rendered HTTP 400/429 response for
@@ -705,6 +781,10 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
     post = _post_or_404(post_id)
     raw_body = request.form.get("body", "")
     raw_parent_value = request.form.get("parent_comment_id", "")
+    image_upload = request.files.get("image")
+    video_upload = request.files.get("video")
+    image_filename: str | None = None
+    video_filename: str | None = None
     if not isinstance(raw_parent_value, str):
         flash("התגובה שאליה ניסית להגיב אינה תקינה.", "error")
         return _render_post(
@@ -735,11 +815,17 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
 
     try:
         body = _normalized_body(raw_body, maximum_length=MAX_COMMENT_BODY_LENGTH)
-    except ForumValidationError as exc:
+        if _file_was_supplied(image_upload) and _file_was_supplied(video_upload):
+            raise ForumValidationError(
+                "ניתן לצרף לתגובה תמונה או וידאו, אך לא את שניהם."
+            )
+        image_filename = _store_forum_image(image_upload)
+        video_filename = forum_video_service.store_forum_video(video_upload)
+    except (ForumValidationError, forum_video_service.ForumVideoError) as exc:
         flash(str(exc), "error")
         return _render_post(
             post,
-            status_code=400,
+            status_code=getattr(exc, "status_code", 400),
             draft_comment=_safe_draft_text(raw_body),
             draft_parent_id=parent.id if parent is not None else None,
         )
@@ -750,6 +836,8 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
         author_id=current_user.id,
         parent_comment_id=parent.id if parent is not None else None,
         body=body,
+        image_filename=image_filename,
+        video_filename=video_filename,
         created_at=moment,
     )
     try:
@@ -772,6 +860,8 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
         db.session.commit()
     except ForumQuotaError as exc:
         db.session.rollback()
+        _remove_stored_forum_image(image_filename)
+        forum_video_service.remove_stored_forum_video(video_filename)
         flash(str(exc), "error")
         return _quota_response(
             _render_post(
@@ -784,6 +874,8 @@ def create_comment(post_id: int) -> Response | tuple[str, int]:
         )
     except (SQLAlchemyError, ValueError):
         db.session.rollback()
+        _remove_stored_forum_image(image_filename)
+        forum_video_service.remove_stored_forum_video(video_filename)
         current_app.logger.exception(
             "Forum comment transaction or notification creation failed."
         )
@@ -816,7 +908,21 @@ def toggle_post_like(post_id: int) -> Response:
         ).first()
         if opposite is not None:
             db.session.delete(opposite)
-        db.session.add(ForumPostLike(user_id=current_user.id, post_id=post.id))
+        like = ForumPostLike(user_id=current_user.id, post_id=post.id)
+        db.session.add(like)
+        try:
+            db.session.flush()
+            forum_notification_service.record_reaction_notification(
+                post,
+                like,
+                current_user,
+            )
+        except (IntegrityError, OperationalError):
+            db.session.rollback()
+            return redirect(url_for("forum.post_detail", post_id=post.id))
+        except (SQLAlchemyError, ValueError):
+            db.session.rollback()
+            abort(503, description="The forum reaction could not be saved.")
     else:
         db.session.delete(like)
     try:
@@ -829,6 +935,9 @@ def toggle_post_like(post_id: int) -> Response:
         # else's request already resolved this toggle, so this one is a
         # safe no-op rather than an unhandled 500.
         db.session.rollback()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The forum reaction could not be saved.")
     return redirect(url_for("forum.post_detail", post_id=post.id))
 
 
@@ -854,13 +963,30 @@ def toggle_post_dislike(post_id: int) -> Response:
         ).first()
         if opposite is not None:
             db.session.delete(opposite)
-        db.session.add(ForumPostDislike(user_id=current_user.id, post_id=post.id))
+        dislike = ForumPostDislike(user_id=current_user.id, post_id=post.id)
+        db.session.add(dislike)
+        try:
+            db.session.flush()
+            forum_notification_service.record_reaction_notification(
+                post,
+                dislike,
+                current_user,
+            )
+        except (IntegrityError, OperationalError):
+            db.session.rollback()
+            return redirect(url_for("forum.post_detail", post_id=post.id))
+        except (SQLAlchemyError, ValueError):
+            db.session.rollback()
+            abort(503, description="The forum reaction could not be saved.")
     else:
         db.session.delete(dislike)
     try:
         db.session.commit()
     except (IntegrityError, OperationalError):
         db.session.rollback()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The forum reaction could not be saved.")
     return redirect(url_for("forum.post_detail", post_id=post.id))
 
 
@@ -886,9 +1012,30 @@ def toggle_comment_like(comment_id: int) -> Response:
         ).first()
         if opposite is not None:
             db.session.delete(opposite)
-        db.session.add(
-            ForumCommentLike(user_id=current_user.id, comment_id=comment.id)
+        like = ForumCommentLike(
+            user_id=current_user.id,
+            comment_id=comment.id,
         )
+        db.session.add(like)
+        try:
+            db.session.flush()
+            forum_notification_service.record_reaction_notification(
+                comment,
+                like,
+                current_user,
+            )
+        except (IntegrityError, OperationalError):
+            db.session.rollback()
+            return redirect(
+                url_for(
+                    "forum.post_detail",
+                    post_id=comment.post_id,
+                    _anchor=f"comment-{comment.id}",
+                )
+            )
+        except (SQLAlchemyError, ValueError):
+            db.session.rollback()
+            abort(503, description="The forum reaction could not be saved.")
     else:
         db.session.delete(like)
     try:
@@ -901,6 +1048,9 @@ def toggle_comment_like(comment_id: int) -> Response:
         # else's request already resolved this toggle, so this one is a
         # safe no-op rather than an unhandled 500.
         db.session.rollback()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The forum reaction could not be saved.")
     return redirect(
         url_for(
             "forum.post_detail",
@@ -932,15 +1082,39 @@ def toggle_comment_dislike(comment_id: int) -> Response:
         ).first()
         if opposite is not None:
             db.session.delete(opposite)
-        db.session.add(
-            ForumCommentDislike(user_id=current_user.id, comment_id=comment.id)
+        dislike = ForumCommentDislike(
+            user_id=current_user.id,
+            comment_id=comment.id,
         )
+        db.session.add(dislike)
+        try:
+            db.session.flush()
+            forum_notification_service.record_reaction_notification(
+                comment,
+                dislike,
+                current_user,
+            )
+        except (IntegrityError, OperationalError):
+            db.session.rollback()
+            return redirect(
+                url_for(
+                    "forum.post_detail",
+                    post_id=comment.post_id,
+                    _anchor=f"comment-{comment.id}",
+                )
+            )
+        except (SQLAlchemyError, ValueError):
+            db.session.rollback()
+            abort(503, description="The forum reaction could not be saved.")
     else:
         db.session.delete(dislike)
     try:
         db.session.commit()
     except (IntegrityError, OperationalError):
         db.session.rollback()
+    except SQLAlchemyError:
+        db.session.rollback()
+        abort(503, description="The forum reaction could not be saved.")
     return redirect(
         url_for(
             "forum.post_detail",
@@ -955,7 +1129,7 @@ def toggle_comment_dislike(comment_id: int) -> Response:
 @limiter.limit("20 per hour")
 @limiter.limit("100 per hour", key_func=ip_rate_limit_key)
 def delete_post(post_id: int) -> Response:
-    """Delete an author's discussion and its stored image.
+    """Delete an author's discussion and every referenced media file.
 
     The database deletion is committed before best-effort file cleanup so a
     filesystem problem cannot leave a deleted discussion visible. Database
@@ -969,6 +1143,10 @@ def delete_post(post_id: int) -> Response:
         abort(403)
     image_filename = post.image_filename
     video_filename = post.video_filename
+    comment_media = [
+        (comment.image_filename, comment.video_filename)
+        for comment in ForumComment.query.filter_by(post_id=post.id).all()
+    ]
     db.session.delete(post)
     try:
         db.session.commit()
@@ -977,6 +1155,9 @@ def delete_post(post_id: int) -> Response:
         abort(503, description="The discussion could not be deleted.")
     _remove_stored_forum_image(image_filename)
     forum_video_service.remove_stored_forum_video(video_filename)
+    for comment_image, comment_video in comment_media:
+        _remove_stored_forum_image(comment_image)
+        forum_video_service.remove_stored_forum_video(comment_video)
     flash("הדיון נמחק.", "success")
     return redirect(url_for("forum.index"))
 
@@ -1004,11 +1185,15 @@ def delete_comment(comment_id: int) -> Response:
     ):
         abort(409, description="A comment with replies cannot be deleted.")
     post_id = comment.post_id
+    image_filename = comment.image_filename
+    video_filename = comment.video_filename
     db.session.delete(comment)
     try:
         db.session.commit()
     except SQLAlchemyError:
         db.session.rollback()
         abort(503, description="The comment could not be deleted.")
+    _remove_stored_forum_image(image_filename)
+    forum_video_service.remove_stored_forum_video(video_filename)
     flash("התגובה נמחקה.", "success")
     return redirect(url_for("forum.post_detail", post_id=post_id))

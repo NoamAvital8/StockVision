@@ -51,6 +51,11 @@
   box-shadow: 0 22px 65px rgba(0, 0, 0, 0.48);
 }
 
+.forum-notification-toast {
+  bottom: 104px;
+  border-color: rgba(36, 204, 153, 0.52);
+}
+
 .chat-notification-toast > a {
   display: grid;
   min-width: 0;
@@ -600,6 +605,10 @@
     bottom: 16px;
     left: 16px;
     width: auto;
+  }
+
+  .forum-notification-toast {
+    bottom: 96px;
   }
 }
 

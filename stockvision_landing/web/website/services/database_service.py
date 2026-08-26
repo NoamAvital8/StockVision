@@ -42,6 +42,7 @@ PRIVATE_SEED_TABLES = frozenset(
         "notification_event",
         "notification_delivery",
         "stock_signal_state",
+        "user_preference",
         "forum_post",
         "forum_comment",
         "forum_post_like",
@@ -63,6 +64,7 @@ REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
         "notification_event",
         "notification_delivery",
         "stock_signal_state",
+        "user_preference",
         "forum_post",
         "forum_comment",
         "forum_post_like",
@@ -623,7 +625,7 @@ def ensure_account_schema() -> None:
 
 
 def ensure_forum_schema() -> None:
-    """Upgrade forum retention and backfill durable anti-spam quota ledgers.
+    """Upgrade forum media/retention and backfill anti-spam quota ledgers.
 
     ``create_all`` creates the two quota-ledger tables on a fresh or existing
     deployment but does not populate them for discussions and comments that
@@ -644,15 +646,30 @@ def ensure_forum_schema() -> None:
     table_names = set(schema.get_table_names())
     if "forum_post" not in table_names:
         return
-    columns = {column["name"] for column in schema.get_columns("forum_post")}
-    if "image_filename" not in columns:
+    post_columns = {
+        column["name"] for column in schema.get_columns("forum_post")
+    }
+    if "image_filename" not in post_columns:
         db.session.execute(
             text("ALTER TABLE forum_post ADD COLUMN image_filename VARCHAR(80)")
         )
         db.session.commit()
-    if "video_filename" not in columns:
+    if "video_filename" not in post_columns:
         db.session.execute(
             text("ALTER TABLE forum_post ADD COLUMN video_filename VARCHAR(80)")
+        )
+        db.session.commit()
+    comment_columns = {
+        column["name"] for column in schema.get_columns("forum_comment")
+    }
+    if "image_filename" not in comment_columns:
+        db.session.execute(
+            text("ALTER TABLE forum_comment ADD COLUMN image_filename VARCHAR(80)")
+        )
+        db.session.commit()
+    if "video_filename" not in comment_columns:
+        db.session.execute(
+            text("ALTER TABLE forum_comment ADD COLUMN video_filename VARCHAR(80)")
         )
         db.session.commit()
     db.session.execute(
@@ -665,6 +682,18 @@ def ensure_forum_schema() -> None:
         text(
             "CREATE INDEX IF NOT EXISTS ix_forum_post_video_filename "
             "ON forum_post(video_filename)"
+        )
+    )
+    db.session.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_forum_comment_image_filename "
+            "ON forum_comment(image_filename)"
+        )
+    )
+    db.session.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_forum_comment_video_filename "
+            "ON forum_comment(video_filename)"
         )
     )
     db.session.commit()
@@ -899,6 +928,8 @@ def _rebuild_sqlite_forum_author_links() -> None:
                 author_id INTEGER,
                 parent_comment_id INTEGER,
                 body TEXT NOT NULL,
+                image_filename VARCHAR(80),
+                video_filename VARCHAR(80),
                 created_at DATETIME NOT NULL,
                 updated_at DATETIME NOT NULL,
                 PRIMARY KEY (id),
@@ -907,6 +938,9 @@ def _rebuild_sqlite_forum_author_links() -> None:
                 ),
                 CONSTRAINT ck_forum_comment_not_own_parent CHECK (
                     parent_comment_id IS NULL OR parent_comment_id <> id
+                ),
+                CONSTRAINT ck_forum_comment_single_media CHECK (
+                    image_filename IS NULL OR video_filename IS NULL
                 ),
                 FOREIGN KEY(post_id) REFERENCES forum_post (id) ON DELETE CASCADE,
                 FOREIGN KEY(author_id) REFERENCES user (id) ON DELETE SET NULL,
@@ -918,10 +952,12 @@ def _rebuild_sqlite_forum_author_links() -> None:
         cursor.execute(
             """
             INSERT INTO forum_comment_author_upgrade (
-                id, post_id, author_id, parent_comment_id, body, created_at, updated_at
+                id, post_id, author_id, parent_comment_id, body,
+                image_filename, video_filename, created_at, updated_at
             )
             SELECT
-                id, post_id, author_id, parent_comment_id, body, created_at, updated_at
+                id, post_id, author_id, parent_comment_id, body,
+                image_filename, video_filename, created_at, updated_at
             FROM forum_comment
             """
         )
@@ -959,6 +995,14 @@ def _rebuild_sqlite_forum_author_links() -> None:
         )
         cursor.execute(
             "CREATE INDEX ix_forum_comment_created_at ON forum_comment(created_at)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_comment_image_filename "
+            "ON forum_comment(image_filename)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_comment_video_filename "
+            "ON forum_comment(video_filename)"
         )
         cursor.execute(
             "CREATE INDEX ix_forum_comment_post_parent_created "
@@ -1173,7 +1217,7 @@ def _upgrade_postgresql_forum_reactions(
 
 
 def _ensure_forum_single_media_invariant() -> None:
-    """Enforce that a forum post cannot reference both image and video.
+    """Enforce one attachment at most on every forum post or comment.
 
     Fresh tables receive the model CHECK constraint. PostgreSQL deployments
     upgraded in place receive the same named constraint. SQLite cannot add a
@@ -1206,6 +1250,28 @@ def _ensure_forum_single_media_invariant() -> None:
                 """
             )
         )
+        db.session.execute(
+            text(
+                """
+                DO $stockvision$
+                BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1
+                        FROM pg_constraint
+                        WHERE conname = 'ck_forum_comment_single_media'
+                          AND conrelid = 'forum_comment'::regclass
+                    ) THEN
+                        ALTER TABLE forum_comment
+                        ADD CONSTRAINT ck_forum_comment_single_media
+                        CHECK (
+                            image_filename IS NULL OR video_filename IS NULL
+                        );
+                    END IF;
+                END
+                $stockvision$
+                """
+            )
+        )
     elif dialect == "sqlite":
         db.session.execute(
             text(
@@ -1218,6 +1284,38 @@ def _ensure_forum_single_media_invariant() -> None:
                     SELECT RAISE(
                         ABORT,
                         'forum_post permits only one media attachment'
+                    );
+                END
+                """
+            )
+        )
+        db.session.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS ck_forum_comment_single_media_insert
+                BEFORE INSERT ON forum_comment
+                WHEN NEW.image_filename IS NOT NULL
+                 AND NEW.video_filename IS NOT NULL
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'forum_comment permits only one media attachment'
+                    );
+                END
+                """
+            )
+        )
+        db.session.execute(
+            text(
+                """
+                CREATE TRIGGER IF NOT EXISTS ck_forum_comment_single_media_update
+                BEFORE UPDATE OF image_filename, video_filename ON forum_comment
+                WHEN NEW.image_filename IS NOT NULL
+                 AND NEW.video_filename IS NOT NULL
+                BEGIN
+                    SELECT RAISE(
+                        ABORT,
+                        'forum_comment permits only one media attachment'
                     );
                 END
                 """

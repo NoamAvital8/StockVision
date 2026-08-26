@@ -22,6 +22,14 @@
   padding: 20px 0 28px;
 }
 
+.forum-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+}
+
 .forum-hero h1,
 .forum-topic-header h1,
 .forum-section-heading h2,
@@ -290,6 +298,20 @@
   object-fit: contain;
 }
 
+.forum-comment-media {
+  display: block;
+  max-width: min(100%, 640px);
+  max-height: 360px;
+  margin: 14px 0;
+  border-radius: 12px;
+  object-fit: contain;
+  background: #000;
+}
+
+.forum-comment-video {
+  width: min(100%, 640px);
+}
+
 .forum-post-video,
 .forum-topic-video {
   display: block;
@@ -318,6 +340,75 @@
 .forum-topic-actions form,
 .forum-comment-actions form {
   margin: 0;
+}
+
+.forum-reactor-list {
+  position: relative;
+}
+
+.forum-reactor-list > summary {
+  color: var(--cyan);
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.forum-reactor-list > span {
+  position: absolute;
+  z-index: 3;
+  top: calc(100% + 8px);
+  right: 0;
+  width: max-content;
+  max-width: min(320px, 80vw);
+  max-height: 180px;
+  padding: 10px 12px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--text);
+  background: var(--panel);
+  box-shadow: var(--shadow);
+  overflow-wrap: anywhere;
+}
+
+.forum-comment-media-fields {
+  display: grid;
+  gap: 8px;
+}
+
+.forum-comment-media-fields small,
+.forum-reply-form small {
+  color: var(--soft);
+}
+
+.forum-activity-summary {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.forum-activity-summary article {
+  display: grid;
+  gap: 5px;
+  padding: 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+  text-align: center;
+}
+
+.forum-activity-summary strong {
+  color: var(--cyan);
+  font-size: 1.55rem;
+}
+
+.forum-activity-summary span {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.forum-activity-comments {
+  margin-top: 24px;
 }
 
 .forum-text-button,
@@ -425,6 +516,10 @@
 }
 
 @media (max-width: 900px) {
+  .forum-activity-summary {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .forum-layout {
     grid-template-columns: 1fr;
   }
@@ -432,6 +527,12 @@
   .forum-compose-card {
     position: static;
     grid-row: 1;
+  }
+}
+
+@media (max-width: 520px) {
+  .forum-activity-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 

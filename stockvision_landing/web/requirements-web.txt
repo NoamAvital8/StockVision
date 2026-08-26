@@ -6,7 +6,8 @@ Flask-WTF
 exchange_calendars
 pandas
 numpy
-yfinance
+# Real stock history and the bounded Yahoo Finance market-news search.
+yfinance>=0.2.54,<2
 plotly
 pywebpush
 python-dotenv

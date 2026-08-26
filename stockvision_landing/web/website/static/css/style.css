@@ -1126,7 +1126,8 @@ svg {
   font-weight: 800;
 }
 
-.auth-form input {
+.auth-form input,
+.auth-form select {
   width: 100%;
   min-height: 46px;
   padding: 0 14px;
@@ -1145,7 +1146,8 @@ svg {
   text-align: left;
 }
 
-.auth-form input:focus {
+.auth-form input:focus,
+.auth-form select:focus {
   border-color: rgba(75, 141, 255, 0.74);
   box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.16);
 }
@@ -2835,5 +2837,114 @@ svg {
   .stock-title-block {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+.market-overview-shell {
+  max-width: 1260px;
+  margin: 0 auto;
+}
+
+body.theme-light {
+  --bg: #eef4fb;
+  --bg-soft: #e5edf8;
+  --panel: rgba(255, 255, 255, 0.92);
+  --panel-strong: rgba(248, 251, 255, 0.98);
+  --border: rgba(35, 67, 110, 0.2);
+  --text: #13223a;
+  --muted: #485b75;
+  --soft: #65748a;
+  --shadow: 0 20px 55px rgba(34, 58, 90, 0.14);
+  background: linear-gradient(180deg, #f8fbff 0%, #edf4fc 60%, #e5eef9 100%);
+}
+
+body.theme-light .site-header,
+body.theme-light .chat-notification-toast {
+  background: rgba(245, 249, 255, 0.96);
+}
+
+body.theme-light .chat-notification-toast strong {
+  color: var(--text);
+}
+
+body.theme-light .auth-form label,
+body.theme-light .auth-form input,
+body.theme-light .auth-form select {
+  color: var(--text);
+}
+
+body.theme-light .auth-form input,
+body.theme-light .auth-form select {
+  background: rgba(255, 255, 255, 0.86);
+}
+
+@media (prefers-color-scheme: light) {
+  body.theme-system {
+    --bg: #eef4fb;
+    --bg-soft: #e5edf8;
+    --panel: rgba(255, 255, 255, 0.92);
+    --panel-strong: rgba(248, 251, 255, 0.98);
+    --border: rgba(35, 67, 110, 0.2);
+    --text: #13223a;
+    --muted: #485b75;
+    --soft: #65748a;
+    --shadow: 0 20px 55px rgba(34, 58, 90, 0.14);
+    background: linear-gradient(180deg, #f8fbff 0%, #edf4fc 60%, #e5eef9 100%);
+  }
+}
+
+.account-preferences-card {
+  padding: 22px;
+  margin: 24px 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.account-preferences-card h2 {
+  margin-top: 0;
+}
+
+.account-checkbox {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.account-checkbox input {
+  width: auto;
+}
+
+.market-overview-grid,
+.market-news-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.market-overview-card {
+  min-height: 150px;
+}
+
+.market-overview-card em {
+  color: var(--amber);
+  font-size: 0.8rem;
+  font-style: normal;
+}
+
+.market-news-panel {
+  margin-top: 24px;
+}
+
+@media (max-width: 900px) {
+  .market-overview-grid,
+  .market-news-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 580px) {
+  .market-overview-grid,
+  .market-news-grid {
+    grid-template-columns: 1fr;
   }
 }

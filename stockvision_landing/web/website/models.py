@@ -80,6 +80,13 @@ class User(UserMixin, db.Model):
         cascade="all, delete-orphan",
         lazy=True,
     )
+    preference = db.relationship(
+        "UserPreference",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        uselist=False,
+        lazy=True,
+    )
 
     def set_password(self, password: str) -> None:
         """Hash and store a password that was validated by the service layer.
@@ -314,6 +321,44 @@ class PushSubscription(db.Model):
     user = db.relationship("User", back_populates="push_subscriptions")
 
 
+class UserPreference(db.Model):
+    """Persist the proposal's user-facing display/notification settings."""
+
+    __tablename__ = "user_preference"
+    __table_args__ = (
+        db.CheckConstraint(
+            "theme IN ('dark', 'light', 'system')",
+            name="ck_user_preference_theme",
+        ),
+    )
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    theme = db.Column(
+        db.String(16),
+        nullable=False,
+        default="dark",
+        server_default="dark",
+    )
+    forum_live_notifications = db.Column(
+        db.Boolean,
+        nullable=False,
+        default=True,
+        server_default="1",
+    )
+    updated_at = db.Column(
+        db.DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
+
+    user = db.relationship("User", back_populates="preference")
+
+
 class NotificationEvent(db.Model):
     """Describe one immutable user-visible event independent of transport."""
 
@@ -521,13 +566,36 @@ class SymbolRequest(db.Model):
             "symbol",
             name="uq_symbol_request_user_symbol",
         ),
+        db.CheckConstraint(
+            "status IN ('pending', 'approved', 'rejected')",
+            name="ck_symbol_request_status",
+        ),
+        db.CheckConstraint(
+            "resolution_note IS NULL OR length(resolution_note) <= 500",
+            name="ck_symbol_request_resolution_note_length",
+        ),
     )
 
     id = db.Column(db.Integer, primary_key=True)
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     symbol = db.Column(db.String(16), nullable=False, index=True)
     company_name = db.Column(db.String(255), nullable=False)
+    status = db.Column(
+        db.String(16),
+        nullable=False,
+        default="pending",
+        server_default="pending",
+        index=True,
+    )
+    resolution_note = db.Column(db.String(500), nullable=True)
+    resolved_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    updated_at = db.Column(
+        db.DateTime,
+        default=utc_now,
+        onupdate=utc_now,
+        nullable=False,
+    )
 
     user = db.relationship("User", back_populates="symbol_requests")
 

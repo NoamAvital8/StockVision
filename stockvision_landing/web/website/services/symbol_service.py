@@ -93,7 +93,7 @@ def ensure_symbol_catalog_indexes() -> None:
 
 
 def ensure_symbol_request_company_name_column() -> None:
-    """Add and backfill the request company-name column in an existing database.
+    """Upgrade legacy symbol requests with names and resolution state.
 
     Args:
         None.
@@ -106,26 +106,123 @@ def ensure_symbol_request_company_name_column() -> None:
         column["name"]
         for column in inspect(db.engine).get_columns("symbol_request")
     }
-    if "company_name" in columns:
-        return
-
+    if "company_name" not in columns:
+        db.session.execute(
+            text(
+                "ALTER TABLE symbol_request ADD COLUMN company_name "
+                "VARCHAR(255) NOT NULL DEFAULT ''"
+            )
+        )
+        db.session.execute(
+            text(
+                "UPDATE symbol_request "
+                "SET company_name = COALESCE("
+                "(SELECT security_name FROM symbol_catalog "
+                "WHERE symbol_catalog.symbol = symbol_request.symbol), "
+                "symbol"
+                ") "
+                "WHERE company_name = ''"
+            )
+        )
+    dialect = db.engine.dialect.name
+    timestamp_type = "DATETIME" if dialect == "sqlite" else "TIMESTAMP"
+    if "status" not in columns:
+        db.session.execute(
+            text(
+                "ALTER TABLE symbol_request ADD COLUMN status "
+                "VARCHAR(16) NOT NULL DEFAULT 'pending'"
+            )
+        )
+    if "resolution_note" not in columns:
+        db.session.execute(
+            text(
+                "ALTER TABLE symbol_request ADD COLUMN resolution_note VARCHAR(500)"
+            )
+        )
+    if "resolved_at" not in columns:
+        db.session.execute(
+            text(
+                f"ALTER TABLE symbol_request ADD COLUMN resolved_at {timestamp_type}"
+            )
+        )
+    if "updated_at" not in columns:
+        db.session.execute(
+            text(
+                f"ALTER TABLE symbol_request ADD COLUMN updated_at {timestamp_type}"
+            )
+        )
+        db.session.execute(
+            text(
+                "UPDATE symbol_request SET updated_at = created_at "
+                "WHERE updated_at IS NULL"
+            )
+        )
     db.session.execute(
         text(
-            "ALTER TABLE symbol_request ADD COLUMN company_name "
-            "VARCHAR(255) NOT NULL DEFAULT ''"
+            "CREATE INDEX IF NOT EXISTS ix_symbol_request_status "
+            "ON symbol_request(status)"
         )
     )
-    db.session.execute(
-        text(
-            "UPDATE symbol_request "
-            "SET company_name = COALESCE("
-            "(SELECT security_name FROM symbol_catalog "
-            "WHERE symbol_catalog.symbol = symbol_request.symbol), "
-            "symbol"
-            ") "
-            "WHERE company_name = ''"
+    if dialect == "postgresql":
+        db.session.execute(
+            text("ALTER TABLE symbol_request ALTER COLUMN updated_at SET NOT NULL")
         )
-    )
+        db.session.execute(
+            text(
+                """
+                DO $stockvision$
+                BEGIN
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint
+                        WHERE conname = 'ck_symbol_request_status'
+                          AND conrelid = 'symbol_request'::regclass
+                    ) THEN
+                        ALTER TABLE symbol_request
+                        ADD CONSTRAINT ck_symbol_request_status
+                        CHECK (status IN ('pending', 'approved', 'rejected'));
+                    END IF;
+                    IF NOT EXISTS (
+                        SELECT 1 FROM pg_constraint
+                        WHERE conname = 'ck_symbol_request_resolution_note_length'
+                          AND conrelid = 'symbol_request'::regclass
+                    ) THEN
+                        ALTER TABLE symbol_request
+                        ADD CONSTRAINT ck_symbol_request_resolution_note_length
+                        CHECK (
+                            resolution_note IS NULL
+                            OR length(resolution_note) <= 500
+                        );
+                    END IF;
+                END
+                $stockvision$
+                """
+            )
+        )
+    elif dialect == "sqlite":
+        for operation in ("INSERT", "UPDATE"):
+            trigger_name = (
+                "ck_symbol_request_resolution_insert"
+                if operation == "INSERT"
+                else "ck_symbol_request_resolution_update"
+            )
+            db.session.execute(
+                text(
+                    f"""
+                    CREATE TRIGGER IF NOT EXISTS {trigger_name}
+                    BEFORE {operation} ON symbol_request
+                    WHEN NEW.status NOT IN ('pending', 'approved', 'rejected')
+                      OR (NEW.resolution_note IS NOT NULL
+                          AND length(NEW.resolution_note) > 500)
+                      OR NEW.updated_at IS NULL
+                    BEGIN
+                        SELECT RAISE(
+                            ABORT,
+                            'invalid symbol_request resolution state'
+                        );
+                    END
+                    """
+                )
+            )
     db.session.commit()
 
 
@@ -646,9 +743,62 @@ def activate_symbol(
         if user_id is not None:
             managed.added_by_user_id = user_id
 
-    SymbolRequest.query.filter_by(symbol=symbol).delete(synchronize_session=False)
+    resolution_time = utc_now()
+    SymbolRequest.query.filter_by(symbol=symbol, status="pending").update(
+        {
+            "status": "approved",
+            "resolution_note": "הסימול אומת מול ספק נתוני השוק והופעל באתר.",
+            "resolved_at": resolution_time,
+            "updated_at": resolution_time,
+        },
+        synchronize_session=False,
+    )
     db.session.commit()
     return managed
+
+
+def reject_pending_symbol_requests(
+    symbol_value: object,
+    resolution_note_value: object,
+) -> int:
+    """Reject every pending request for one symbol with a bounded reason.
+
+    :param symbol_value: Canonical or normalizable stock symbol.
+    :param resolution_note_value: Administrator explanation, 1-500 characters.
+    :return: Number of pending user requests updated atomically.
+    :raises SymbolPairValidationError: If the symbol or note is invalid.
+    """
+    symbol = normalize_symbol(symbol_value)
+    if not is_valid_symbol(symbol):
+        raise SymbolPairValidationError("invalid_symbol", "The stock symbol is invalid.")
+    if not isinstance(resolution_note_value, str):
+        raise SymbolPairValidationError(
+            "invalid_resolution_note",
+            "The rejection reason must be text.",
+        )
+    reason = resolution_note_value.strip()
+    if not reason:
+        raise SymbolPairValidationError(
+            "invalid_resolution_note",
+            "A rejection reason is required.",
+        )
+    if len(reason) > 500:
+        raise SymbolPairValidationError(
+            "invalid_resolution_note",
+            "The rejection reason is too long.",
+        )
+    moment = utc_now()
+    updated = SymbolRequest.query.filter_by(symbol=symbol, status="pending").update(
+        {
+            "status": "rejected",
+            "resolution_note": reason,
+            "resolved_at": moment,
+            "updated_at": moment,
+        },
+        synchronize_session=False,
+    )
+    db.session.commit()
+    return updated
 
 
 def deactivate_symbol(symbol: object) -> bool:
