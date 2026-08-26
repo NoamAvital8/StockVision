@@ -55,6 +55,10 @@ FORUM_VIDEO_ENVIRONMENT_VARIABLES = (
     "CLAMAV_TIMEOUT_SECONDS",
     "FORUM_VIDEO_VIRUS_SCAN_REQUIRED",
 )
+CHAT_ENVIRONMENT_VARIABLES = (
+    "CHAT_IMAGE_MAX_BYTES",
+    "CHAT_VIDEO_MAX_BYTES",
+)
 
 
 @pytest.fixture(autouse=True)
@@ -73,6 +77,7 @@ def isolate_email_environment(monkeypatch: pytest.MonkeyPatch) -> None:
         *HOME_MARKET_ENVIRONMENT_VARIABLES,
         *PROXY_ENVIRONMENT_VARIABLES,
         *FORUM_VIDEO_ENVIRONMENT_VARIABLES,
+        *CHAT_ENVIRONMENT_VARIABLES,
     ):
         monkeypatch.delenv(variable_name, raising=False)
 

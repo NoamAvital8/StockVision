@@ -46,9 +46,9 @@ RISKS = [
     },
     {
         "id": "R03", "category": "Availability", "scenario": "SMTP or Web Push provider is slow, rejects credentials, expires an endpoint, or has an outage.",
-        "initial": (4, 3), "controls": "Durable delivery outbox; bounded retries/backoff; per-attempt state; expired endpoint revocation; email fallback where defined.",
-        "detect": "Failed/retrying delivery count, age of oldest pending row, provider error category.", "recover": "Correct configuration/provider issue; dispatcher retries eligible rows; re-subscribe expired devices.",
-        "residual": (3, 2), "owner": "Backend / DevOps", "evidence": "dispatcher, account-email, live SMTP smoke",
+        "initial": (4, 3), "controls": "Durable delivery outbox; bounded retries/backoff; per-attempt state; expired endpoint revocation; email fallback where defined. Private-chat unread polling remains available and chat deliberately has no email fallback.",
+        "detect": "Failed/retrying delivery count, age of oldest pending row, provider error category and chat unread/poll failures.", "recover": "Correct configuration/provider issue; dispatcher retries eligible rows; re-subscribe expired devices; recipients can retrieve persisted chat history when service returns.",
+        "residual": (3, 2), "owner": "Backend / DevOps", "evidence": "dispatcher, account-email, chat notification and live SMTP smoke",
     },
     {
         "id": "R04", "category": "Availability", "scenario": "Market-data source, exchange calendar, model artifacts, or live refresh becomes unavailable or stale.",
@@ -63,34 +63,34 @@ RISKS = [
         "residual": (2, 3), "owner": "Backend / DevOps", "evidence": "notification dispatcher tests",
     },
     {
-        "id": "R06", "category": "Scalability", "scenario": "Many simultaneous users exhaust web workers, database connections, or external-provider quotas.",
-        "initial": (3, 4), "controls": "Stateless web boundary; DB-backed state; separate asynchronous prediction role; indexed ownership/event data; request limits.",
+        "id": "R06", "category": "Scalability", "scenario": "Many simultaneous users or aggressive chat polling exhaust web workers, database connections, storage, or external-provider quotas.",
+        "initial": (3, 4), "controls": "Stateless web boundary; DB-backed state; separate asynchronous prediction role; indexed ownership/event/unread data; visible-only non-overlapping chat polling with backoff, bounded pages and request limits.",
         "detect": "Latency percentiles, active requests, pool usage, CPU/memory, provider quota.", "recover": "Scale web replicas and pool conservatively; shed/rate-limit load; keep one logical publication stream.",
         "residual": (3, 3), "owner": "DevOps", "evidence": "baseline load and multiprocess startup tests",
     },
     {
         "id": "R07", "category": "Rate limiting & proxy", "scenario": "Process-local counters diverge after horizontal scaling, or an incorrect trusted-proxy-hop setting lets clients spoof identity or collapses many visitors onto one IP.",
-        "initial": (4, 4), "controls": "Independent user and IP limits for authenticated mutations; HMAC-pseudonymized submitted-identity and IP keys for registration; TRUSTED_PROXY_HOPS defaults to zero and is validated from 0 to 10.",
+        "initial": (4, 4), "controls": "Independent user and IP limits for authenticated mutations, including base chat-send and tighter attachment limits; HMAC-pseudonymized submitted-identity and IP keys for registration; TRUSTED_PROXY_HOPS defaults to zero and is validated from 0 to 10.",
         "detect": "Rate-limit hits versus request/send volume by identity and IP; forwarded/client-IP distribution; unexpected concentration or churn.", "recover": "Set the exact verified proxy-hop count; remove untrusted forwarding; block abusive sources; move limiter state to a shared store before adding replicas.",
-        "residual": (3, 4), "owner": "DevOps / Security", "evidence": "authentication, web-security and forum user/IP limit tests",
+        "residual": (3, 4), "owner": "DevOps / Security", "evidence": "authentication, web-security, forum and chat user/IP limit tests",
     },
     {
-        "id": "R08", "category": "Scalability", "scenario": "Unbounded queries, deep forum threads, or poor indexing increase database latency and contention.",
-        "initial": (3, 4), "controls": "Bounded inputs; capped rules/support requests; durable 10-discussions/24h and 10-comments/user/discussion ledgers; targeted queries; short transactions.",
-        "detect": "Slow-query log, lock waits, pool saturation, thread-render timing.", "recover": "Add pagination/indexes from measured plans; bound thread depth/page size; cancel pathological queries.",
-        "residual": (3, 3), "owner": "Backend / DBA", "evidence": "forum model/integration and DB concurrency tests",
+        "id": "R08", "category": "Scalability", "scenario": "Unbounded queries, deep forum threads, large chat histories, or poor indexing increase database latency and contention.",
+        "initial": (3, 4), "controls": "Bounded inputs/history/contact/conversation pages; capped rules/support requests; durable forum and chat creation ledgers; targeted indexed queries; short transactions.",
+        "detect": "Slow-query log, lock waits, pool saturation, forum render and chat poll timing.", "recover": "Tune measured indexes/pages/poll cadence; bound thread depth and retention; cancel pathological queries.",
+        "residual": (3, 3), "owner": "Backend / DBA", "evidence": "forum/chat model, pagination, integration and DB concurrency tests",
     },
     {
-        "id": "R09", "category": "Spam & cost", "scenario": "Automated registration, reset, forum, notification, or report requests create email/push/provider cost and user spam.",
-        "initial": (4, 4), "controls": "Turnstile ready/success/expiry/error callbacks and submit gating; server verification before user/email creation; fail-closed checked-in defaults and production dummy-key guard; cooldowns; bounded queue; user/identity plus IP limits; durable forum/support/rule caps; event idempotency.",
+        "id": "R09", "category": "Spam & cost", "scenario": "Automated registration, reset, forum, chat, notification, or report requests create email/push/provider cost, parser load and user spam.",
+        "initial": (4, 4), "controls": "Turnstile gate; cooldowns; bounded queue; user/identity plus IP limits; chat sends 30/minute and 100/hour per user plus 150/minute and 500/hour per IP, with attachment limits of 10/hour per user and 50/hour per IP; durable 200-successful-chat-sends/24h plus forum/support/rule caps; event/client-UUID idempotency.",
         "detect": "Requests and sends per account/IP; throttle rows; duplicate/idempotency conflict rate; proxy/client-IP distribution.", "recover": "Block/throttle source; configure an exact trusted proxy-hop policy before reverse-proxy deployment; disable affected channel; purge only confirmed malicious pending work; preserve audit evidence.",
-        "residual": (2, 4), "owner": "Security / Backend", "evidence": "recovery, security, notification and forum tests",
+        "residual": (2, 4), "owner": "Security / Backend", "evidence": "recovery, security, notification, forum and chat quota/precheck tests",
     },
     {
-        "id": "R10", "category": "Media parser safety", "scenario": "A malformed or adversarial image/video exploits a native parser or exhausts CPU, memory, descriptors, packets, or decoded frames.",
-        "initial": (4, 5), "controls": "One image XOR one MP4; 1 MiB and 30-second video caps; MP4 signature; H.264 yuv420p/yuvj420p with optional AAC only; stream/resolution/rate/channel/packet/frame limits; full decode in a timed single-thread subprocess with minimal environment, file-only protocol allowlist and OS resource bounds.",
+        "id": "R10", "category": "Media parser safety", "scenario": "A malformed or adversarial forum/chat image or video exploits a native parser or exhausts CPU, memory, descriptors, packets, pixels, or decoded frames.",
+        "initial": (4, 5), "controls": "One image XOR one video; 1 MiB chat attachment and video caps; verified static image content with a 20-million-pixel ceiling and animated-image rejection; MP4 signature; H.264 yuv420p/yuvj420p with optional AAC only; stream/resolution/rate/channel/packet/frame limits; full decode in a timed single-thread subprocess with minimal environment, file-only protocol allowlist and OS resource bounds.",
         "detect": "400/413/422/503 rates, probe timeout/crash, resource alarms and parser dependency advisories.", "recover": "Reject and remove quarantine files; disable video upload while investigating; patch PyAV/FFmpeg; rebuild the web image; retain the original sample only in a controlled security environment.",
-        "residual": (2, 4), "owner": "Backend / Security", "evidence": "forum video service, malformed-media and subprocess-bound tests",
+        "residual": (2, 4), "owner": "Backend / Security", "evidence": "forum/chat media services, malformed-media, pixel and subprocess-bound tests",
     },
     {
         "id": "R11", "category": "Security", "scenario": "A Flask, SMTP, VAPID, database, or testing credential is committed, logged, reused, or stolen.",
@@ -99,10 +99,10 @@ RISKS = [
         "residual": (3, 5), "owner": "Security / DevOps", "evidence": "Git ignore/secret scan and account security tests",
     },
     {
-        "id": "R12", "category": "Security", "scenario": "Broken authentication/authorization, CSRF, XSS, IDOR, token replay, or session theft changes another user's data.",
-        "initial": (3, 5), "controls": "Flask-Login gates; ownership checks; CSRF; output escaping; secure cookies/headers; one-use hashed tokens; POST-only mutations.",
+        "id": "R12", "category": "Security", "scenario": "Broken authentication/authorization, CSRF, XSS, IDOR, token replay, or session theft changes another user's data or exposes private chat text/media.",
+        "initial": (3, 5), "controls": "Flask-Login gates; owner and exact chat-participant checks with no administrator bypass; private referenced-media route; CSRF; output escaping; secure cookies/headers; one-use hashed tokens; POST-only mutations.",
         "detect": "401/403/400 anomalies, CSRF errors, ownership failures, security-test regression.", "recover": "Disable vulnerable route; revoke sessions/tokens; patch and deploy after CI; notify affected users if warranted.",
-        "residual": (2, 4), "owner": "Backend / Security", "evidence": "auth, security, forum/notification ownership tests",
+        "residual": (2, 4), "owner": "Backend / Security", "evidence": "auth, security, forum/notification and chat cross-user/admin isolation tests",
     },
     {
         "id": "R13", "category": "Security", "scenario": "A client reaches PostgreSQL, model artifacts, or the prediction worker directly and bypasses the web controls.",
@@ -117,14 +117,14 @@ RISKS = [
         "residual": (3, 4), "owner": "DevOps / Security", "evidence": "dependency manifests, CI pip-check/non-root/model-load and video-probe tests",
     },
     {
-        "id": "R15", "category": "Persistence", "scenario": "Volume loss, operator error, corruption, or ransomware destroys accounts, forum content, watchlists, or outbox data.",
+        "id": "R15", "category": "Persistence", "scenario": "Volume loss, operator error, corruption, or ransomware destroys accounts, private chat history/media, forum content, watchlists, or outbox data.",
         "initial": (4, 5), "controls": "PostgreSQL named volume; transactional mutations; public seed is separate from private runtime data.",
         "detect": "Backup-job and restore-test status, database checks, storage alarms, unexpected row/count changes.", "recover": "Restore to a new instance from an immutable backup; validate schema/rows; repoint services; reconcile post-restore deliveries.",
         "residual": (3, 5), "owner": "DBA / DevOps", "evidence": "CI container-replacement persistence test; restore drill still open",
     },
     {
-        "id": "R16", "category": "Persistence", "scenario": "A schema migration or legacy-data conflict causes startup failure, duplicates, or partial loss.",
-        "initial": (3, 5), "controls": "Transactional notification migration; deterministic newest-rule retention; schema readiness; public-only seed validation.",
+        "id": "R16", "category": "Persistence", "scenario": "A schema migration or legacy-data conflict causes startup failure, duplicate conversations/messages, or partial loss.",
+        "initial": (3, 5), "controls": "Transactional notification migration; deterministic newest-rule retention; required chat-table/constraint readiness; canonical unique participant pair and sender/client-UUID constraints; public-only seed validation.",
         "detect": "Migration logs, required-table/column checks, duplicate constraint failures, row-count comparison.", "recover": "Restore backup; run migration in staging; correct/replay migration; verify invariants before serving traffic.",
         "residual": (2, 4), "owner": "Backend / DBA", "evidence": "legacy migration, seed and database service tests",
     },
@@ -153,28 +153,40 @@ RISKS = [
         "residual": (4, 3), "owner": "ML", "evidence": "model-load and feature/prediction tests; drift monitoring open",
     },
     {
-        "id": "R21", "category": "Operations", "scenario": "Rapid clicks, browser aborts, retries, wrong types, or abandoned workflows create inconsistent state or duplicate effects.",
-        "initial": (4, 3), "controls": "Database transactions; idempotency/unique constraints; POST/CSRF; validation; generic recovery response; atomic removal and throttles.",
+        "id": "R21", "category": "Operations", "scenario": "Rapid clicks, browser aborts, retries, wrong types, or abandoned workflows create inconsistent state, duplicate chat sends, or incorrect read acknowledgements.",
+        "initial": (4, 3), "controls": "Database transactions; client UUID/event idempotency and unique constraints; stable-order participant row locks; POST/CSRF; mandatory read-through visible ID with missing-boundary no-op; newest-message unread high-water state; validation; generic recovery response; atomic removal and throttles.",
         "detect": "Conflict/validation rates, rollback errors, duplicate-key attempts, abandoned pending rows.", "recover": "Retry safe reads; resume durable work; reconcile affected transaction by audit state; avoid blind duplicate resubmission.",
         "residual": (2, 2), "owner": "Backend", "evidence": "concurrency, idempotency, rollback and malformed-request tests",
     },
     {
         "id": "R22", "category": "Deployment", "scenario": "An untested release, absent monitoring, or failed deployment leaves a public environment broken without fast rollback.",
-        "initial": (4, 5), "controls": "CI on push/PR; full tests; three-image build/start/persistence checks; health endpoints; documented stop/restart.",
-        "detect": "CI status, deployment health/readiness, logs; centralized production alerts are not yet configured.", "recover": "Block release on failed CI; redeploy last known-good images; restore DB only when required; conduct incident review.",
-        "residual": (3, 5), "owner": "DevOps / Project lead", "evidence": "GitHub Actions; Azure deploy/rollback/monitoring drills open",
+        "initial": (4, 5), "controls": "CI on push/PR; full tests; three-image build/start/persistence checks; protected main-only Azure VM job; content-addressed GHCR image digests associated with the commit SHA; pinned SSH host key; serialized deploy; pre-deploy PostgreSQL dump; Compose and /status readiness; automatic prior-image rollback; named volumes retained.",
+        "detect": "CI/CD status, deployment health/readiness and logs; centralized production alerts are not yet configured.", "recover": "Block release on failed CI; automatically redeploy the recorded known-good application images; restore DB only after a reviewed migration incident; conduct incident review.",
+        "residual": (3, 5), "owner": "DevOps / Project lead", "evidence": "CD/static/production-Compose tests; real Azure TLS, rollback and monitoring drills open",
     },
     {
-        "id": "R23", "category": "Malware", "scenario": "A syntactically valid forum video contains known or unknown malicious content even though the application never intentionally executes it.",
-        "initial": (4, 4), "controls": "Strict MP4/codec/profile validation and full decode; random storage names; referenced-only serving; optional private ClamAV INSTREAM scan; scanner failures fail closed whenever configured or required.",
+        "id": "R23", "category": "Malware", "scenario": "A syntactically valid forum or private-chat video contains known or unknown malicious content even though the application never intentionally executes it.",
+        "initial": (4, 4), "controls": "Strict MP4/codec/profile validation and full decode; random storage names; forum referenced-only and chat participant/referenced-only serving; optional private ClamAV INSTREAM scan; scanner failures fail closed whenever configured or required.",
         "detect": "ClamAV result/readiness, upload rejection patterns, dependency and endpoint security alerts.", "recover": "Disable uploads or require the scanner; quarantine/delete affected files; update signatures; investigate referenced posts and access logs; notify affected users if evidence warrants.",
         "residual": (3, 4), "owner": "Security / DevOps", "evidence": "scanner protocol, fail-closed and media-validation tests; no claim of virus-free content",
     },
     {
-        "id": "R24", "category": "Media storage", "scenario": "Forum media or quarantine/orphan files exhaust the upload volume, are lost independently of PostgreSQL, or become inconsistent with post references.",
-        "initial": (4, 3), "controls": "Per-video 1 MiB cap; forum creation budgets; dedicated persistent forum-uploads volume; random names and atomic publication; post deletion cleanup; referenced-only serving; startup reconciliation of stale quarantine and unreferenced videos after a grace period.",
+        "id": "R24", "category": "Media storage", "scenario": "Forum/private-chat media or quarantine/orphan files exhaust the shared upload volume, are lost independently of PostgreSQL, or become inconsistent with database references.",
+        "initial": (4, 3), "controls": "Per-chat-attachment/video 1 MiB cap; forum/chat creation budgets; isolated chat subdirectory inside the persistent forum-uploads volume; random names and atomic publication; account/post deletion cleanup; participant/referenced-only serving; startup reconciliation of stale quarantine and unreferenced files after a grace period.",
         "detect": "Volume capacity/inode alerts, upload failure rate, orphan/reconciliation counts and database-to-file inventory checks.", "recover": "Stop uploads before exhaustion; expand or restore the volume; reconcile against database references; delete only verified stale/unreferenced files; document media backup and retention policy.",
-        "residual": (2, 3), "owner": "DevOps / Backend", "evidence": "forum media cleanup, serving-reference and reconciliation tests",
+        "residual": (2, 3), "owner": "DevOps / Backend", "evidence": "forum/chat media cleanup, serving-authorization and reconciliation tests",
+    },
+    {
+        "id": "R25", "category": "Private-chat confidentiality", "scenario": "A nonparticipant, administrator, log consumer, notification surface, or lock screen discloses private message content or media.",
+        "initial": (4, 5), "controls": "Only the canonical two participants may fetch history/media; administrators have no bypass; generic unread responses and Push payloads omit the message body; chat has no email fallback; persistence error logs omit SQL parameters/message text; account deletion cascades private rows/files/outbox state.",
+        "detect": "Cross-user/admin authorization regressions, private-route access logs, security review and notification-payload tests.", "recover": "Disable affected route/channel; revoke sessions/subscriptions; remove exposed media/outbox state; correct authorization/logging; investigate scope and notify affected users when required.",
+        "residual": (2, 4), "owner": "Backend / Security / Privacy", "evidence": "chat integration, media authorization, notification privacy, logging and account-deletion tests",
+    },
+    {
+        "id": "R26", "category": "Chat concurrency & growth", "scenario": "Concurrent boundary sends exceed quota, retries duplicate messages, polling races produce stale unread state, or retained chat rows/media grow beyond measured capacity.",
+        "initial": (4, 4), "controls": "Cheap 200/24h precheck plus authoritative recheck under stable-order PostgreSQL participant row locks; durable creation ledger; canonical pair and sender/client-UUID uniqueness; bounded cursor pages; visible-only non-overlapping polling/backoff; newest-ID toast high-water state; CSRF-protected acknowledgement requiring the rendered message boundary; per-user/IP route and attachment limits.",
+        "detect": "Quota/429 and idempotency conflicts, lock waits, polling errors, unread reconciliation, table/index/volume growth and slow-query metrics.", "recover": "Throttle or disable attachments/chat; tune indexes/pages/poll interval; reconcile unread/outbox state; expand/restore storage; preserve the durable ledger during active windows.",
+        "residual": (3, 3), "owner": "Backend / DBA / DevOps", "evidence": "chat PostgreSQL lock compilation/runtime and two-connection 200th/201st quota race; idempotency, polling, empty-snapshot read-race, deletion and bounded-query tests",
     },
 ]
 
@@ -261,7 +273,7 @@ def set_repeat_section_header(section) -> None:
     p = right.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     p.paragraph_format.space_after = Pt(0)
-    run = p.add_run("v1.2  •  25 AUG 2026")
+    run = p.add_run("v1.4  •  26 AUG 2026")
     run.font.name = "Aptos"
     run.font.size = Pt(8.5)
     run.font.color.rgb = RGBColor.from_string("D8E5EE")
@@ -358,14 +370,29 @@ def add_callout(doc: Document, title: str, body: str, color: str = PALE_BLUE) ->
         run.font.size = Pt(9.5)
 
 
-def style_table(table, header=True, font_size=8.5) -> None:
+def style_table(
+    table,
+    header=True,
+    font_size=8.5,
+    cell_vertical_margin: int = 70,
+) -> None:
+    """Apply the report's compact table treatment.
+
+    ``cell_vertical_margin`` is exposed for the dense document-control page so
+    the protected-asset list does not spill onto an otherwise empty page before
+    the landscape risk register begins.
+    """
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.autofit = False
     for row_index, row in enumerate(table.rows):
         prevent_row_split(row)
         for cell in row.cells:
             cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
-            set_cell_margins(cell)
+            set_cell_margins(
+                cell,
+                top=cell_vertical_margin,
+                bottom=cell_vertical_margin,
+            )
             set_cell_border(
                 cell,
                 top={"val": "single", "sz": 4, "color": LIGHT_GRAY},
@@ -414,9 +441,9 @@ def create_report() -> Path:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     doc = Document()
     doc.core_properties.title = "StockVision Backend Risk Management"
-    doc.core_properties.subject = "Availability, scalability, media security, moderation, persistence and operational recovery"
+    doc.core_properties.subject = "Availability, scalability, private-chat privacy, media security, persistence and operational recovery"
     doc.core_properties.author = "StockVision project team"
-    doc.core_properties.keywords = "StockVision, backend, risk management, Docker, PostgreSQL, PyAV, ClamAV, moderation, privacy"
+    doc.core_properties.keywords = "StockVision, backend, risk management, private chat, Docker, PostgreSQL, PyAV, ClamAV, moderation, privacy"
     doc.core_properties.comments = "No credentials or private production data are included."
 
     styles = doc.styles
@@ -460,7 +487,7 @@ def create_report() -> Path:
     p = mast.cell(0, 1).paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     p.paragraph_format.space_after = Pt(0)
-    r = p.add_run("COURSE DELIVERABLE\n25 AUGUST 2026")
+    r = p.add_run("COURSE DELIVERABLE\n26 AUGUST 2026")
     r.font.name = "Aptos"
     r.font.size = Pt(8.5)
     r.font.color.rgb = RGBColor.from_string("D9E7EF")
@@ -475,7 +502,7 @@ def create_report() -> Path:
     r.font.color.rgb = RGBColor.from_string(NAVY)
     p = doc.add_paragraph()
     p.paragraph_format.space_after = Pt(22)
-    r = p.add_run("StockVision • three-service notification and forum platform")
+    r = p.add_run("StockVision • three-service notification, forum and private-chat platform")
     r.font.name = "Aptos Display"
     r.font.size = Pt(14)
     r.font.color.rgb = RGBColor.from_string(TEAL)
@@ -493,14 +520,14 @@ def create_report() -> Path:
     r.font.color.rgb = RGBColor.from_string(AMBER)
 
     doc.add_paragraph().paragraph_format.space_after = Pt(28)
-    add_body(doc, "Scope. Availability and redundancy, scalability and concurrency, spam/cost exposure, security boundaries, persistent-data safety, feature correctness, operational abuse, and recovery.", bold_lead="Scope.")
-    add_body(doc, "System baseline. Flask web image with cached real homepage data and constrained forum media handling, separate prediction-worker image, PostgreSQL 17, durable notification outbox, callback-gated and server-verified Turnstile registration, verified-account email, Web Push, support workflow, administrator moderation, and threaded forum with anonymized retained activity.", bold_lead="System baseline.")
+    add_body(doc, "Scope. Availability and redundancy, scalability and concurrency, spam/cost exposure, private-chat confidentiality, security boundaries, persistent-data safety, feature correctness, operational abuse, and recovery.", bold_lead="Scope.")
+    add_body(doc, "System baseline. Flask web image with cached real homepage data and constrained forum/private-chat media handling, separate prediction-worker image, PostgreSQL 17, participant-only persisted direct chat, durable notification outbox, callback-gated and server-verified Turnstile registration, verified-account email, Web Push, support workflow, administrator moderation, and threaded forum with anonymized retained activity.", bold_lead="System baseline.")
 
     doc.add_paragraph().paragraph_format.space_after = Pt(42)
     cover_table = doc.add_table(rows=4, cols=2)
     cover_table.alignment = WD_TABLE_ALIGNMENT.LEFT
     labels = ["Document owner", "Version / status", "Assessment date", "Classification"]
-    values = ["StockVision project team", "1.2 / implementation baseline", "25 August 2026", "Course project • no credentials"]
+    values = ["StockVision project team", "1.4 / CD implementation baseline", "26 August 2026", "Course project • no credentials"]
     for index, (label, value) in enumerate(zip(labels, values)):
         cover_table.cell(index, 0).text = label.upper()
         cover_table.cell(index, 1).text = value
@@ -519,11 +546,11 @@ def create_report() -> Path:
     add_callout(
         doc,
         "Decision",
-        "The implemented controls are appropriate for a local/course deployment and materially reduce notification, forum, media and isolation risks. Public production release is not approved until every residual HIGH risk has an owner, date and verified treatment—especially backup/restore, secret rotation, shared rate limiting and proxy validation, native dependency scanning, malware controls, model monitoring, production observability and deployment rollback.",
+        "The implemented controls are appropriate for a local/course deployment and materially reduce notification, forum, private-chat, media, isolation and release risks. Public production release is not approved until every residual HIGH risk has an owner, date and verified treatment—especially backup/restore, secret rotation, shared rate limiting and proxy validation, native dependency scanning, malware controls, model monitoring, production observability and a real Azure rollback drill.",
         PALE_GOLD,
     )
-    add_body(doc, "The architecture now separates client-facing HTTP, live prediction work and persistent data into three images. Only the web service publishes a port. Stateful operations use PostgreSQL transactions; notifications use an event/outbox model so provider failure is recoverable rather than coupled to the request that caused an event.")
-    add_body(doc, "The most important remaining risks are operational: there is one PostgreSQL instance; rate-limit state is process-scoped; the PyAV/FFmpeg media parser and optional antivirus service require patching and monitoring; database and forum-media backup/restore are not yet exercised; testing credentials must be rotated before exposure; automated Azure deployment is intentionally absent; and model drift is not centrally monitored.")
+    add_body(doc, "The architecture separates client-facing HTTP, live prediction work and persistent data into three images. Only the web service publishes a port. Stateful operations use PostgreSQL transactions. Private chat uses participant authorization, bounded polling, PostgreSQL row locking, client-UUID idempotency and a durable send ledger; Push notification work uses the same event/outbox model so provider failure is recoverable rather than coupled to message persistence.")
+    add_body(doc, "The most important remaining risks are operational: there is one PostgreSQL instance; rate-limit state is process-scoped; private-chat retention/capacity and polling behavior need production measurement; the PyAV/FFmpeg media parser and optional antivirus service require patching and monitoring; database and forum/chat-media backup/restore are not yet exercised; testing credentials must be rotated before exposure; the gated Azure workflow is implemented but not yet exercised on a real VM; and model drift is not centrally monitored.")
 
     initial_high = sum(1 for risk in RISKS if rating(risk["initial"][0] * risk["initial"][1])[0] == "HIGH")
     residual_high = sum(1 for risk in RISKS if rating(risk["residual"][0] * risk["residual"][1])[0] == "HIGH")
@@ -557,18 +584,20 @@ def create_report() -> Path:
         "Validate the exact reverse-proxy hop count and forwarded-header boundary in the target environment; retain the secure zero-hop default otherwise.",
         "For public video upload, operate a private monitored ClamAV service in required mode, update signatures, monitor the upload volume and keep PyAV/FFmpeg patched.",
         "Add centralized metrics/alerts for availability, snapshot age, outbox age/failures, security anomalies and resource capacity.",
-        "Add a gated Azure deployment/rollback job, trusted TLS, environment approvals, image/dependency scanning and a known-good rollback exercise.",
+        "Configure and exercise the checked-in gated Azure workflow with trusted TLS, environment approval, image/dependency scanning, alerts and a deliberately failed known-good rollback drill.",
         "Validate Web Push on supported phone/browser combinations and monitor prediction/data drift before relying on signals.",
+        "Approve a private-chat retention/privacy policy and run concurrent-send, polling, database and media-capacity soak tests with centralized alerts.",
     ):
         add_bullet(doc, item)
 
+    doc.add_page_break()
     add_heading(doc, "2. Document control and method", 1)
     control = doc.add_table(rows=6, cols=2)
     rows = [
         ("Purpose", "Meet the course backend risk-assessment requirement and define actionable production controls."),
-        ("In scope", "Web, prediction worker, PostgreSQL, SMTP/Web Push, notifications, forum, CI and operating procedures."),
+        ("In scope", "Web, prediction worker, PostgreSQL, SMTP/Web Push, notifications, private chat, forum, CI and operating procedures."),
         ("Out of scope", "Broker execution, financial advice, cloud-provider contract selection and formal penetration-test certification."),
-        ("Evidence baseline", "Implementation and automated evidence from the main working tree as of 25 August 2026, plus separately recorded Docker, browser and provider smoke checks."),
+        ("Evidence baseline", "Implementation and automated evidence from the main working tree as of 26 August 2026, plus separately recorded Docker, browser and provider smoke checks."),
         ("Review trigger", "Before public deployment; after material architecture/security change; after an incident; at least each project release."),
         ("Risk owner rule", "The named role accepts the residual risk or supplies a dated treatment and evidence."),
     ]
@@ -581,9 +610,13 @@ def create_report() -> Path:
         for run in control.cell(index, 0).paragraphs[0].runs:
             run.bold = True
             run.font.color.rgb = RGBColor.from_string(NAVY)
-    style_table(control, header=False, font_size=8.5)
+    style_table(
+        control,
+        header=False,
+        font_size=8.5,
+        cell_vertical_margin=20,
+    )
 
-    doc.add_page_break()
     add_heading(doc, "Scoring", 2)
     add_body(doc, "Likelihood and impact are independently scored from 1 (rare/minor) to 5 (almost certain/severe). Score = likelihood × impact. LOW is 1–4, MEDIUM is 5–9, and HIGH is 10–25. Residual scoring assumes the listed implemented controls operate as tested; planned controls do not reduce the score.")
     matrix = doc.add_table(rows=6, cols=6)
@@ -598,10 +631,10 @@ def create_report() -> Path:
             matrix.cell(row, col).text = f"{score}\n{label[0]}"
             set_cell_fill(matrix.cell(row, col), PALE_RED if color == RED else PALE_GOLD if color == AMBER else "E8F3EC")
             matrix.cell(row, col).paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-    style_table(matrix, header=True, font_size=8)
+    style_table(matrix, header=True, font_size=8, cell_vertical_margin=20)
 
     add_heading(doc, "3. System boundary and protected assets", 1)
-    add_body(doc, "The only client-facing component is the Flask web container. The prediction worker and PostgreSQL are reachable only on an internal Compose backend network; neither publishes a host port. The worker is the only prediction-snapshot writer. Web reads that snapshot, fetches one small allowlisted/cached Yahoo Finance batch for the public homepage, and uses PostgreSQL for account and feature state.")
+    add_body(doc, "The only client-facing component is the Flask web container. The prediction worker and PostgreSQL are reachable only on an internal Compose backend network; neither publishes a host port. The worker is the only prediction-snapshot writer. Web reads that snapshot, fetches one small allowlisted/cached Yahoo Finance batch for the public homepage, and uses PostgreSQL for account, private-chat and feature state. Chat media is reached only through a participant-authorized web route.")
     boundary = doc.add_table(rows=5, cols=4)
     for col, text in enumerate(("ZONE", "COMPONENTS", "TRUST / DATA", "ENFORCED BOUNDARY")):
         boundary.cell(0, col).text = text
@@ -609,7 +642,7 @@ def create_report() -> Path:
         ("Untrusted", "Browser / installed PWA", "User input, cookies, push endpoint", "HTTPS, CSRF, authentication, validation, rate limits"),
         ("Edge", "Web image", "Sessions, UI/API, dispatcher", "Only published port; non-root; security headers"),
         ("Internal", "Prediction-worker", "Models, provider data, snapshot writer", "No port; service role; separate image/network"),
-        ("Restricted", "PostgreSQL", "Passwords/tokens hashes, users, forum, rules, outbox", "No port; credentials; transactions; persistent volume"),
+        ("Restricted", "PostgreSQL", "Passwords/token hashes, users, private chat, forum, rules, outbox", "No port; credentials; participant checks; transactions; persistent volume"),
     ]
     for row, values in enumerate(boundary_rows, 1):
         for col, value in enumerate(values):
@@ -618,14 +651,14 @@ def create_report() -> Path:
     for row in boundary.rows:
         for col, width in enumerate(widths):
             row.cells[col].width = Inches(width)
-    style_table(boundary, header=True, font_size=8)
+    style_table(boundary, header=True, font_size=8, cell_vertical_margin=20)
 
     add_heading(doc, "Critical assets", 2)
     for item in (
         "Account identity: password hashes, verification/reset token hashes, session state and email address.",
-        "Private user data: watchlists, price rules, push subscriptions, active forum authorship and support reports; after account deletion, shared forum/report/reaction activity is retained with NULL ownership and the exact display label משתמש שנמחק.",
-        "Integrity state: managed symbol catalog, last observed prices, BUY transition state, event and delivery idempotency keys.",
-        "Availability state: PostgreSQL data, persistent forum-upload volume, prediction snapshot/model artifacts, delivery backlog and configuration.",
+        "Private user data: watchlists, price rules, push subscriptions, direct-chat bodies/read state/media and active account/support state. Account deletion removes private chat, while shared forum/report/reaction activity is retained with NULL ownership and the exact display label משתמש שנמחק.",
+        "Integrity state: managed symbol catalog, last observed prices, BUY transition state, chat participant-pair/client-UUID/quota rows, and event/delivery idempotency keys.",
+        "Availability state: PostgreSQL data, persistent forum-upload volume including its isolated chat subdirectory, prediction snapshot/model artifacts, delivery backlog and configuration.",
         "Secrets: Flask signing key, database password, SMTP app password, VAPID private key and deployment credentials.",
     ):
         add_bullet(doc, item)
@@ -671,10 +704,11 @@ def create_report() -> Path:
         ("Web process", "Connection unavailable until restart; no direct DB/worker access", "Committed PostgreSQL data remains", "Restart/replace web; gate on readiness", "Minutes; health/container smoke"),
         ("Prediction worker", "Pages retain last-known snapshot; new signals pause", "Rules/outbox remain; snapshot volume retained", "Restart worker; inspect model/provider; verify freshness", "No fabricated data; live-prediction tests"),
         ("PostgreSQL", "Readiness 503; stateful actions unavailable", "Volume/backup is authoritative", "Restart or restore to replacement; validate schema", "RPO/RTO must be approved after restore drill"),
+        ("Private chat polling/send", "History/unread requests return controlled 503; no partial send is accepted", "Committed history/quota/outbox rows remain authoritative", "Restore database/web; retry the same client UUID; reconcile unread/outbox state", "Idempotency, rollback, PostgreSQL lock and browser smoke"),
         ("SMTP / Push", "Request succeeds only after event is committed; delivery may be delayed", "Outbox records pending/retrying/failed state", "Provider/config fix; retry; re-subscribe endpoint", "No duplicate logical event; dispatcher tests"),
         ("Market provider", "Last real data is labeled stale, or unavailable before first success", "No fabricated homepage number or partial prediction snapshot", "Retry later/change provider config; model remains isolated", "Cache/failure tests; age alert planned"),
-        ("Forum media scanner", "When configured or required, readiness fails and new videos are rejected", "Quarantine is not published; existing referenced media remains", "Restore private ClamAV/signatures or disable video until the policy is satisfied", "Fail-closed scanner and media tests"),
-        ("Deployment", "Old release remains until checks pass", "DB backup precedes destructive migration", "Redeploy known-good images; restore only if migration changed data", "Automated rollback drill open"),
+        ("Forum/chat media scanner", "When configured or required, readiness fails and new videos are rejected", "Quarantine is not published; existing referenced media remains", "Restore private ClamAV/signatures or disable video until the policy is satisfied", "Fail-closed scanner and media tests"),
+        ("Deployment", "New release is health-gated; prior image is redeployed on failure", "Pre-deploy DB dump and named volumes are retained", "Automatic prior-image rollback; restore data only after reviewed migration impact", "Repository checks pass; real Azure rollback drill open"),
     ]
     for values in recovery_rows:
         row = recovery.add_row()
@@ -691,13 +725,13 @@ def create_report() -> Path:
         "Use automated encrypted PostgreSQL backups stored outside the service host/volume, with retention and deletion protection.",
         "Perform a scheduled restore into an isolated replacement database, validate required tables/invariants and measure elapsed time.",
         "Back up before migrations; retain image/version and migration identifiers needed to reconstruct a compatible release.",
-        "Define a separate backup, restore, retention and integrity policy for the persistent forum-uploads volume; PostgreSQL rows alone cannot restore attached media.",
-        "After restore, reconcile notification-event/delivery states to avoid missing or blindly duplicating external messages.",
+        "Define a separate backup, restore, retention and integrity policy for the persistent forum-uploads volume and private-chat subdirectory; PostgreSQL rows alone cannot restore attached media.",
+        "After restore, reconcile notification-event/delivery, chat unread/read and durable creation-ledger states to avoid missing or blindly duplicating effects.",
     ):
         add_bullet(doc, item)
 
     add_heading(doc, "6. Scalability, concurrency and abuse", 1)
-    add_body(doc, "The three-service split removes model inference from request latency and gives web, worker and database independent resource controls. Web replicas can be added because authoritative state is in PostgreSQL, but scaling is not complete until rate-limit counters are shared and database pool/load behavior is measured.")
+    add_body(doc, "The three-service split removes model inference from request latency and gives web, worker and database independent resource controls. Web replicas can be added because authoritative state is in PostgreSQL, but scaling is not complete until rate-limit counters are shared and database pool/load, chat polling, row-lock contention and media capacity are measured.")
     scale = doc.add_table(rows=1, cols=4)
     for col, text in enumerate(("CONTROL PLANE", "CURRENT CONTROL", "SCALE CONDITION", "NEXT EVIDENCE")):
         scale.cell(0, col).text = text
@@ -707,6 +741,7 @@ def create_report() -> Path:
         ("Notifications", "Durable outbox, idempotency, claim/retry/backoff", "Scale dispatcher consumers against DB locks/provider quotas", "Backlog drain and provider outage test"),
         ("PostgreSQL", "Transactions, constraints, health gate, persistent volume", "Tune pool/indexes; managed HA for public use", "Slow-query, failover and restore tests"),
         ("Forum", "Length/type validation, image XOR constrained video, referenced-only serving, escaping, auth, user/IP and shared-reaction limits, durable creation caps, admin moderation", "Use shared limiter/object storage or managed volume before large audience", "Large-thread, media-capacity, parser and moderation tests"),
+        ("Private chat", "Participant-only bounded history/media; 2-second visible-only non-overlapping conversation polling with backoff; 15-second generic unread polling; user/IP and 200/24h durable limits; row locks and UUID idempotency", "Use shared limiter, approve retention and tune poll/page/index/storage thresholds before replicas or broad audience", "Concurrent-send boundary, polling soak, unread reconciliation and DB/media-capacity tests"),
     ]
     for values in scale_rows:
         row = scale.add_row()
@@ -720,7 +755,8 @@ def create_report() -> Path:
         "Rapid/random clicks: prove unique constraints, CSRF, idempotency and transactions prevent duplicate or cross-owner effects.",
         "Abort mid-service: terminate web/worker during a committed event and show durable delivery can resume; abort before commit and show no partial state.",
         "Mass request spam: verify shared rate limits, provider quota protection, bounded queues and cost alerts once production infrastructure exists.",
-        "Wrong types and huge bodies: return controlled 4xx before persistence/provider calls; images retain type/content/pixel/path checks, while MP4 video is limited to 1 MiB/30 seconds and must pass strict profile checks and a bounded full decode before publication.",
+        "Chat spam/concurrency: prove base and attachment-specific user/IP limits, the cheap precheck and locked durable quota prevent expensive parser work and message 201 at the boundary; exact UUID retries return the same message.",
+        "Wrong types and huge bodies: private-chat text is required and limited to 2,000 characters; return controlled 4xx before persistence/provider calls; chat attachments are at most 1 MiB and image XOR video; images retain type/content/pixel/path checks, while MP4 video is limited to 1 MiB/30 seconds and must pass strict profile checks and a bounded full decode before publication.",
         "Hostile media: exercise corrupt headers, unsupported streams/codecs, decoder timeout/crash, packet/frame bombs, scanner detection/unavailability and stale quarantine/orphan reconciliation without claiming that accepted content is virus-free.",
     ):
         add_bullet(doc, item)
@@ -733,9 +769,10 @@ def create_report() -> Path:
         ("Credential safety", "Passwords and account tokens are hashed; .env ignored; no raw token/SMTP logging", "Rotate all testing values; secret manager; automated history/image scan"),
         ("Client isolation", "Only web port published; DB/worker private; web image has no models", "Cloud firewall/private endpoints; verify from outside network"),
         ("Request integrity", "CSRF, POST-only mutation, authentication and owner checks", "Central auth/security alerts and periodic penetration test"),
+        ("Private-chat confidentiality", "Exact participant authorization with no admin bypass; required bounded body; private referenced media; generic body-free unread/Push payloads; no email fallback; private SQL parameters omitted from failure logs", "Encrypted storage/backups, explicit retention/access policy, centralized access alerts and periodic penetration/privacy review"),
         ("Browser safety", "Escaping, secure cookie flags, security headers, safe redirects", "Trusted HTTPS, CSP review, mobile/browser acceptance"),
         ("Persistent integrity", "PostgreSQL transactions, constraints, schema readiness, public-only seed import", "Managed HA, backup/restore, migration staging and audit retention"),
-        ("Media isolation", "Quarantine, strict MP4 profile, bounded full-decode subprocess, minimal environment, file-only protocol, resource limits and referenced-only serving", "Private required antivirus, parser patch SLA and stronger OS/container sandbox if exposure grows"),
+        ("Media isolation", "Forum/chat quarantine, strict MP4 profile, bounded full-decode subprocess, image pixel bound, minimal environment, file-only protocol, resource limits and participant/referenced-only serving", "Private required antivirus, parser patch SLA and stronger OS/container sandbox if exposure grows"),
         ("Dependency trust", "Split/non-root images, constrained PyAV 18.x and pip checks", "Lock hashes/SBOM, PyAV/FFmpeg and image scanning, signed provenance"),
     ]
     for values in security_rows:
@@ -746,7 +783,7 @@ def create_report() -> Path:
 
     add_callout(doc, "Credential handling", "No email address, password, app password, Flask secret, database password, VAPID private key, token or private endpoint is recorded in this document. Testing credentials must be replaced before public exposure.", PALE_RED)
 
-    add_heading(doc, "8. Notification and forum correctness", 1)
+    add_heading(doc, "8. Notification, forum and private-chat correctness", 1)
     correctness = doc.add_table(rows=1, cols=4)
     for col, text in enumerate(("INVARIANT", "MECHANISM", "FAILURE RESPONSE", "AUTOMATED EVIDENCE")):
         correctness.cell(0, col).text = text
@@ -760,9 +797,14 @@ def create_report() -> Path:
         ("Forum creation budgets", "Durable per-user discussion/comment ledgers plus owner-row locking", "429 with no post/comment/event; deletion cannot reset count", "forum quota, deletion and isolation tests"),
         ("Forum media publication", "Image XOR MP4; quarantine; strict H.264/AAC profile; bounded full decode; atomic final rename; DB-referenced serving", "Reject and clean partial/invalid/unreferenced files", "forum video service, route and reconciliation tests"),
         ("Administrator moderation", "Admin may delete every post/comment; ON DELETE SET NULL promotes direct replies of a deleted non-leaf comment to discussion roots", "Preserve unrelated discussion context and retained reactions", "admin authorization and deletion graph tests"),
-        ("Deleted-account activity", "Hard-delete identity/private state and quota ledgers; retain posts/comments/reports/likes/dislikes with NULL ownership and משתמש שנמחק", "No former email/username and no owner notification", "account deletion, migration and retained-reaction tests"),
+        ("Deleted-account activity", "Hard-delete identity, private-chat conversations/messages/media/outbox and quota ledgers; retain posts/comments/reports/likes/dislikes with NULL ownership and משתמש שנמחק", "No former email/username, private chat or owner notification", "account deletion, chat cleanup, migration and retained-reaction tests"),
         ("Support resolution", "Five-open cap; atomic fixed timestamp/note/owner event; Israel-time presentation", "400/409/413/503 without partial closure", "support resolution, migration and timezone tests"),
         ("Correct Web Push endpoint", "Authenticated subscription ownership/rebinding; VAPID validation", "Reject unsafe endpoint; revoke expired endpoint", "routes/service/dispatcher tests"),
+        ("Private-chat participant boundary", "Canonical ordered user pair; every history/media/read path rechecks one of the two participants; no administrator bypass", "404 for absent/foreign resources; no private body/file returned", "chat model/integration/media authorization tests"),
+        ("Private-chat content/media", "Required trimmed 1-2,000-character text and optional image XOR video, each attachment at most 1 MiB; verified image pixels and bounded video decode", "400/413/415/422/503; remove quarantine/partial files and roll back message", "chat integration, media and deletion/reconciliation tests"),
+        ("Private-chat quota/idempotency", "30/minute + 100/hour user, 150/minute + 500/hour IP, attachment 10/hour user + 50/hour IP, durable 200 successful sends/24h; cheap precheck then locked recheck; sender/client-UUID uniqueness", "429 with Retry-After and no message 201; exact replay 200; conflicting token 409", "chat limiter, precheck, quota race, PostgreSQL row-lock and idempotency tests"),
+        ("Private-chat live/unread/Push", "Bounded visible-only polling/backoff; 15-second generic unread check; read-through visible ID; active-subscription Web Push without body/email fallback", "Polling outage leaves persisted unread state; provider failure retries outbox without exposing content", "chat client scripts, unread/read, notification privacy and browser/PostgreSQL smoke"),
+        ("Private-chat account deletion", "User cascade removes both-participant conversations, messages, media, related outbox rows and creation ledger", "Rollback on database failure; file cleanup follows commit/reconciliation", "chat media/account deletion, cleanup and isolation tests"),
     ]
     for values in correctness_rows:
         row = correctness.add_row()
@@ -771,7 +813,7 @@ def create_report() -> Path:
     style_table(correctness, header=True, font_size=7.7)
 
     add_heading(doc, "9. Verification evidence", 1)
-    add_body(doc, "Evidence was refreshed on 25 August 2026 from the main working tree. Automated test totals and exact commands are recorded in docs/TEST_REPORT.md; this risk document deliberately avoids a hard-coded suite total so it remains accurate as the suite grows.")
+    add_body(doc, "Evidence was refreshed on 26 August 2026 from the main working tree. Automated test totals and exact commands are recorded in docs/TEST_REPORT.md; this risk document deliberately avoids a hard-coded suite total so it remains accurate as the suite grows.")
     verification = doc.add_table(rows=1, cols=4)
     for col, text in enumerate(("EVIDENCE", "SCOPE", "RESULT", "LIMITATION / FOLLOW-UP")):
         verification.cell(0, col).text = text
@@ -782,9 +824,11 @@ def create_report() -> Path:
         ("Account email", "Registration verification and forgot-password reset", "Both messages arrived at configured testing mailbox", "Provider deliverability/quota/failover not load-tested"),
         ("Human verification", "Turnstile callbacks, submit gating, server verification, fail-closed defaults and dummy-key production guard", "Automated paths plus a localhost browser callback and official dummy Siteverify request passed", "Use real hostname-bound keys with test mode disabled in production"),
         ("Forum video security", "1 MiB/30-second H.264 MP4 with optional AAC, bounded full decode, quarantine, referenced serving and optional fail-closed private ClamAV", "Focused validation, cleanup, scanner and route tests are maintained", "Signature scanning cannot prove virus-free content; public deployment needs operational scanner/storage evidence"),
+        ("Private direct chat", "Participant isolation, 1-2,000 text, 1 MiB image XOR video, statuses, idempotency, PostgreSQL locks/quota, bounded polling, unread/read, Push privacy, account deletion and media cleanup", "Dedicated model, integration, media/lifecycle and client-script suites plus CI PostgreSQL schema/constraint/route/asset checks are maintained; local PostgreSQL browser smoke verified persisted delivery and unread/read flow", "Run multi-user phone/browser and sustained polling/concurrent-send/capacity acceptance in the deployment environment"),
         ("Homepage market data", "Coalesced allowlisted batch, date-only bars, source/model age, latest volume, cache, indicators and provider failure", "Only real/current-or-labeled-stale values or explicit unavailable state", "Provider SLA and shared cache remain production choices"),
         ("VAPID configuration", "Public/private key compatibility in container", "Key pair validates; manifest/service worker routes respond", "Real phone matrix over trusted HTTPS remains open"),
         ("PostgreSQL persistence", "Data survives database-container replacement", "CI scenario defined; isolated stack uses named volume", "Complete scheduled backup-restore drill before production"),
+        ("Azure VM CD control", "Protected main-only gate, content-addressed GHCR image digests, pinned SSH host key, serialized deploy, pre-deploy dump, readiness and automatic image rollback", "Static CD tests and production Compose parsing pass; workflow remains disabled without explicit environment configuration", "Exercise TLS, alerts, backup restore and deliberately failed rollback on the real VM"),
     ]
     for values in verification_rows:
         row = verification.add_row()
@@ -800,12 +844,13 @@ def create_report() -> Path:
         ("P0", "R11", "Rotate test credentials; scan Git history/images/logs; move deployment secrets to managed storage.", "Security / DevOps", "Zero valid leaked values; rotation record; scan passes", "Before any public exposure"),
         ("P0", "R01, R15, R16", "Managed/replicated PostgreSQL, encrypted off-host backups and timed restore/migration drill.", "DBA / DevOps", "Approved RPO/RTO; successful restore and rollback", "Before production data"),
         ("P0", "R07, R09", "Shared limiter, exact trusted-proxy-hop policy and cost/abuse alerts; run expected/peak/spam load profiles.", "DevOps / Security", "Correct client identity, cross-replica limits and acceptable SLO/cost", "Before horizontal scale"),
-        ("P0", "R22", "Central metrics/log alerts and gated Azure deploy/rollback workflow over trusted TLS.", "DevOps", "Alert delivery and known-good rollback drill", "Before public release"),
+        ("P0", "R22", "Enable and exercise the checked-in gated Azure workflow over trusted TLS with central metrics/log alerts.", "DevOps", "Protected approval, alert delivery and known-good rollback drill on the real VM", "Before public release"),
         ("P0", "R10, R14, R23", "Patch and scan PyAV/FFmpeg; require a private monitored ClamAV service for public video; exercise parser/scanner failures and a video-disable response.", "Security / DevOps / Backend", "No unaccepted critical finding; current signatures; fail-closed and disable drill", "Before public video upload"),
         ("P1", "R14", "Lock dependencies; produce an SBOM and run CVE/base-image scans under a documented update policy.", "Security / DevOps", "No unaccepted critical finding", "Before release candidate"),
         ("P1", "R03, R05, R17, R18", "Backlog/snapshot alerts and phone push/provider outage acceptance.", "Backend / DevOps", "Mobile matrix; retry/backlog and stale-state drills", "Before relying on notifications"),
         ("P1", "R20", "Data-quality, drift and realized-performance monitoring with disable/rollback rule.", "ML", "Approved thresholds and rollback exercise", "Before claims beyond research use"),
-        ("P1", "R15, R24", "Monitor forum-upload capacity; define retention; back up and restore database plus media volume; reconcile file references.", "DBA / DevOps / Backend", "Timed DB/media restore and clean reconciliation", "Before production data/media"),
+        ("P1", "R15, R24", "Monitor forum/chat upload capacity; define retention; back up and restore database plus media volume; reconcile file references and participant access.", "DBA / DevOps / Backend", "Timed DB/media restore and clean reconciliation", "Before production data/media"),
+        ("P1", "R25, R26", "Approve private-chat privacy/retention and access-log policy; run cross-user review, concurrent-send/polling soak and table/index/media-capacity tests; alert on failures, locks, growth and anomalous access.", "Security / Privacy / Backend / DBA", "No cross-participant disclosure; correct quota/idempotency/unread ordering; accepted capacity/retention thresholds", "Before broad private-chat use"),
         ("P2", "R06, R08, R19, R21", "Run soak/large-thread tests; approve the administrator moderation and anonymized-retention/privacy workflow; tune pagination/indexes and publish runbooks.", "Backend / Product / Privacy", "Measured capacity, privacy review and abuse recovery evidence", "Before broad audience"),
     ]
     for values in treatment_rows:
@@ -823,7 +868,7 @@ def create_report() -> Path:
         ("2 — Contain", "Disable the affected route/channel/provider, block abuse, isolate compromised credentials or revert traffic to a known-good release."),
         ("3 — Preserve data", "Snapshot/backup before repair when safe; avoid deleting outbox/audit rows until impact and duplication risk are understood."),
         ("4 — Recover", "Rotate secrets, patch, restore/restart or roll back; gate traffic on health/readiness and feature-specific smoke tests."),
-        ("5 — Reconcile", "Compare users/rules/events/deliveries/signal state and external sends; notify affected users when appropriate."),
+        ("5 — Reconcile", "Compare users/rules/events/deliveries/signal state, chat conversations/messages/quota/unread/media references and external sends; notify affected users when appropriate without exposing private content."),
         ("6 — Learn", "Document cause, impact, timeline, evidence, control failure, owner and due date; add a regression/drill and update this register."),
     ]
     for title, body in incident_steps:
@@ -837,12 +882,13 @@ def create_report() -> Path:
     appendix_rows = [
         ("Authentication / secrets", "Auth, recovery, admin identity, account-email security, .env ignore/secret scan", "Secret manager, rotation, history/image scan record"),
         ("Notification integrity", "Service/routes/dispatcher/lifecycle tests; DB constraints; outbox", "Provider outage/backlog drill and mobile push matrix"),
+        ("Private-chat privacy / ordering", "Participant-only models/routes/media; required bounded text; UUID idempotency; PostgreSQL row locks and durable quota; generic unread/Push; account-delete cascade; CI schema/asset checks", "Retention/privacy approval, access monitoring, cross-browser phone matrix and concurrent polling/send soak"),
         ("Forum safety", "Models/integration: auth, image/video validation, bounded probe, optional scanner, referenced serving, admin moderation, anonymized reactions, nesting and user/IP limits", "Required production scanner, media capacity, privacy review and large-thread/soak exercise"),
         ("Availability", "Health/smoke, Docker health, last-known snapshot, persistent DB volume", "HA/failover, alert routing and backup restore"),
-        ("Scalability / abuse", "Baseline load, multiprocess startup, throttles, request-size cap", "Shared limiter and production-capacity test"),
+        ("Scalability / abuse", "Baseline load, multiprocess startup, chat/forum user/IP throttles, attachment limits, durable creation caps, bounded polling/pages and request-size cap", "Shared limiter and production chat polling/database/media-capacity test"),
         ("Container isolation", "Compose policy verifier, architecture tests, non-root checks", "Cloud network/firewall external validation"),
-        ("Data persistence", "Seed/privacy, retained anonymous activity, reaction migration, transaction rollback, media reconciliation and container replacement", "Encrypted off-host database/media backup and timed restore"),
-        ("CI / deployment", "Full tests and three-image build/start/persistence workflow", "Gated Azure deploy, TLS, rollback and monitoring drill"),
+        ("Data persistence", "Seed/privacy, retained anonymous public activity, private-chat delete cascade, reaction migration, transaction rollback, forum/chat media reconciliation and container replacement", "Encrypted off-host database/media backup and timed restore with chat unread/outbox reconciliation"),
+        ("CI / deployment", "Full tests, three-image build/start/persistence and protected digest-pinned Azure CD with backup/readiness/automatic image rollback", "Real-VM TLS, backup restore, rollback and monitoring drill"),
         ("Model risk", "Artifact/model-load and prediction feature/service tests", "Data quality, drift and realized-performance monitoring"),
     ]
     for values in appendix_rows:
@@ -855,7 +901,7 @@ def create_report() -> Path:
     p.paragraph_format.space_before = Pt(8)
     p.paragraph_format.space_after = Pt(0)
     p.paragraph_format.keep_together = True
-    r = p.add_run("REVISION 1.2  •  25 AUG 2026  •  IMPLEMENTED BASELINE\n")
+    r = p.add_run("REVISION 1.4  •  26 AUG 2026  •  CD IMPLEMENTATION BASELINE\n")
     r.bold = True
     r.font.color.rgb = RGBColor.from_string(TEAL)
     r = p.add_run("Review this register whenever the architecture, providers, deployment environment, model artifacts or user-data scope changes.")

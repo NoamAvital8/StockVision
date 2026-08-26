@@ -1,0 +1,241 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | צ׳אט{% endblock %}
+
+{% block content %}
+<main
+  class="app-main chat-shell"
+  data-chat-app
+  data-current-user-id="{{ current_user.id }}"
+  data-selected-user-id="{{ selected_user.id if selected_user else '' }}"
+  data-latest-message-id="{{ latest_message_id|default(0, true) }}"
+  data-oldest-message-id="{{ oldest_message_id|default(0, true) }}"
+  data-media-url-base="{{ url_for('chat.media', message_id=0) }}"
+  data-contact-search-url="{{ url_for('chat.contact_search') }}"
+  {% if selected_user %}
+    data-feed-url="{{ url_for('chat.message_feed', user_id=selected_user.id) }}"
+    data-send-url="{{ url_for('chat.send_message', user_id=selected_user.id) }}"
+    data-mark-read-url="{{ url_for('chat.mark_read', user_id=selected_user.id) }}"
+  {% endif %}
+>
+  <header class="chat-hero">
+    <div>
+      <p class="section-kicker">StockVision Direct</p>
+      <h1>הודעות פרטיות</h1>
+      <p>שיחות אישיות הנשמרות ונגישות רק למשתתפי השיחה.</p>
+    </div>
+    <span class="chat-live-indicator"><span aria-hidden="true"></span>עדכון חי</span>
+  </header>
+
+  <div class="chat-layout">
+    <aside class="chat-sidebar" aria-label="שיחות ואנשי קשר">
+      <label class="chat-search-label" for="chat-contact-search">חיפוש משתמש</label>
+      <input
+        id="chat-contact-search"
+        class="chat-contact-search"
+        type="search"
+        maxlength="30"
+        autocomplete="off"
+        placeholder="הקלידו שם משתמש"
+        data-chat-contact-search
+      >
+
+      <section class="chat-sidebar-section" aria-labelledby="chat-conversations-title">
+        <h2 id="chat-conversations-title">שיחות אחרונות</h2>
+        {% if conversation_summaries %}
+          <div class="chat-contact-list">
+            {% for summary in conversation_summaries %}
+              <a
+                class="chat-contact {% if selected_user and summary.user.id == selected_user.id %}active{% endif %}"
+                href="{{ url_for('chat.conversation', user_id=summary.user.id) }}"
+                data-chat-contact
+                data-contact-name="{{ summary.user.username|lower }}"
+                data-user-id="{{ summary.user.id }}"
+              >
+                <span class="chat-avatar" aria-hidden="true">{{ summary.user.username[:1]|upper }}</span>
+                <span class="chat-contact-copy">
+                  <strong>{{ summary.user.username }}</strong>
+                  <span>{{ summary.last_message_preview if summary.last_message else 'פתיחת שיחה' }}</span>
+                </span>
+                <span
+                  class="chat-contact-unread"
+                  data-chat-contact-unread
+                  data-unread-count="{{ summary.unread_count }}"
+                  aria-label="{% if summary.unread_count %}{{ summary.unread_count }} הודעות שלא נקראו{% else %}אין הודעות שלא נקראו{% endif %}"
+                  {% if not summary.unread_count %}hidden{% endif %}
+                >{% if summary.unread_count > 99 %}99+{% else %}{{ summary.unread_count }}{% endif %}</span>
+              </a>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="chat-sidebar-empty">עדיין אין שיחות. בחרו משתמש כדי להתחיל.</p>
+        {% endif %}
+      </section>
+
+      <section class="chat-sidebar-section" aria-labelledby="chat-contacts-title">
+        <h2 id="chat-contacts-title">כל המשתמשים</h2>
+        <div class="chat-contact-list" data-chat-contact-results>
+          {% if contacts %}
+            {% for contact in contacts %}
+              <a
+                class="chat-contact chat-contact-compact {% if selected_user and contact.id == selected_user.id %}active{% endif %}"
+                href="{{ url_for('chat.conversation', user_id=contact.id) }}"
+                data-chat-contact
+                data-contact-name="{{ contact.username|lower }}"
+                data-user-id="{{ contact.id }}"
+              >
+                <span class="chat-avatar" aria-hidden="true">{{ contact.username[:1]|upper }}</span>
+                <strong>{{ contact.username }}</strong>
+                <span
+                  class="chat-contact-unread"
+                  data-chat-contact-unread
+                  data-unread-count="0"
+                  aria-label="אין הודעות שלא נקראו"
+                  hidden
+                >0</span>
+              </a>
+            {% endfor %}
+          {% endif %}
+        </div>
+        <p class="chat-sidebar-empty" data-chat-initial-contacts-empty {% if contacts %}hidden{% endif %}>אין משתמשים נוספים זמינים לשיחה.</p>
+      </section>
+      <p class="chat-search-empty" data-chat-search-empty hidden>לא נמצאו משתמשים מתאימים.</p>
+    </aside>
+
+    <section class="chat-panel" aria-labelledby="chat-panel-title">
+      {% if selected_user %}
+        <header class="chat-panel-header">
+          <span class="chat-avatar chat-avatar-large" aria-hidden="true">{{ selected_user.username[:1]|upper }}</span>
+          <div>
+            <h2 id="chat-panel-title">{{ selected_user.username }}</h2>
+            <p>שיחה פרטית</p>
+          </div>
+        </header>
+
+        <div class="chat-history-wrap">
+          <button
+            class="chat-load-older"
+            type="button"
+            data-chat-load-older
+            {% if not has_older %}hidden{% endif %}
+          >טעינת הודעות קודמות</button>
+
+          <div
+            class="chat-message-log"
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions"
+            aria-label="הודעות בשיחה עם {{ selected_user.username }}"
+            data-chat-message-log
+          >
+            {% for message in messages %}
+              {% set mine = message.sender_id == current_user.id %}
+              <article
+                id="message-{{ message.id }}"
+                class="chat-message {% if mine %}chat-message-mine{% else %}chat-message-theirs{% endif %}"
+                data-chat-message
+                data-message-id="{{ message.id }}"
+              >
+                <header>
+                  <strong>{{ 'את/ה' if mine else selected_user.username }}</strong>
+                </header>
+                <p>{{ message.body }}</p>
+                {% if message.image_filename or message.media_type == 'image' or message.attachment_type == 'image' %}
+                  <a class="chat-media-link" href="{{ url_for('chat.media', message_id=message.id) }}" target="_blank" rel="noopener">
+                    <img src="{{ url_for('chat.media', message_id=message.id) }}" alt="תמונה שצורפה להודעה" loading="lazy">
+                  </a>
+                {% elif message.video_filename or message.media_type == 'video' or message.attachment_type == 'video' %}
+                  <video class="chat-message-video" controls playsinline preload="metadata">
+                    <source src="{{ url_for('chat.media', message_id=message.id) }}" type="video/mp4">
+                    הדפדפן אינו תומך בהצגת וידאו.
+                  </video>
+                {% endif %}
+                <footer>
+                  <time datetime="{{ message.created_at|israel_datetime_iso }}">{{ message.created_at|israel_datetime }}</time>
+                  {% if mine %}<span data-chat-message-read {% if not message.read_at %}hidden{% endif %}>נקראה</span>{% endif %}
+                </footer>
+              </article>
+            {% endfor %}
+            <p class="chat-empty-history" data-chat-empty-history {% if messages %}hidden{% endif %}>אין עדיין הודעות בשיחה. אפשר להתחיל כאן.</p>
+          </div>
+
+          <button class="chat-new-messages" type="button" data-chat-new-messages hidden>הודעות חדשות</button>
+        </div>
+
+        <form
+          class="chat-compose"
+          action="{{ url_for('chat.send_message', user_id=selected_user.id) }}"
+          method="post"
+          enctype="multipart/form-data"
+          data-chat-compose
+        >
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}" data-chat-csrf-token>
+          <input type="hidden" name="client_token" value="{{ client_token|default('', true) }}" data-chat-client-token>
+          <label for="chat-message-body">הודעה</label>
+          <textarea
+            id="chat-message-body"
+            name="body"
+            rows="3"
+            minlength="1"
+            maxlength="{{ max_message_body_length }}"
+            required
+            placeholder="כתבו הודעה..."
+            data-chat-body
+          ></textarea>
+          <div class="chat-compose-meta">
+            <span data-chat-character-count>0 / {{ max_message_body_length }}</span>
+            <span>ניתן לצרף קובץ אחד בלבד.</span>
+          </div>
+          <div class="chat-attachment-row">
+            <label class="chat-file-button" for="chat-message-image">צירוף תמונה</label>
+            <input
+              id="chat-message-image"
+              class="sr-only"
+              name="image"
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp"
+              data-chat-image
+              data-max-bytes="{{ chat_image_max_bytes }}"
+            >
+            <label class="chat-file-button" for="chat-message-video">צירוף וידאו</label>
+            <input
+              id="chat-message-video"
+              class="sr-only"
+              name="video"
+              type="file"
+              accept="video/mp4,.mp4"
+              data-chat-video
+              data-max-bytes="{{ chat_video_max_bytes }}"
+            >
+            <button class="chat-remove-attachment" type="button" data-chat-remove-attachment hidden>הסרת הקובץ</button>
+          </div>
+          <p class="chat-attachment-help">
+            תמונה עד {{ (chat_image_max_bytes // 1024)|int }}KB; וידאו MP4 עד {{ (chat_video_max_bytes // 1024)|int }}KB ו-30 שניות.
+          </p>
+          <p class="chat-compose-status" role="status" aria-live="polite" data-chat-status></p>
+          <button class="cta-button cta-primary chat-send-button" type="submit" data-chat-send>שליחה</button>
+        </form>
+      {% else %}
+        <div class="chat-welcome">
+          <span class="chat-welcome-icon" aria-hidden="true">↗</span>
+          <h2 id="chat-panel-title">בחרו משתמש כדי להתחיל שיחה</h2>
+          <p>ההודעות פרטיות וזמינות רק לכם ולנמען.</p>
+        </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <template data-chat-message-template>
+    <article class="chat-message" data-chat-message>
+      <header><strong data-chat-message-author></strong></header>
+      <p data-chat-message-body></p>
+      <div data-chat-message-media></div>
+      <footer>
+        <time data-chat-message-time></time>
+        <span data-chat-message-read hidden>נקראה</span>
+      </footer>
+    </article>
+  </template>
+</main>
+<script src="{{ url_for('static', filename='js/chat.js') }}" defer></script>
+{% endblock %}

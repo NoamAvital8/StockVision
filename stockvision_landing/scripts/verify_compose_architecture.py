@@ -2,12 +2,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
 
 
 EXPECTED_SERVICES = frozenset({"web", "prediction-worker", "database"})
+DIGEST_IMAGE_PATTERN = re.compile(
+    r"ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}"
+)
 
 
 def require(condition: bool, message: str) -> None:
@@ -42,7 +46,7 @@ def volume_for(service: dict[str, object], target: str) -> dict[str, object]:
     raise AssertionError(f"Missing volume mounted at {target}")
 
 
-def verify(config: dict[str, object]) -> None:
+def verify(config: dict[str, object], *, production: bool = False) -> None:
     services = config.get("services") or {}
     require(
         frozenset(services) == EXPECTED_SERVICES,
@@ -56,16 +60,35 @@ def verify(config: dict[str, object]) -> None:
         str(database.get("image", "")).startswith("postgres:"),
         "The database service must use the official PostgreSQL image.",
     )
-    require(
-        web.get("build", {}).get("dockerfile")
-        == "stockvision_landing/web/Dockerfile.web",
-        "The web service must build Dockerfile.web.",
-    )
-    require(
-        worker.get("build", {}).get("dockerfile")
-        == "stockvision_landing/web/Dockerfile.prediction",
-        "The prediction service must build Dockerfile.prediction.",
-    )
+    if production:
+        require(not web.get("build"), "Production web must use a published image.")
+        require(
+            not worker.get("build"),
+            "Production prediction worker must use a published image.",
+        )
+        require(
+            DIGEST_IMAGE_PATTERN.fullmatch(str(web.get("image", ""))) is not None,
+            "Production web must use a content-addressed GHCR image digest.",
+        )
+        require(
+            DIGEST_IMAGE_PATTERN.fullmatch(str(worker.get("image", ""))) is not None,
+            "Production prediction worker must use a content-addressed GHCR image digest.",
+        )
+        require(
+            web.get("image") != worker.get("image"),
+            "Production web and prediction images must be different.",
+        )
+    else:
+        require(
+            web.get("build", {}).get("dockerfile")
+            == "stockvision_landing/web/Dockerfile.web",
+            "The web service must build Dockerfile.web.",
+        )
+        require(
+            worker.get("build", {}).get("dockerfile")
+            == "stockvision_landing/web/Dockerfile.prediction",
+            "The prediction service must build Dockerfile.prediction.",
+        )
 
     for service_name, service in services.items():
         ports = service.get("ports") or []
@@ -140,6 +163,15 @@ def verify(config: dict[str, object]) -> None:
         "Prediction worker must own the writable prediction-state mount.",
     )
     require(bool(database.get("healthcheck")), "PostgreSQL needs a healthcheck.")
+    if production:
+        require(
+            str(web_environment.get("HTTPS_SECURITY_ENABLED")) == "1",
+            "Production must enable HTTPS-aware cookie and header security.",
+        )
+        require(
+            int(web_environment.get("TRUSTED_PROXY_HOPS", 0)) >= 1,
+            "Production must declare its trusted reverse-proxy hop count.",
+        )
 
 
 def parse_args() -> argparse.Namespace:
@@ -152,6 +184,11 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=Path(__file__).resolve().parents[1] / "docker-compose.yml",
     )
+    parser.add_argument(
+        "--production",
+        action="store_true",
+        help="Require published GHCR images and production security defaults.",
+    )
     return parser.parse_args()
 
 
@@ -159,7 +196,7 @@ def main() -> int:
     args = parse_args()
     compose_file = args.compose_file.expanduser().resolve()
     try:
-        verify(compose_config(compose_file))
+        verify(compose_config(compose_file), production=args.production)
     except (AssertionError, FileNotFoundError, json.JSONDecodeError) as exc:
         print(f"Compose architecture verification failed: {exc}", file=sys.stderr)
         return 1
@@ -168,7 +205,11 @@ def main() -> int:
         if exc.stderr:
             print(exc.stderr, file=sys.stderr)
         return exc.returncode or 1
-    print("Compose architecture verified: web, prediction worker, PostgreSQL.")
+    mode = "production" if args.production else "development"
+    print(
+        f"Compose architecture verified ({mode}): "
+        "web, prediction worker, PostgreSQL."
+    )
     return 0
 
 

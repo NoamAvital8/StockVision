@@ -182,6 +182,12 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     app.config["FORUM_VIDEO_MAX_BYTES"] = int(
         os.environ.get("FORUM_VIDEO_MAX_BYTES", str(1024 * 1024))
     )
+    app.config["CHAT_IMAGE_MAX_BYTES"] = int(
+        os.environ.get("CHAT_IMAGE_MAX_BYTES", str(1024 * 1024))
+    )
+    app.config["CHAT_VIDEO_MAX_BYTES"] = int(
+        os.environ.get("CHAT_VIDEO_MAX_BYTES", str(1024 * 1024))
+    )
     app.config["FORUM_VIDEO_PROBE_TIMEOUT_SECONDS"] = os.environ.get(
         "FORUM_VIDEO_PROBE_TIMEOUT_SECONDS",
         "5",
@@ -198,6 +204,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     )
     app.config["FORUM_UPLOAD_DIR"] = str(instance_path / "forum_uploads")
     Path(app.config["FORUM_UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
+    app.config["CHAT_UPLOAD_DIR"] = str(
+        Path(app.config["FORUM_UPLOAD_DIR"]) / "chat"
+    )
+    Path(app.config["CHAT_UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     app.config["WTF_CSRF_ENABLED"] = True
     app.config["RATELIMIT_ENABLED"] = True
     app.config["RATELIMIT_STORAGE_URI"] = os.environ.get(
@@ -348,6 +358,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         )
 
     from .services import (
+        chat_media_service,
         database_service,
         email_service,
         forum_video_service,
@@ -381,8 +392,11 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
 
     from .admin import admin
     from .auth import auth
+    from .chat import chat
     from .forum import forum
+    from . import chat_models  # noqa: F401 - register private-chat tables
     from . import forum_models  # noqa: F401 - register forum tables in metadata
+    from .chat_models import ChatMessage
     from .forum_models import ForumPost
     from .models import AdminUser, User
     from .notification_routes import notifications
@@ -410,6 +424,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     app.register_blueprint(admin)
     app.register_blueprint(notifications)
     app.register_blueprint(forum)
+    app.register_blueprint(chat)
     app.add_template_filter(
         time_service.format_israel_datetime,
         "israel_datetime",
@@ -637,6 +652,26 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
                         "Reconciled forum video storage: %s pending, %s orphaned.",
                         cleanup["pending"],
                         cleanup["orphans"],
+                    )
+                referenced_chat_media = {
+                    filename
+                    for image_filename, video_filename in db.session.query(
+                        ChatMessage.image_filename,
+                        ChatMessage.video_filename,
+                    )
+                    for filename in (image_filename, video_filename)
+                    if isinstance(filename, str)
+                }
+                chat_cleanup = chat_media_service.reconcile_chat_storage(
+                    referenced_chat_media
+                )
+                if any(chat_cleanup.values()):
+                    app.logger.info(
+                        "Reconciled private chat storage: %s images, %s "
+                        "pending, %s videos.",
+                        chat_cleanup["images"],
+                        chat_cleanup["pending"],
+                        chat_cleanup["videos"],
                     )
 
         if (

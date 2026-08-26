@@ -10,7 +10,9 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Never cancel a main deployment halfway through. Pull-request runs may still
+  # be superseded by a newer commit.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   tests:
@@ -106,6 +108,18 @@ jobs:
 
       - name: Verify Compose service and network boundaries
         run: python3 stockvision_landing/scripts/verify_compose_architecture.py
+
+      - name: Verify Azure production Compose boundaries
+        env:
+          STOCKVISION_WEB_IMAGE: ghcr.io/example/stockvision-web
+          STOCKVISION_PREDICTION_IMAGE: ghcr.io/example/stockvision-prediction-worker
+          APP_BASE_URL: https://stockvision.example.invalid
+          HTTPS_SECURITY_ENABLED: "1"
+          TRUSTED_PROXY_HOPS: "1"
+        run: >-
+          python3 stockvision_landing/scripts/verify_compose_architecture.py
+          stockvision_landing/deploy/azure/docker-compose.azure.yml
+          --production
 
       - name: Build web and prediction images
         run: docker compose build --pull web prediction-worker
@@ -213,6 +227,24 @@ jobs:
             "SELECT COUNT(*) FROM information_schema.referential_constraints AS rc JOIN information_schema.key_column_usage AS kcu ON rc.constraint_catalog = kcu.constraint_catalog AND rc.constraint_schema = kcu.constraint_schema AND rc.constraint_name = kcu.constraint_name WHERE kcu.table_schema = 'public' AND kcu.table_name IN ('forum_post', 'forum_comment') AND kcu.column_name = 'author_id' AND rc.delete_rule = 'SET NULL'")"
           test "$forum_set_null_author_fk_count" -eq 2
 
+          chat_table_count="$(docker compose exec -T database \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('chat_conversation', 'chat_message', 'chat_message_creation')")"
+          test "$chat_table_count" -eq 3
+
+          chat_constraint_count="$(docker compose exec -T database \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            "SELECT COUNT(*) FROM information_schema.table_constraints WHERE table_schema = 'public' AND constraint_name IN ('uq_chat_conversation_participants', 'ck_chat_message_body_length', 'ck_chat_message_single_media', 'uq_chat_message_sender_client_token')")"
+          test "$chat_constraint_count" -eq 4
+
+          chat_anonymous_status="$(curl --silent --output /dev/null \
+            --write-out '%{http_code}' http://127.0.0.1:5000/chat)"
+          test "$chat_anonymous_status" -eq 302
+          curl --fail --silent --show-error \
+            http://127.0.0.1:5000/static/js/chat.js > /dev/null
+          curl --fail --silent --show-error \
+            http://127.0.0.1:5000/static/js/chat_notifications.js > /dev/null
+
           docker compose exec -T prediction-worker \
             python prediction_worker.py --healthcheck
 
@@ -270,3 +302,148 @@ jobs:
       - name: Remove CI containers and volumes
         if: always()
         run: docker compose down --volumes --remove-orphans
+
+  deploy-production:
+    name: Deploy tested release to Azure VM
+    needs:
+      - tests
+      - container-architecture
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.AZURE_VM_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    environment:
+      name: production
+      url: ${{ vars.PRODUCTION_URL }}
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Check out tested revision
+        uses: actions/checkout@v6
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Resolve lowercase GHCR repositories
+        id: images
+        shell: bash
+        run: |
+          set -euo pipefail
+          namespace="$(printf '%s' '${{ github.repository_owner }}' \
+            | tr '[:upper:]' '[:lower:]')"
+          [[ "$namespace" =~ ^[a-z0-9][a-z0-9._-]*$ ]]
+          echo "web=ghcr.io/${namespace}/stockvision-web" >> "$GITHUB_OUTPUT"
+          echo "prediction=ghcr.io/${namespace}/stockvision-prediction-worker" \
+            >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and publish web image
+        id: build-web
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: stockvision_landing/web/Dockerfile.web
+          push: true
+          tags: |
+            ${{ steps.images.outputs.web }}:${{ github.sha }}
+            ${{ steps.images.outputs.web }}:main
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=stockvision-web
+          cache-to: type=gha,mode=max,scope=stockvision-web
+
+      - name: Build and publish prediction image
+        id: build-prediction
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: stockvision_landing/web/Dockerfile.prediction
+          push: true
+          tags: |
+            ${{ steps.images.outputs.prediction }}:${{ github.sha }}
+            ${{ steps.images.outputs.prediction }}:main
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=stockvision-prediction
+          cache-to: type=gha,mode=max,scope=stockvision-prediction
+
+      - name: Configure pinned SSH identity
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.AZURE_VM_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.AZURE_VM_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          [[ -n "$SSH_PRIVATE_KEY" ]]
+          [[ -n "$SSH_KNOWN_HOSTS" ]]
+          install -d -m 700 "$HOME/.ssh"
+          install -m 600 /dev/null "$HOME/.ssh/azure_vm"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/azure_vm"
+          install -m 600 /dev/null "$HOME/.ssh/known_hosts"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+
+      - name: Deploy exact tested images
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.AZURE_VM_HOST }}
+          DEPLOY_USER: ${{ secrets.AZURE_VM_USER }}
+          DEPLOY_PORT: ${{ vars.AZURE_VM_SSH_PORT }}
+          WEB_IMAGE_REF: ${{ steps.images.outputs.web }}@${{ steps.build-web.outputs.digest }}
+          PREDICTION_IMAGE_REF: ${{ steps.images.outputs.prediction }}@${{ steps.build-prediction.outputs.digest }}
+        run: |
+          set -euo pipefail
+          [[ -n "$DEPLOY_HOST" ]]
+          [[ -n "$DEPLOY_USER" ]]
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$WEB_IMAGE_REF" =~ ^ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$ ]]
+          [[ "$PREDICTION_IMAGE_REF" =~ ^ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$ ]]
+          port="${DEPLOY_PORT:-22}"
+          [[ "$port" =~ ^[0-9]{1,5}$ ]]
+
+          archive="$RUNNER_TEMP/stockvision-deploy-${GITHUB_SHA}.tgz"
+          tar -C stockvision_landing/deploy/azure -czf "$archive" .
+
+          ssh_options=(
+            -i "$HOME/.ssh/azure_vm"
+            -o BatchMode=yes
+            -o IdentitiesOnly=yes
+            -o StrictHostKeyChecking=yes
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts"
+            -p "$port"
+          )
+          remote="${DEPLOY_USER}@${DEPLOY_HOST}"
+          release_dir="/opt/stockvision/releases/${GITHUB_SHA}"
+          incoming="/opt/stockvision/incoming/${GITHUB_SHA}.tgz"
+
+          ssh "${ssh_options[@]}" "$remote" \
+            "mkdir -p '$release_dir' /opt/stockvision/incoming"
+          scp \
+            -i "$HOME/.ssh/azure_vm" \
+            -o BatchMode=yes \
+            -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -P "$port" \
+            "$archive" "$remote:$incoming"
+          ssh "${ssh_options[@]}" "$remote" \
+            "tar -xzf '$incoming' -C '$release_dir' && \
+             chmod 750 '$release_dir/deploy.sh' && \
+             '$release_dir/deploy.sh' '$GITHUB_SHA' '$WEB_IMAGE_REF' '$PREDICTION_IMAGE_REF' && \
+             rm -f '$incoming'"
+
+      - name: Remove runner SSH material
+        if: always()
+        shell: bash
+        run: rm -f "$HOME/.ssh/azure_vm" "$HOME/.ssh/known_hosts"

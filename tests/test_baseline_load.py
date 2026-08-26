@@ -96,7 +96,7 @@ def request_status(
 
 
 def test_public_read_endpoints_handle_concurrent_requests(
-    app: Flask,
+    concurrent_app: Flask,
     monkeypatch: MonkeyPatch,
 ) -> None:
     """Concurrent public reads complete successfully within a baseline window."""
@@ -105,7 +105,7 @@ def test_public_read_endpoints_handle_concurrent_requests(
     # send upto 16 tougher, and check they all are finished within 10 sec
     # and all return a 200 status code
     monkeypatch.setattr(stock_service, "build_compact_summary", compact_stock)
-    server = make_server("127.0.0.1", 0, app, threaded=True)
+    server = make_server("127.0.0.1", 0, concurrent_app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     base_url = f"http://127.0.0.1:{server.server_port}"
@@ -131,9 +131,11 @@ def test_public_read_endpoints_handle_concurrent_requests(
     assert elapsed < 10
 
 
-def test_invalid_requests_remain_controlled_under_concurrency(app: Flask) -> None:
+def test_invalid_requests_remain_controlled_under_concurrency(
+    concurrent_app: Flask,
+) -> None:
     """Concurrent malformed requests consistently return HTTP 400, not HTTP 500."""
-    server = make_server("127.0.0.1", 0, app, threaded=True)
+    server = make_server("127.0.0.1", 0, concurrent_app, threaded=True)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     url = f"http://127.0.0.1:{server.server_port}/api/stocks/---/history"
@@ -159,10 +161,10 @@ def test_invalid_requests_remain_controlled_under_concurrency(app: Flask) -> Non
 
 
 def test_mixed_valid_and_invalid_requests_remain_independent(
-    app: Flask,
+    concurrent_app: Flask,
 ) -> None:
     """Mixed concurrent traffic preserves each endpoint's expected status."""
-    with running_server(app) as base_url:
+    with running_server(concurrent_app) as base_url:
         cases = [
             (base_url + "/status", 200),
             (base_url + "/api/predictions", 200),

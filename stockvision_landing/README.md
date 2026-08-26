@@ -3,7 +3,8 @@
 StockVision is a Hebrew RTL stock-research web application built with Flask,
 PostgreSQL, and a live machine-learning prediction worker. It includes verified
 accounts, watchlists, price and BUY-signal notifications, a threaded forum,
-historical charts, technical indicators, and administrator-managed symbols.
+private direct messaging, historical charts, technical indicators, and
+administrator-managed symbols.
 
 The project is for research and learning. Its output is not investment advice.
 
@@ -17,7 +18,7 @@ The project is for research and learning. Its output is not investment advice.
   username or email attribution and are shown as `משתמש שנמחק`.
 - Hashed passwords, one-use expiring tokens, reset-session invalidation, CSRF
   protection, secure cookies, browser security headers, and layered IP plus
-  account-identity/user rate limits on authentication and forum write routes.
+  account-identity/user rate limits on authentication, forum, and chat routes.
 - Searchable administrator-managed US stock catalog and detailed stock pages.
 - Personal watchlists used specifically for BUY-signal notifications.
 - Up to 10 active price rules per user on any active supported stock.
@@ -39,6 +40,19 @@ The project is for research and learning. Its output is not investment advice.
 - Forum notifications: a direct post comment notifies only the post author; a
   reply notifies only the immediate parent-comment author. Self-notifications
   are suppressed.
+- Private one-to-one chat between authenticated users, with participant-only
+  history and media access, incremental no-refresh polling, unread badges and
+  in-page notices, and Web Push for subscribed recipients. A message requires
+  1-2,000 text characters and may include either one image or one constrained
+  MP4 video; each attachment is capped at 1 MiB.
+- Chat sends have independent base limits of 30/minute and 100/hour per user
+  plus 150/minute and 500/hour per IP. Attachment attempts also have tighter
+  limits of 10/hour per user and 50/hour per IP. A PostgreSQL-serialized ledger
+  caps successful sends at 200 per user in a rolling 24-hour window. Private
+  conversations, messages, notification events, and attached media are removed
+  when either participant deletes the account. The deleted user's quota rows are removed;
+  an unexpired surviving sender quota timestamp may remain without message or
+  recipient content so recipient deletion cannot reset that sender's cap.
 - Persistent authenticated bug reports with shared-SMTP team email, per-user
   history, a maximum of five simultaneously open requests per user,
   administrator resolution with an optional plain-text note, Israel-local
@@ -58,13 +72,15 @@ The project is for research and learning. Its output is not investment advice.
 
 | Service / image | Responsibility | Client exposure |
 |---|---|---|
-| `web` / `stockvision-web` | HTTP UI/API, authentication, forum, notification forms and dispatcher | Published on loopback port `5000` by default |
+| `web` / `stockvision-web` | HTTP UI/API, authentication, forum, private chat, notification forms and dispatcher | Published on loopback port `5000` by default |
 | `prediction-worker` / `stockvision-prediction-worker` | Live market refresh, model scoring, price-rule crossing and BUY-transition evaluation | No published port |
-| `database` / `postgres:17-alpine` | Accounts, symbols, forum, rules, outbox and other persistent state | No published port |
+| `database` / `postgres:17-alpine` | Accounts, symbols, forum, private conversations, rules, outbox and other persistent state | No published port |
 
 The database and worker share an internal backend network with the web service.
 Only the worker also receives outbound prediction-provider connectivity. The
 PostgreSQL data and prediction snapshots use named volumes.
+Validated public forum and private-chat attachments share the persistent
+`forum-uploads` volume but use separate directories and authorization rules.
 
 ```text
 Browser / installed PWA
@@ -85,8 +101,8 @@ Browser / installed PWA
 - A free Cloudflare Turnstile widget (site key and secret key) when the public
   registration human check is enabled.
 - Optionally, a private firewalled ClamAV `clamd` endpoint for known-signature
-  video scanning. It is an external defense-in-depth service, not a fourth
-  required Compose image.
+  forum/chat video scanning. It is an external defense-in-depth service, not a
+  fourth required Compose image.
 
 Docker Desktop must be started before `docker compose`; otherwise PowerShell
 reports that `dockerDesktopLinuxEngine` cannot be found.
@@ -133,9 +149,11 @@ TURNSTILE_EXPECTED_HOSTNAME=
 # reverse-proxy hops. Keep 0 for direct local access.
 TRUSTED_PROXY_HOPS=0
 
-# Optional forum-video scanning through a private clamd TCP endpoint.
+# Optional forum/chat-video scanning through a private clamd TCP endpoint.
 FORUM_VIDEO_MAX_BYTES=1048576
 FORUM_VIDEO_PROBE_TIMEOUT_SECONDS=5
+CHAT_IMAGE_MAX_BYTES=1048576
+CHAT_VIDEO_MAX_BYTES=1048576
 CLAMAV_HOST=
 CLAMAV_PORT=3310
 CLAMAV_TIMEOUT_SECONDS=3
@@ -190,11 +208,18 @@ limits `MAX_REQUEST_BYTES` (every request body, default 3 MB) and
 `FORUM_IMAGE_MAX_BYTES` (one forum post image, default 2 MB; must stay below
 `MAX_REQUEST_BYTES`). `FORUM_VIDEO_MAX_BYTES` independently limits one post
 video to 1 MiB by default. A post accepts an image or a video, never both.
+`CHAT_IMAGE_MAX_BYTES` and `CHAT_VIDEO_MAX_BYTES` each default to 1 MiB. A chat
+message always requires a 1-2,000-character body and accepts one image or one
+video, never both. The durable 200-successful-sends/24-hours chat cap is a
+database invariant and is deliberately not loosened through environment
+configuration. Chat uses the project's existing Flask, SQLAlchemy,
+Pillow/PyAV, Flask-Limiter and Web Push dependencies, so no requirements-file
+change was needed.
 
 The UI includes the standard mobile viewport declaration and responsive
 breakpoints for wide desktop, tablet, and narrow phone layouts. Navigation,
-home feature cards, dashboards, forum forms, and support tables reflow rather
-than depending on one fixed screen width. Support tables become labelled
+home feature cards, dashboards, forum/chat forms, and support tables reflow
+rather than depending on one fixed screen width. Support tables become labelled
 stacked rows below 700 px so report text and action buttons remain usable.
 
 ## Run and stop with PowerShell
@@ -234,9 +259,10 @@ Invoke-WebRequest http://localhost:5000/status
 ```
 
 `/health/live` proves the web process is alive. `/status` is readiness: it also
-checks schema, email-dispatcher state, local Turnstile configuration, the forum
-video scanner state, and the configured prediction state. An unconfigured
-scanner is reported as optional unless scanning is explicitly required.
+checks schema, email-dispatcher state, local Turnstile configuration, the shared
+forum/chat video-scanner state, and the configured prediction state. An
+unconfigured scanner is reported as optional unless scanning is explicitly
+required.
 
 ## Real homepage market data
 
@@ -267,7 +293,8 @@ to avoid duplicate provider batches.
 PostgreSQL starts with a health check. On an empty database the web process
 creates the schema and imports only public seed data from the bundled SQLite
 catalog. Accounts, tokens, notification events, subscriptions, posts, comments,
-and likes are never copied from seed data.
+likes, private conversations, and direct messages are never copied from seed
+data.
 
 Startup includes the currently required notification schema upgrade. It adds
 delivery and observation fields and replaces the old duplicate constraint with
@@ -285,6 +312,10 @@ tables to nullable `ON DELETE SET NULL` ownership with surrogate IDs. Existing
 reaction counts survive account deletion while the active-user unique pairs
 continue to prevent duplicate reactions. A short internal report surrogate ID
 remains for safe administrator action URLs and notification source references.
+Chat upgrades create the ordered participant-pair conversation table, private
+message and successful-send-ledger tables, participant/unread/history indexes,
+the 2,000-character and image-or-video constraints, and cascading ownership so
+deleting either participant removes the private conversation graph.
 
 For production, take a PostgreSQL backup before deployment and test restoration.
 The local Compose volume is persistence, not a backup.
@@ -329,6 +360,10 @@ just that stock's existing rules.
   valid Web Push subscription.
 - Forum, BUY, and fixed-bug-report notifications prefer Web Push for subscribed
   users and fall back to email when no active subscription exists.
+- Private-chat notifications use the authenticated unread poll for every active
+  browser and Web Push when the recipient has a subscription. They intentionally
+  do not fall back to email, and their Push payload does not contain the private
+  message body.
 
 The dispatcher stores delivery attempts, claims work safely across processes,
 retries temporary failures with bounded exponential backoff, and revokes an
@@ -408,9 +443,13 @@ failure returns 503 with rollback and retry guidance.
 
 On success, the account, password hash, email, sessions, tokens, watchlist,
 price/BUY notifications, push endpoints, user notification history, symbol
-requests, and quota ledgers are removed. Support requests, forum discussions,
-comments/replies, likes, dislikes, and attached post media remain, while their
-former `user_id`/`author_id` becomes `NULL`. Every relevant page displays
+requests, private conversations/direct messages and their media, chat
+notification events, and the deleted user's private quota ledgers are removed.
+An unexpired quota entry belonging to a surviving sender may retain only its
+sender/time accounting with a `NULL` message reference. Support requests,
+forum discussions, comments/replies, likes, dislikes, and attached post media
+remain, while their former `user_id`/`author_id` becomes `NULL`. Every relevant
+page displays
 `משתמש שנמחק` instead of the former username or email. Administrator/symbol
 audit references also become `NULL`, allowing deletion without erasing managed
 records. The username and email are then available for a future new account.
@@ -421,7 +460,10 @@ session, token, or notification destination survives. Only the already-shared
 support/forum content stays so administrators can keep track of reported bugs
 and forum readers do not lose a discussion or reply chain when one participant
 leaves. New comments may continue on an anonymized discussion; no notification
-is attempted for the deleted author.
+is attempted for the deleted author. Direct messages are private rather than
+public community history, so they are not anonymized or retained: deleting
+either participant deletes the conversation, its messages, attached files and
+stale chat events for both sides.
 
 All ordinary browser HTTP errors use the same Hebrew error page and preserve
 their defined status code; JSON-preferring API clients retain the structured
@@ -470,8 +512,11 @@ both the rendered page and server configuration.
   of the immediate parent comment. The post author is not notified merely
   because someone replies inside another participant's thread.
 
-Comment media, direct messaging, live in-app reaction notifications, and a
-personal likes/dislikes rollup are outside the current requested forum scope.
+Comment media, live in-app reaction notifications/reactor lists, a personal
+likes/dislikes rollup, and cold-seeded fake forum users/posts/comments remain
+outside the implemented scope. Private direct messaging is implemented
+separately below; its presence does not imply that these other guideline items
+are complete.
 
 When an account is deleted, its discussions and comments are not removed. Their
 nullable author foreign keys use `ON DELETE SET NULL`, and the templates render
@@ -509,7 +554,7 @@ historical counts are preserved without retaining the former identity.
   address-space, file-descriptor, and core-dump limits. This provides resource,
   timeout, and parser-crash containment; it is not a complete security sandbox.
   Only a successful result is atomically renamed to its final random filename.
-- When `CLAMAV_HOST` is configured, the quarantined bytes are sent with the
+- When `CLAMAV_HOST` is configured, quarantined forum or chat video bytes are sent with the
   ClamAV `INSTREAM` protocol before media parsing. Any scanner timeout, error,
   malformed reply, or detected signature rejects the upload. Setting
   `FORUM_VIDEO_VIRUS_SCAN_REQUIRED=1` also rejects uploads when no host is
@@ -518,7 +563,7 @@ historical counts are preserved without retaining the former identity.
 - ClamAV is an optional known-signature defense. A clean result reduces risk;
   it does not prove that a video is virus-free. The default three-image local
   stack does not add a ClamAV container.
-- Stored media is served only when a forum-post database row references the
+- Stored forum media is served only when a forum-post database row references the
   generated filename. Startup reconciliation removes stale quarantined files
   and old unreferenced generated videos after a one-hour grace period; deleting
   a post also performs best-effort media cleanup.
@@ -528,6 +573,73 @@ historical counts are preserved without retaining the former identity.
   upload volume and then drops to the unprivileged `stockvision` user before
   starting Gunicorn. An unexpected storage write failure returns a defined
   HTTP 503 response instead of an internal-server-error page.
+
+## Private direct messaging
+
+- Every authenticated user can open one private conversation with another
+  email-verified user. The participant pair is stored in canonical order, so
+  the same two users cannot create duplicate conversations. A user cannot
+  message themselves.
+- Conversation pages, JSON history/unread responses, read-state mutations and
+  attachment downloads authorize the current user as the sender or receiver.
+  Being an administrator does not bypass this participant check. Anonymous,
+  unrelated and administrator-only access cannot reveal another pair's text,
+  metadata or media.
+- A message requires a non-whitespace body of 1-2,000 characters. It may also
+  contain either one validated image or one constrained MP4 video, never both.
+  Images and videos are each capped at 1 MiB; images use content/format/pixel
+  validation and reject animation to prevent multi-frame decode amplification,
+  while videos use the same 30-second H.264/AAC profile, bounded
+  full decode, quarantine and optional fail-closed ClamAV scan as forum video.
+- Attachments use random server-generated names in private chat storage. A file
+  is served only through its message and only to one of that conversation's
+  participants. Failed sends remove staged files, startup reconciliation removes
+  stale quarantine/unreferenced files after a grace period, and account deletion
+  removes the private conversation and its referenced files.
+- The first history page contains at most 50 messages. The open conversation
+  then requests at most 100 messages newer than its last message ID about every
+  two seconds, so new messages appear without a page refresh. Older history is
+  loaded in bounded before-ID pages. Polls never overlap; they pause or back off
+  while the page is hidden, offline or repeatedly failing, and do not hold a
+  permanent server connection.
+- A lightweight authenticated unread request runs about every 15 seconds on
+  other visible pages. It updates the navigation badge and shows an in-page
+  notice when the newest unread message ID advances, even if another tab made
+  the total unread count stay flat, and also when unread count rises after a
+  deleted SQLite row's numeric ID is safely reused. A successfully committed message also creates
+  one idempotent Web Push event for a subscribed recipient; the stored history
+  remains available when Push is unavailable. Chat Push has no email fallback,
+  and neither its payload nor the generic unread response contains the private
+  message body.
+- Send attempts have independent authenticated-user and IP Flask-Limiter
+  budgets: 30/minute and 100/hour per sender, plus 150/minute and 500/hour per
+  IP. Requests carrying an attachment also consume tighter budgets of 10/hour
+  per sender and 50/hour per IP. A cheap durable-quota precheck runs before
+  image/video parsing or malware scanning. Inside the write transaction,
+  PostgreSQL row locks serialize the canonical conversation and sender quota;
+  the authoritative database ledger permits at most 200 successful sends per
+  user in a rolling 24-hour window, so deleting a conversation, restarting a
+  process or switching endpoints cannot reset the successful-send count.
+  Exceeding any send budget returns HTTP 429 before committing a message or
+  Push event. The active history feed has separate limits of 90/minute per user
+  and 300/minute per IP; unread polling is limited to 60/minute per user and
+  180/minute per IP, keeping normal polling outside the send budget.
+- A 36-character client token makes a retried browser submission idempotent.
+  Invalid/non-text/empty input returns 400; missing or inaccessible private
+  resources return 404; a retry token reused for different content returns 409;
+  too-long text or an oversized file returns 413; an unsupported type returns
+  415; corrupt or unacceptable decoded media returns 422; a rate/quota breach
+  returns 429; and unavailable storage/scanning/persistence returns 503. CSRF,
+  escaping, ownership filtering and database transactions apply to every
+  mutation. A read acknowledgement must include the last message ID actually
+  rendered, so a message racing an empty history snapshot remains unread.
+  Database failures are logged without SQL parameter values so a
+  private message body is not copied into exception logs.
+
+This polling design needs no WebSocket dependency. Before horizontal web
+scaling, move Flask-Limiter counters to shared storage and load-test poll
+traffic, database indexes, unread queries, notification backlog and private
+attachment capacity at the intended user count.
 
 ## Human verification with Cloudflare Turnstile
 
@@ -657,10 +769,11 @@ security, account email/deletion, schema migration and anonymous support
 and forum/reaction retention, notification delivery/retry, threshold-derived
 BUY transitions, cross-strategy score ordering, stock-removal rollback,
 threaded forum behavior, bounded MP4 decoding and optional ClamAV protocol
-handling, administrator moderation, IP/identity limits, trusted-proxy policy,
-server-validated Turnstile registration, and container architecture. Market
-data, SMTP, Web Push, Cloudflare, and ClamAV are mocked unless a test is
-explicitly an operational smoke check.
+handling, administrator moderation, participant-only direct messaging,
+incremental polling/unread state, chat media and send quotas, IP/identity
+limits, trusted-proxy policy, server-validated Turnstile registration, and
+container architecture. Market data, SMTP, Web Push, Cloudflare, and ClamAV are
+mocked unless a test is explicitly an operational smoke check.
 
 Build and inspect the three-image architecture locally:
 
@@ -683,17 +796,36 @@ GitHub Actions runs on pushes and pull requests. The pipeline:
 3. validates role separation, private backend networking, and published ports;
 4. runs dependency checks, non-root checks, and prediction-model loading;
 5. starts PostgreSQL, web, and worker with health checks;
-6. checks the Israel timezone database plus support-note, forum-quota, and
-   nullable `ON DELETE SET NULL` forum-author schema upgrades in both images;
+6. checks the Israel timezone database plus support-note, forum-quota,
+   nullable `ON DELETE SET NULL` forum-author, and private chat schema upgrades
+   in both images;
 7. checks status, an enabled visible Turnstile widget using Cloudflare's
    official dummy pair without contacting Siteverify, public pages, the
    homepage's provider-attributed offline state with no legacy mock constants,
    and PostgreSQL persistence after a database-container replacement; and
 8. tears the test stack down even after a failure.
 
-Deployment is deliberately not automated yet. A production Azure job should be
-added only after repository secrets, TLS, a managed database/backup plan, and
-central monitoring are configured; it must depend on every test/build job.
+For `main`, the same workflow contains a gated Azure VM deployment job that
+depends on both jobs above. It is skipped unless the protected `production`
+environment variable `AZURE_VM_DEPLOY_ENABLED` is exactly `true`. Once enabled,
+it publishes commit-SHA web and prediction images to GHCR, deploys the
+content-addressed image digests returned by the registry, transfers
+the image-only three-service deployment bundle over pinned-host-key SSH, takes
+a pre-deploy PostgreSQL dump, waits for health/readiness, and automatically
+returns to the previously recorded image digests when the new release is
+unhealthy.
+Pull requests never deploy, and a `main` deployment is never cancelled midway
+by a newer workflow run.
+
+Runtime credentials are not transferred by the workflow or stored in an image.
+They remain in a mode-600 file on the VM. Host-level Caddy supplies trusted TLS
+without adding a fourth application image, while Docker publishes the web port
+only on `127.0.0.1` and keeps PostgreSQL and the prediction worker private.
+
+The complete VM preparation, GitHub environment/secrets, Azure Network
+Security Group, TLS, deployment, rollback and production-acceptance procedure is
+in [`deploy/azure/README.md`](deploy/azure/README.md). The deployment gate must
+remain disabled until that checklist is completed on the real Azure VM.
 
 ## Error responses
 
@@ -703,7 +835,7 @@ other aborted request (404/403/409/413/429/...) whenever the client explicitly
 prefers JSON — a JSON request body, or an `Accept` header that prefers
 `application/json` over `text/html` — returning
 `{"error": "<code>", "message": "<description>"}`. An ordinary browser page
-load is unaffected and still gets Flask's normal HTML error page.
+load receives the shared Hebrew HTML error page with the original HTTP status.
 
 ## Main routes
 
@@ -720,12 +852,23 @@ load is unaffected and still gets Flask's normal HTML error page.
 | `/reports/bug` | Authenticated, limited plain-text bug-report submission |
 | `/forum`, `/forum/posts/<id>` | Forum index and threaded post |
 | `/forum/uploads/<filename>` | Reference-checked serving of a validated, stored post image or MP4 video |
+| `/chat`, `/chat/with/<user_id>` | Private conversation/contact list and one participant-scoped history |
+| `/chat/contacts`, `/chat/with/<user_id>/messages` | Bounded contact search, direct-message send and cursor-based incremental history |
+| `/chat/with/<user_id>/read`, `/chat/unread` | CSRF-protected read acknowledgement and generic unread state |
+| `/chat/media/<message_id>` | Participant-only, private/no-store serving of one validated message attachment |
 | `/admin` | Open bug reports plus symbol/user administration |
 | `/health/live`, `/status` | Liveness and readiness |
 
 ## Operational notes
 
 - Only the web port should be published. Do not expose PostgreSQL or the worker.
+- Production images are identified by a full Git commit SHA. Do not deploy the
+  mutable `main` tag manually; it exists only as a convenient registry pointer.
+- Keep the GitHub `production` environment approval and pinned SSH host key in
+  place. Runtime application secrets belong only in the VM's protected `.env`.
+- The CD script retains named volumes and takes a local pre-deploy PostgreSQL
+  dump. Configure encrypted off-host database and full forum/chat-media backups
+  separately and complete a timed restore and known-good rollback drill.
 - Rotate testing credentials before any public deployment.
 - Use a persistent shared rate-limit store (for example Redis) when horizontally
   scaling; the local default is process-local.
@@ -733,11 +876,12 @@ load is unaffected and still gets Flask's normal HTML error page.
   broader IP limits. Authentication identity keys are HMAC-pseudonymized.
   Database-backed caps additionally protect watchlists (20), active price rules
   (10), open support requests (5), discussions (10/rolling 24 h), and comments
-  (10/user/discussion). Remaining production concerns are distributed-source
-  traffic, process-local counters, accumulated inactive push endpoints/symbol
-  requests, total media storage, and very large aggregate discussion trees;
-  monitor these and add shared/edge quotas from measured use before public
-  scale-out.
+  (10/user/discussion), plus private-chat sends (200/user/rolling 24 h).
+  Remaining production concerns are distributed-source traffic, process-local
+  counters, polling/read amplification, accumulated inactive push
+  endpoints/symbol requests, total media storage, and very large aggregate
+  discussion or conversation histories; monitor these and add shared/edge
+  quotas from measured use before public scale-out.
 - Keep Turnstile enabled on the public registration route and restrict the
   widget to the deployment hostname in both Cloudflare and `.env`.
 - Before placing the app behind Azure or another reverse proxy, configure and
@@ -755,9 +899,16 @@ load is unaffected and still gets Flask's normal HTML error page.
   PostgreSQL data; back it up too, or move it to reference-aware object storage
   before running more than one `web` replica (a named volume is local to one
   host).
+- Private chat media lives in a private `chat` subdirectory inside the existing
+  `forum-uploads` named volume and is recoverable only together with the matching
+  PostgreSQL message rows. Back up/restore the database and full upload volume
+  consistently, or move private attachments to participant-authorized object
+  storage before multiple hosts. Reconciliation must never make an attachment
+  public merely because a filename exists.
 - If ClamAV scanning is enabled, run `clamd` as a separately managed private
   service, keep its signatures current, firewall its unauthenticated TCP port,
-  monitor `/status`, and test both detection and fail-closed outage behavior.
+  monitor `/status`, and test both forum/chat detection and fail-closed outage
+  behavior.
   Do not expose clamd publicly or add it as an implied fourth application image.
 
 The detailed risk register and recovery recommendations are in

@@ -31,7 +31,8 @@ COPY --chown=stockvision:stockvision stockvision_landing/web/main.py ./main.py
 COPY --chown=stockvision:stockvision stockvision_landing/web/website ./website
 COPY --chown=stockvision:stockvision stockvision_landing/web/seed ./seed
 COPY stockvision_landing/web/web-entrypoint.sh /usr/local/bin/web-entrypoint
-RUN chmod 0755 /usr/local/bin/web-entrypoint
+RUN sed -i 's/\r$//' /usr/local/bin/web-entrypoint \
+    && chmod 0755 /usr/local/bin/web-entrypoint
 
 # The web process serves local charts and the supported-symbol catalogue, but
 # deliberately does not receive model checkpoints or the root inference code.

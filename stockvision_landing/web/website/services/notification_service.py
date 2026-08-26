@@ -51,6 +51,7 @@ BUY_SIGNAL_EVENT = "buy_signal"
 STOCK_REMOVED_EVENT = "stock_removed"
 FORUM_POST_COMMENT_EVENT = "forum_post_comment"
 FORUM_COMMENT_REPLY_EVENT = "forum_comment_reply"
+CHAT_MESSAGE_EVENT = "chat_message_received"
 BUG_REPORT_FIXED_EVENT = "bug_report_fixed"
 
 

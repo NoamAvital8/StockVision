@@ -1,0 +1,7 @@
+# Replace stockvision.example.com with the DNS name that resolves to the VM.
+# Caddy obtains and renews TLS certificates automatically when ports 80 and 443
+# reach this host. The Docker web port stays bound to loopback.
+stockvision.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:5000
+}

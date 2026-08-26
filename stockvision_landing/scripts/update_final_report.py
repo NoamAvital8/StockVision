@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from copy import deepcopy
 import hashlib
 from io import BytesIO
 from pathlib import Path
@@ -31,32 +32,66 @@ PALE_GREEN = "E8F3EC"
 WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 RELATIONSHIP_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/relationships"
 CONTENT_TYPE_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/content-types"
-REPORT_DATE = "25 August 2026"
-UPDATE_APPENDIX_TITLE = "Appendix C. 25 August implementation update"
-LEGACY_UPDATE_APPENDIX_TITLE = "Appendix C. 24 August implementation update"
+REPORT_DATE = "26 August 2026"
+UPDATE_APPENDIX_TITLE = "Appendix C. 26 August implementation update"
+LEGACY_UPDATE_APPENDIX_TITLES = (
+    "Appendix C. 25 August implementation update",
+    "Appendix C. 24 August implementation update",
+)
 FORUM_SECURITY_HEADING = (
     "C.6 Forum media security, moderation, registration verification, "
     "and retained activity"
 )
+CHAT_UPDATE_HEADING = "C.7 Private direct chat, live feedback, and abuse controls"
+CD_UPDATE_HEADING = "C.8 Azure VM continuous deployment"
 LEGACY_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/forum-code"
 )
 CURRENT_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/main"
 )
+LEGACY_CHAT_GAP_CONCLUSION = (
+    "The current baseline is appropriate for instructor review and local "
+    "demonstration. It is not yet approved for public production: database "
+    "redundancy/restore, shared rate limits, trusted TLS, monitoring, "
+    "dependency/secret scanning, model-drift controls and automated "
+    "deployment/rollback remain necessary. Turnstile must also be enabled with "
+    "real deployment keys and hostname binding. The forum is incomplete against "
+    "the project-specific 10-point specification because private live chat and "
+    "several media/social features are absent."
+)
+CURRENT_CHAT_GAP_CONCLUSION = (
+    "The current baseline is appropriate for instructor review and local "
+    "demonstration. It is not yet approved for public production: database "
+    "redundancy/restore, shared rate limits, trusted TLS, monitoring, "
+    "dependency/secret scanning, model-drift controls and real-environment "
+    "deployment/rollback acceptance remain necessary. The gated Azure workflow "
+    "is implemented but remains disabled until the VM is prepared. Turnstile "
+    "must also be enabled with "
+    "real deployment keys and hostname binding. Participant-only private live "
+    "chat is implemented; the forum still has project-specification gaps for "
+    "comment media, reaction actor views/rollups and bundled cold seeding."
+)
 
 
 def _normalize_comment_context(text: str) -> str:
-    """Normalize the one intentional branch correction around a reviewer note.
+    """Normalize intentional text corrections around preserved reviewer notes.
 
-    The source report has a reviewer comment anchored to the repository URL.
-    Updating only that URL must keep the comment attached while the preservation
-    audit continues to reject every unrelated relocation or deletion.
+    The source report has reviewer comments anchored to the repository URL and
+    the legacy conclusion that chat was absent. Updating those exact statements
+    must keep each comment attached while the preservation audit continues to
+    reject every unrelated relocation or deletion.
 
     :param text: Paragraph text or an individual OOXML text-node value.
     :return: Comparable text with either supported branch URL normalized.
     """
-    return text.replace(LEGACY_REPOSITORY_URL, CURRENT_REPOSITORY_URL)
+    return text.replace(
+        LEGACY_REPOSITORY_URL,
+        CURRENT_REPOSITORY_URL,
+    ).replace(
+        LEGACY_CHAT_GAP_CONCLUSION,
+        CURRENT_CHAT_GAP_CONCLUSION,
+    )
 
 
 def _is_comment_metadata_part(part_name: str) -> bool:
@@ -393,6 +428,63 @@ def replace_text_everywhere(
     return replacements
 
 
+def replace_versioned_text_everywhere(
+    document: DocumentType,
+    versions: tuple[str, ...],
+) -> None:
+    """Normalize one body/table/header/footer paragraph to its latest text.
+
+    Unlike :func:`replace_versioned_paragraph`, this helper also covers the
+    status and risk tables in the original report.  Accepting the latest value
+    makes regeneration from an already-updated review copy idempotent.
+
+    :param document: Loaded report containing exactly one supported version.
+    :param versions: Distinct historical texts ordered from oldest to current.
+    :return: Nothing after replacing or confirming the unique current value.
+    :raises ValueError: If the expected text is missing or duplicated.
+    """
+    if len(versions) < 2 or len(set(versions)) != len(versions):
+        raise ValueError("Text versions must contain distinct history.")
+    paragraphs = list(document.paragraphs)
+    paragraphs.extend(
+        paragraph
+        for table in document.tables
+        for row in table.rows
+        for cell in row.cells
+        for paragraph in cell.paragraphs
+    )
+    for section in document.sections:
+        stories = (
+            section.header,
+            section.footer,
+            section.first_page_header,
+            section.first_page_footer,
+            section.even_page_header,
+            section.even_page_footer,
+        )
+        paragraphs.extend(
+            paragraph
+            for story in stories
+            for paragraph in (
+                list(story.paragraphs)
+                + [
+                    item
+                    for table in story.tables
+                    for row in table.rows
+                    for cell in row.cells
+                    for item in cell.paragraphs
+                ]
+            )
+        )
+    matches = [paragraph for paragraph in paragraphs if paragraph.text in versions]
+    if len(matches) != 1:
+        raise ValueError(
+            "Expected exactly one known text version, found "
+            f"{len(matches)} for {versions[0][:80]}"
+        )
+    matches[0].text = versions[-1]
+
+
 def replace_unique_literal_preserving_markup(
     document: DocumentType,
     old_text: str,
@@ -410,6 +502,17 @@ def replace_unique_literal_preserving_markup(
         paragraph for paragraph in document.paragraphs
         if old_text in paragraph.text
     ]
+    if not paragraph_matches:
+        current_matches = [
+            paragraph for paragraph in document.paragraphs
+            if new_text in paragraph.text
+        ]
+        if len(current_matches) == 1:
+            return
+        raise ValueError(
+            f"Expected one marked-up paragraph containing {old_text!r} or "
+            f"{new_text!r}, found 0 original and {len(current_matches)} current."
+        )
     if len(paragraph_matches) != 1:
         raise ValueError(
             f"Expected one marked-up paragraph containing {old_text!r}, found "
@@ -479,6 +582,13 @@ def replace_unique_prefixed_paragraph(
         paragraph for paragraph in document.paragraphs
         if paragraph.text.startswith(prefix)
     ]
+    if not matches:
+        current_matches = [
+            paragraph for paragraph in document.paragraphs
+            if paragraph.text == replacement
+        ]
+        if len(current_matches) == 1:
+            return
     if len(matches) != 1:
         raise ValueError(
             f"Expected one paragraph beginning {prefix!r}, found {len(matches)}."
@@ -503,6 +613,13 @@ def replace_unique_containing_paragraph(
         paragraph for paragraph in document.paragraphs
         if fragment in paragraph.text
     ]
+    if not matches:
+        current_matches = [
+            paragraph for paragraph in document.paragraphs
+            if paragraph.text == replacement
+        ]
+        if len(current_matches) == 1:
+            return
     if len(matches) != 1:
         raise ValueError(
             f"Expected one paragraph containing {fragment!r}, found {len(matches)}."
@@ -535,7 +652,7 @@ def ensure_contents_entry(document: DocumentType) -> None:
         paragraph
         for paragraph in document.paragraphs
         if (
-            paragraph.text == LEGACY_UPDATE_APPENDIX_TITLE
+            paragraph.text in LEGACY_UPDATE_APPENDIX_TITLES
             and paragraph.style.name != "Heading 1"
         )
     ]
@@ -579,13 +696,13 @@ def has_update_appendix(document: DocumentType) -> bool:
         paragraph
         for paragraph in document.paragraphs
         if (
-            paragraph.text in (UPDATE_APPENDIX_TITLE, LEGACY_UPDATE_APPENDIX_TITLE)
+            paragraph.text in (UPDATE_APPENDIX_TITLE, *LEGACY_UPDATE_APPENDIX_TITLES)
             and paragraph.style.name == "Heading 1"
         )
     ]
     if len(matches) > 1:
         raise ValueError(f"Found {len(matches)} Appendix C headings.")
-    if matches and matches[0].text == LEGACY_UPDATE_APPENDIX_TITLE:
+    if matches and matches[0].text in LEGACY_UPDATE_APPENDIX_TITLES:
         matches[0].text = UPDATE_APPENDIX_TITLE
     return len(matches) == 1
 
@@ -646,6 +763,41 @@ def has_forum_security_update(document: DocumentType) -> bool:
     return len(matches) == 1
 
 
+def has_chat_update(document: DocumentType) -> bool:
+    """Return whether the private-chat implementation section exists.
+
+    :param document: Loaded final report whose generated headings are inspected.
+    :return: ``True`` when exactly one generated C.7 heading exists.
+    :raises ValueError: If the heading is duplicated.
+    """
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if (
+            paragraph.text == CHAT_UPDATE_HEADING
+            and paragraph.style.name == "Heading 2"
+        )
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Found {len(matches)} C.7 private-chat headings.")
+    return len(matches) == 1
+
+
+def has_cd_update(document: DocumentType) -> bool:
+    """Return whether the Azure continuous-deployment section exists."""
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if (
+            paragraph.text == CD_UPDATE_HEADING
+            and paragraph.style.name == "Heading 2"
+        )
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Found {len(matches)} C.8 continuous-deployment headings.")
+    return len(matches) == 1
+
+
 def set_cell_fill(cell: object, color: str) -> None:
     """Apply a solid background color to one Word table cell.
 
@@ -700,6 +852,11 @@ def add_feature_test_table(document: DocumentType) -> None:
             "Forum media and moderation",
             "A post accepts one validated image or one MP4 video. Video is limited to 1 MiB and 30 seconds, fully decoded under process/resource bounds, and served only while referenced by a post. Administrators may delete any post or comment.",
             "Image plus video, unsupported streams/codecs, corrupt media, oversized input and unreferenced files are rejected. Deleting a non-leaf comment promotes its direct replies to root comments of the same discussion.",
+        ),
+        (
+            "Private direct chat",
+            "Verified users can exchange participant-only persisted messages with a required 1-2,000-character body and one optional image XOR video of at most 1 MiB. Bounded polling updates history, unread badges and read state without refresh; active Web Push subscriptions receive a generic body-free alert.",
+            "Nonparticipants (including administrators), self-chat, invalid IDs/UUIDs, empty or oversized text, image-plus-video, invalid media and quota/rate breaches return controlled 4xx responses. Persistence or required scanner failures return 503 without a partial message or published file.",
         ),
         (
             "Registration CAPTCHA",
@@ -771,8 +928,8 @@ def add_update_appendix(
     purpose.add_run("Purpose. ").bold = True
     purpose.add_run(
         "This appendix records the timezone, support, anti-spam, registration, "
-        "forum-media, moderation and retention changes added after the original "
-        "report baseline. "
+        "forum-media, moderation, retention and participant-only private-chat "
+        "changes added after the original report baseline. "
         "It supersedes older counts or statements only where they conflict."
     )
 
@@ -803,7 +960,10 @@ def add_update_appendix(
         "The primary long-term bottleneck is persistent capacity and database I/O for accounts, forum/support history, notification audit rows and uploaded media. The forum upload volume needs capacity monitoring, backup policy and reconciliation; PostgreSQL capacity, backup and failover remain separate stateful concerns.",
         "Turnstile adds human proof before account creation and verification email. Registration combines HMAC-pseudonymized submitted email/username limits with an IP limit. Challenge-solving bots and distributed sources remain residual risks.",
         "Authenticated mutation routes combine owner/user and IP limits where applicable. Durable forum and support caps stop delete/retry bypasses, while a shared limiter, aggregate thread/media limits and abuse monitoring remain production treatments.",
+        "Private chat stores message bodies and optional media as private account state. Participant-only history/media routes, generic body-free Push payloads and sanitized persistence logging reduce disclosure risk; encrypted production storage/backups, retention policy and access monitoring remain required.",
+        "Chat send concurrency is serialized at the sender/participant boundary with PostgreSQL row locks, a canonical unique conversation pair, a client UUID and a durable 200-successful-messages/rolling-24-hour ledger. Visible-only non-overlapping polling and bounded history pages contain request and query growth, while a shared limiter and measured soak/capacity evidence remain production treatments.",
         "Before a reverse proxy is introduced, deployment must define and test the exact trusted proxy-hop count. The application does not blindly trust forwarded headers; otherwise rate limits and Turnstile remote-IP context may see the proxy instead of the visitor.",
+        "The checked-in main-only Azure VM deployment is protected by the production environment, depends on all CI jobs, publishes commit-SHA GHCR images, deploys their content-addressed registry digests, pins the SSH host key, keeps runtime secrets on the VM, takes a pre-deploy PostgreSQL dump, verifies health/readiness and automatically restores the prior application-image digests. Real-Azure TLS, alert, off-host restore and deliberately failed rollback evidence remain production gates.",
         "Homepage provider failure cannot fabricate a price or index. The page uses the last bounded real snapshot with a stale label, or an explicit unavailable state before any successful fetch.",
         "Secrets remain environment-sourced and the real .env is ignored. Passwords are one-way hashed; verification/reset tokens store digests. Emails, usernames, forum/support text and administrator notes are business data protected by authorization rather than hashes and require encrypted production storage/backups.",
         "StockVision uses local predictive machine-learning artifacts, not a hosted generative-AI service. There is no prompt-token maximum or per-token AI charge; compute, memory/storage, market-data, SMTP, Push and hosting quotas are the cost surfaces."
@@ -817,8 +977,9 @@ def add_update_appendix(
         "Compose enables Turnstile and real homepage data by default, but checked-in Turnstile keys are blank and test mode is off so an unconfigured checkout fails closed. The documented official always-pass dummy pair is limited to explicit local/CI test mode; production requires real hostname-bound keys. Ready, success, expiry and error callbacks control the registration form.",
         "PyAV 18.x is a web-image dependency used by the bounded MP4 probe. The accepted profile is one H.264 yuv420p/yuvj420p video stream with optional AAC audio, at most 1 MiB and 30 seconds; full decode is required before publication.",
         "An optional private ClamAV daemon can perform a known-signature scan. Once configured, or when scanning is required, scanner failure rejects the upload; this reduces known-malware risk and does not certify that a file is virus-free.",
-        "CI disables external homepage/CAPTCHA calls, runs mocked positive and fail-closed verification tests, exercises forum media validation, retention and moderation, and verifies the three-service architecture.",
-        "README, .env.example, dependency manifests, test plan and verification report document the controls and their remaining scale/operations limitations."
+        "CI disables external homepage/CAPTCHA calls, runs mocked positive and fail-closed verification tests, exercises forum and private-chat media validation, privacy, retention, limits and moderation, verifies required chat tables/constraints and anonymous route behavior in PostgreSQL, and checks the three-service architecture.",
+        "For main only, the protected CD job remains disabled until explicitly configured, then publishes two application images, deploys their content-addressed GHCR digests and invokes the pinned-SSH, backup, readiness and automatic image-rollback bundle after every required test/build job succeeds.",
+        "README, .env.example, Azure runbook, dependency manifests, test plan and verification report document the controls and their remaining scale/operations limitations."
     ):
         document.add_paragraph(point, style="List Bullet")
 
@@ -844,7 +1005,8 @@ def add_account_signal_update(
         "and permanently delete their account only after supplying the current "
         "password and exact username. Credentials, sessions, tokens, watchlists, "
         "rules, push subscriptions, notification history, symbol requests, "
-        "and quota ledgers are removed. Forum discussions, comments, reports, "
+        "private-chat conversations/messages/media/outbox rows and quota ledgers "
+        "are removed. Forum discussions, comments, reports, "
         "likes and dislikes remain with NULL ownership, while referenced images "
         "or videos remain attached to their posts. The final administrator is "
         "protected from self-deletion."
@@ -952,6 +1114,10 @@ def add_forum_retention_update(
         "identity. New replies remain possible and deliberately skip notification "
         "creation when the original author no longer exists."
     )
+    # Keep the table header and its first evidence row together. Without this
+    # explicit break Word can leave only the repeated header at the foot of the
+    # preceding page, which looks like an empty table in the submission copy.
+    document.add_page_break()
     table = document.add_table(rows=1, cols=3)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.style = "Table Grid"
@@ -1050,6 +1216,7 @@ def add_forum_security_update(
         "and must match the verified proxy chain."
     )
 
+    document.add_page_break()
     table = document.add_table(rows=1, cols=3)
     table.alignment = WD_TABLE_ALIGNMENT.CENTER
     table.style = "Table Grid"
@@ -1096,6 +1263,365 @@ def add_forum_security_update(
                     if index == 0:
                         run.bold = True
                         run.font.color.rgb = RGBColor.from_string(NAVY)
+
+
+def add_chat_update(
+    document: DocumentType,
+    result_text: str,
+) -> None:
+    """Append the implemented private-chat behavior and verification evidence.
+
+    :param document: Existing commented report receiving the formal C.7 section.
+    :param result_text: Exact successful full-suite result supplied to this build.
+    :return: Nothing after documenting privacy, limits, concurrency and tests.
+    """
+    document.add_heading(CHAT_UPDATE_HEADING, level=2)
+    document.add_paragraph(
+        "Verified users can start one canonical direct conversation with another "
+        "verified user and retrieve its persisted, paginated history. Access to "
+        "conversation rows, message JSON and stored media is restricted to the two "
+        "participants; an administrator receives no bypass. Each message requires "
+        "a trimmed 1-2,000-character plain-text body and may include one validated "
+        "static image or one constrained video of at most 30 seconds, never both. "
+        "Animated images are rejected to bound total decode work, while Unicode "
+        "client filenames retain their validated suffix. Each "
+        "chat attachment is limited to 1 MiB and is served from a private "
+        "referenced-only route."
+    )
+    document.add_paragraph(
+        "The client polls an open conversation every two seconds only while the "
+        "page is visible, prevents overlapping requests and backs off after "
+        "failure. Cursor pages, conversation summaries and contact searches are "
+        "bounded. A separate 15-second generic unread check maintains the global "
+        "badge/toast from a newest-message high-water ID rather than only the "
+        "unread count. A CSRF-protected acknowledgement requires the visible "
+        "message ID and marks only received messages through it, so an empty-"
+        "snapshot race cannot mark an unseen arrival read. If the recipient has an active "
+        "subscription, the durable notification outbox queues Web Push with sender "
+        "identity but no private message body; chat deliberately has no email "
+        "fallback."
+    )
+    document.add_paragraph(
+        "Send throttles apply independently to the authenticated user (30/minute "
+        "and 100/hour) and client IP (150/minute and 500/hour). Attachment sends "
+        "also have 10/hour per-user and 50/hour per-IP limits. A durable ledger "
+        "permits at most 200 successful sends per sender in a rolling 24 hours, "
+        "survives conversation deletion during that window and is checked before "
+        "expensive media inspection. The authoritative recheck runs after stable-"
+        "order PostgreSQL participant row locks; a two-connection PostgreSQL test "
+        "confirms simultaneous 200th/201st attempts persist exactly one send. A "
+        "client UUID makes same-recipient/body retries idempotent and rejects reuse "
+        "with a different recipient or body."
+    )
+    document.add_paragraph(
+        "Defined failures use controlled HTTP semantics: 400 malformed input, 404 "
+        "missing or unauthorized participant/resource, 409 conflicting idempotency "
+        "token, 413 oversized text/file, 415 unsupported media, 422 corrupt or "
+        "policy-invalid media, 429 route or durable quota, and 503 persistence, "
+        "storage or required-scanner failure. New persistence returns 201 and an "
+        "exact idempotent replay returns 200. Database error logging omits private "
+        "message parameters. Deleting either account removes its private "
+        "conversations, messages, chat media, related Push outbox rows and quota "
+        "ledger; the public forum-retention decision is intentionally different."
+    )
+
+    table = document.add_table(rows=1, cols=3)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.style = "Table Grid"
+    for index, heading in enumerate(
+        ("Control area", "Implemented evidence", "Negative / concurrency evidence")
+    ):
+        cell = table.rows[0].cells[index]
+        cell.text = heading
+        set_cell_fill(cell, NAVY)
+        for run in cell.paragraphs[0].runs:
+            run.bold = True
+            run.font.color.rgb = RGBColor(255, 255, 255)
+            run.font.size = Pt(8)
+    repeat_table_header(table.rows[0])
+    evidence_rows = (
+        (
+            "Privacy and lifecycle",
+            "Participant-only history/media checks, no admin bypass, body-free Web Push, no email fallback, sanitized DB errors, private-state cascade on account deletion.",
+            "Cross-user/admin access is hidden; deleted-account chat rows, files and related outbox state are removed without changing retained public forum authorship.",
+        ),
+        (
+            "Validation and media",
+            "Required 1-2,000-character text; optional static image XOR video; 1 MiB caps; verified image content/pixel bound, Unicode suffix support and animation rejection; bounded H.264/AAC video decode and optional fail-closed ClamAV.",
+            "Empty/non-text/oversized text, dual attachments, extensions with invalid content, animated images, malformed video, scanner failure and unpublished/orphan media paths are tested.",
+        ),
+        (
+            "Rate, quota and ordering",
+            "User/IP send and attachment limits, cheap quota precheck, durable 200/24h ledger, canonical pair uniqueness, PostgreSQL row locks and client-UUID idempotency.",
+            "Concurrent boundary sends cannot persist message 201; deletion cannot reset the active quota; conflicting UUID reuse and integer/cursor bounds return controlled errors.",
+        ),
+        (
+            "Live feedback and CI",
+            "Visible-only bounded polling, newest-ID toast state, visible-ID acknowledgement, numeric sidebar badges and active-subscription Web Push are covered by model, integration, media, deletion and client-script tests.",
+            "Empty-snapshot read races and flat-count new arrivals are guarded; CI checks PostgreSQL chat tables/constraints, concurrent quota locking, anonymous redirect, assets and three-image startup; operational browser evidence is recorded separately in docs/TEST_REPORT.md.",
+        ),
+    )
+    for values in evidence_rows:
+        row = table.add_row()
+        for index, value in enumerate(values):
+            cell = row.cells[index]
+            cell.text = value
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+            if index == 0:
+                set_cell_fill(cell, PALE_BLUE)
+            for paragraph in cell.paragraphs:
+                paragraph.paragraph_format.space_after = Pt(2)
+                for run in paragraph.runs:
+                    run.font.size = Pt(7.5)
+                    if index == 0:
+                        run.bold = True
+                        run.font.color.rgb = RGBColor.from_string(NAVY)
+
+    evidence = document.add_paragraph()
+    evidence.add_run("Verified evidence. ").bold = True
+    evidence.add_run(
+        f"python -m pytest -q completed with {result_text}. The private-chat "
+        "model, integration, media/lifecycle and client-script suites plus CI "
+        "schema/route/asset checks verify the behavior above; the versioned test "
+        "report records the exact commands and operational PostgreSQL/browser smoke."
+    )
+
+
+def add_cd_update(
+    document: DocumentType,
+    result_text: str,
+) -> None:
+    """Append the implemented Azure VM continuous-deployment control."""
+    document.add_heading(CD_UPDATE_HEADING, level=2)
+    document.add_paragraph(
+        "GitHub Actions contains a protected main-only production job that depends "
+        "on the full pytest and three-service architecture jobs. It is skipped "
+        "unless AZURE_VM_DEPLOY_ENABLED is true. After approval it builds separate "
+        "web and prediction images, publishes commit-SHA tags, deploys the GHCR "
+        "content digests and transfers only the deployment bundle over pinned-host-"
+        "key SSH. Pull requests cannot deploy and main runs are not cancelled."
+    )
+    document.add_paragraph(
+        "Production Compose preserves exactly three services: web, prediction "
+        "worker and official PostgreSQL. Only web binds to VM loopback; host Caddy "
+        "provides TLS without a fourth application image. Runtime credentials stay "
+        "in a mode-600 VM file. The locked deployment validates configuration, takes "
+        "a pre-deploy PostgreSQL dump, pulls exact digests and accepts the release "
+        "only after container health and /status readiness pass. Named database, "
+        "prediction-state and forum/chat-upload volumes are never destroyed."
+    )
+    document.add_paragraph(
+        "An unhealthy update automatically redeploys and rechecks the recorded "
+        "application digests. Image rollback does not restore database contents; "
+        "data restore remains a reviewed incident action, and the first release has "
+        "no prior state. Trusted TLS, off-host restore, central alerts and a failed "
+        "known-good rollback must still be exercised on the real Azure VM."
+    )
+    evidence = document.add_paragraph()
+    evidence.add_run("Verified repository evidence. ").bold = True
+    evidence.add_run(
+        f"python -m pytest -q completed with {result_text}. CD tests and production "
+        "Compose parsing verify the gate, digest pinning, SSH host-key pinning, "
+        "private boundary, backup, readiness and rollback. No Azure run is claimed."
+    )
+
+
+def synchronize_test_inventory(document: DocumentType) -> None:
+    """Synchronize Appendix A with the current 771-case test collection.
+
+    :param document: Updated report whose complete test inventory is normalized.
+    :return: Nothing after counts, missing rows, order and formatting are verified.
+    """
+    matching_tables = [
+        table
+        for table in document.tables
+        if table.rows
+        and len(table.rows[0].cells) == 3
+        and table.rows[0].cells[0].text.strip() == "Test file"
+        and table.rows[0].cells[1].text.strip() == "Cases"
+    ]
+    if len(matching_tables) != 1:
+        raise ValueError(
+            f"Expected one Appendix A test inventory, found {len(matching_tables)}."
+        )
+    inventory = matching_tables[0]
+    expected_counts = {
+        "test_account_deletion.py": 9,
+        "test_account_email_dispatcher.py": 5,
+        "test_account_recovery_integration.py": 20,
+        "test_admin_and_symbol_requests.py": 7,
+        "test_admin_identity_security.py": 3,
+        "test_admin_security_integration.py": 20,
+        "test_auth_integration.py": 33,
+        "test_baseline_load.py": 8,
+        "test_bug_report_integration.py": 21,
+        "test_bug_report_migration.py": 1,
+        "test_chat_client_scripts.py": 5,
+        "test_chat_integration.py": 27,
+        "test_chat_media_and_deletion.py": 17,
+        "test_chat_models.py": 10,
+        "test_container_architecture.py": 7,
+        "test_continuous_deployment.py": 4,
+        "test_database_seed.py": 1,
+        "test_database_service.py": 14,
+        "test_error_handling.py": 4,
+        "test_existing_security_regressions.py": 31,
+        "test_forum_integration.py": 38,
+        "test_forum_models.py": 13,
+        "test_forum_security_hardening.py": 23,
+        "test_forum_video_service.py": 26,
+        "test_health_endpoints.py": 17,
+        "test_home_market_service.py": 24,
+        "test_home_responsive_ui.py": 5,
+        "test_human_verification_service.py": 36,
+        "test_live_account_email_service.py": 3,
+        "test_live_prediction_service.py": 11,
+        "test_notification_dispatcher.py": 4,
+        "test_notification_lifecycle.py": 4,
+        "test_notification_routes.py": 11,
+        "test_notification_service.py": 27,
+        "test_smoke.py": 12,
+        "test_stock_routes_and_apis.py": 12,
+        "test_support_resolution_and_time.py": 15,
+        "test_system_e2e.py": 2,
+        "test_unit_account_email_service.py": 4,
+        "test_unit_live_prediction_service.py": 35,
+        "test_unit_models.py": 20,
+        "test_unit_report_service.py": 5,
+        "test_unit_stock_service.py": 85,
+        "test_unit_symbol_service.py": 36,
+        "test_watchlist_integration.py": 15,
+        "test_web_security_controls.py": 41,
+    }
+    generated_purposes = {
+        "test_account_deletion.py": (
+            "Account deletion, anonymized retention and private cleanup"
+        ),
+        "test_chat_client_scripts.py": (
+            "Safe polling, newest-ID/count unread state and sidebar UI"
+        ),
+        "test_chat_integration.py": (
+            "Private routes, quotas, Push and PostgreSQL races"
+        ),
+        "test_chat_media_and_deletion.py": (
+            "Private media validation, lifecycle and account deletion"
+        ),
+        "test_chat_models.py": (
+            "Chat relational constraints and PostgreSQL lock SQL"
+        ),
+        "test_continuous_deployment.py": (
+            "Gated Azure VM deployment, backup, readiness and rollback"
+        ),
+        "test_forum_video_service.py": (
+            "Strict video validation, scanner isolation and cleanup"
+        ),
+        "test_home_market_service.py": (
+            "Real homepage market-data cache and service behavior"
+        ),
+        "test_support_resolution_and_time.py": (
+            "Support resolution and Israel-time presentation"
+        ),
+    }
+    existing_rows = {
+        row.cells[0].text.strip(): row
+        for row in inventory.rows[1:]
+        if row.cells
+    }
+    unexpected = sorted(set(existing_rows) - set(expected_counts))
+    if unexpected:
+        raise ValueError(f"Unexpected Appendix A test rows: {unexpected}.")
+
+    for filename in sorted(set(expected_counts) - set(existing_rows)):
+        purpose = generated_purposes.get(filename)
+        if purpose is None:
+            raise ValueError(f"No report purpose is defined for {filename}.")
+        # The source inventory uses direct cell borders/widths rather than a
+        # named table style. ``add_row()`` therefore produces visually bare
+        # cells. Clone the final formatted row before replacing its content so
+        # generated rows remain part of the same submission-ready table.
+        inventory._tbl.append(deepcopy(inventory.rows[-1]._tr))
+        row = inventory.rows[-1]
+        existing_rows[filename] = row
+        for cell, value in zip(
+            row.cells,
+            (filename, str(expected_counts[filename]), purpose),
+        ):
+            cell.text = value
+
+    if set(existing_rows) != set(expected_counts):
+        raise ValueError("Appendix A does not contain the expected test files.")
+
+    for filename, row in existing_rows.items():
+        row.cells[1].text = str(expected_counts[filename])
+        for cell in row.cells:
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.CENTER
+            for paragraph in cell.paragraphs:
+                paragraph.paragraph_format.space_after = Pt(0)
+                for run in paragraph.runs:
+                    run.font.size = Pt(7.5)
+        row.cells[0].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        row.cells[1].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+
+    # Keep the inventory alphabetic while preserving every row's direct cell
+    # formatting and the header row at the top.
+    for row in existing_rows.values():
+        inventory._tbl.remove(row._tr)
+    for filename in sorted(existing_rows):
+        inventory._tbl.append(existing_rows[filename]._tr)
+
+    recorded_total = sum(
+        int(row.cells[1].text.strip())
+        for row in inventory.rows[1:]
+    )
+    if recorded_total != 771:
+        raise ValueError(
+            f"Appendix A records {recorded_total} cases instead of 771."
+        )
+
+
+def prevent_orphaned_security_register_header(document: DocumentType) -> None:
+    """Start the security risk subsection on a fresh page.
+
+    Word otherwise leaves the subsection heading and repeated table header at
+    the foot of the preceding page without a data row, which is hard to read in
+    the submitted report.
+
+    :param document: Updated report containing the existing 5.7 subsection.
+    :return: Nothing after assigning the unique heading a page break.
+    """
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if paragraph.text.strip() == "5.7 Security"
+    ]
+    if len(matches) != 1:
+        raise ValueError(
+            f"Expected one 5.7 Security heading, found {len(matches)}."
+        )
+    matches[0].paragraph_format.page_break_before = True
+
+
+def normalize_updated_risk_register_row(document: DocumentType) -> None:
+    """Keep the replaced R19 text at the register's compact table font size.
+
+    :param document: Updated report containing the existing risk register.
+    :return: Nothing after normalizing the one replaced row.
+    """
+    matches = []
+    for table in document.tables:
+        if not table.rows or table.rows[0].cells[0].text.strip() != "Risk / score":
+            continue
+        for row in table.rows[1:]:
+            if row.cells[0].text.strip().startswith("R19"):
+                matches.append(row)
+    if len(matches) != 1:
+        raise ValueError(f"Expected one R19 risk row, found {len(matches)}.")
+    for cell in matches[0].cells:
+        for paragraph in cell.paragraphs:
+            for run in paragraph.runs:
+                run.font.size = Pt(7.5)
+
+
 def repair_footer_page_fields(document: DocumentType) -> None:
     """Replace inherited ``Page 0`` placeholders with live Word PAGE fields.
 
@@ -1166,7 +1692,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         "Application, feature tests, CI evidence and backend risk assessment"
     )
     document.core_properties.keywords = (
-        "StockVision, Flask, tests, risk assessment, forum, Turnstile"
+        "StockVision, Flask, tests, risk assessment, forum, private chat, Turnstile"
     )
     result_text = (
         f"{arguments.passed} passed, {arguments.skipped} skipped, "
@@ -1177,6 +1703,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     account_signal_update_exists = has_account_signal_update(document)
     forum_retention_update_exists = has_forum_retention_update(document)
     forum_security_update_exists = has_forum_security_update(document)
+    chat_update_exists = has_chat_update(document)
+    cd_update_exists = has_cd_update(document)
     ensure_contents_entry(document)
     replace_unique_prefixed_paragraph(
         document,
@@ -1205,6 +1733,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     )
     replace_text_everywhere(document, "23 August 2026", REPORT_DATE)
     replace_text_everywhere(document, "24 August 2026", REPORT_DATE)
+    replace_text_everywhere(document, "25 August 2026", REPORT_DATE)
     replace_unique_literal_preserving_markup(
         document,
         LEGACY_REPOSITORY_URL,
@@ -1212,8 +1741,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     )
     branch_metadata_replacements = (
         (
-            "The report was derived from the current forum-code implementation,",
-            "The report was derived from the current implementation on main,",
+            "The report was derived from the current forum-code implementation, README, test plan, verification report, Docker Compose definition, GitHub Actions workflow, both guideline PDFs, and a fresh full test run. It does not infer features that are absent from the repository.",
+            "The report was derived from the current implementation on main, README, test plan, verification report, Docker Compose definition, GitHub Actions workflow, both guideline PDFs, and a fresh full test run. It does not infer features that are absent from the repository.",
         ),
         (
             "Latest successful run: GitHub Actions run 32583078019",
@@ -1232,15 +1761,58 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         ),
     )
     for old_text, new_text in branch_metadata_replacements:
-        replacement_count = replace_text_everywhere(
-            document,
-            old_text,
-            new_text,
-        )
-        if replacement_count != 1:
+        replace_versioned_text_everywhere(document, (old_text, new_text))
+    current_cd_replacements = (
+        (
+            "and an automated Azure deployment/rollback path.",
+            "and real-environment acceptance of the implemented gated Azure deployment/rollback path.",
+        ),
+        (
+            "Docker and CI on push/PR; no public Azure deployment or automatic CD",
+            "Docker and CI on push/PR; protected main-only Azure VM CD is implemented but not yet exercised",
+        ),
+        (
+            "Posts, nested comments, likes/dislikes, post image, notifications, deletion",
+            "Posts, nested comments, likes/dislikes, post image XOR video, notifications, deletion",
+        ),
+        (
+            "PostgreSQL data, prediction snapshots and forum images use named volumes.",
+            "PostgreSQL data, prediction snapshots and forum/chat media use named volumes.",
+        ),
+        (
+            "No public load balancer, multi-host redundancy or automatic known-good rollback is implemented.",
+            "No public load balancer or multi-host redundancy is implemented; automatic single-VM application-image rollback is checked in but not yet exercised on Azure.",
+        ),
+        (
+            "Production migrations need a single deployment job, backup, rehearsal and rollback/runbook.",
+            "The checked-in single deployment job takes a pre-deploy dump; migration rehearsal, off-host restore and a data-rollback runbook remain required.",
+        ),
+        (
+            "CI on push/PR, full PostgreSQL tests, three-image build/start/persistence checks, health endpoints and documented local restart.",
+            "CI on push/PR, full PostgreSQL tests, three-image checks and protected main-only Azure CD with content-addressed GHCR image digests, pinned SSH, pre-deploy backup, readiness and automatic prior-image rollback.",
+        ),
+        (
+            "Block failed builds and redeploy known-good images. Azure deployment, trusted TLS, centralized alerts and automated rollback are not yet implemented.",
+            "Block failed builds and automatically redeploy the recorded known-good application images. Real-VM trusted TLS, centralized alerts, off-host restore and the rollback drill remain open.",
+        ),
+        (
+            "Trusted TLS, centralized metrics/log alerts and gated Azure deploy/known-good rollback workflow.",
+            "Enable and exercise the checked-in gated Azure workflow over trusted TLS with central metrics/log alerts and a deliberately failed rollback drill.",
+        ),
+        (
+            "CI validates tests/images/startup; it does not automatically deploy a successful commit.",
+            "Protected main-only CD is implemented but remains disabled until the Azure VM and production environment are prepared and approved.",
+        ),
+        (
+            "This appendix records the timezone, support, anti-spam, registration and homepage-data changes added after the original report baseline.",
+            "This appendix records the timezone, support, anti-spam, registration, forum media, private chat, account-retention and continuous-deployment changes added after the original report baseline.",
+        ),
+    )
+    for old_text, new_text in current_cd_replacements:
+        replaced = replace_text_everywhere(document, old_text, new_text)
+        if replaced != 1:
             raise ValueError(
-                "Expected one stale branch-metadata value, found "
-                f"{replacement_count}: {old_text[:80]}"
+                f"Expected one CD-era report replacement, found {replaced}: {old_text}"
             )
     repair_footer_page_fields(document)
 
@@ -1258,6 +1830,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     warning_fragments = (
         "warnings are SQLAlchemy identity",
         "warnings are non-failing SQLAlchemy warnings",
+        "The execution reported",
     )
     warning_fragment = next(
         (
@@ -1273,6 +1846,25 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         document,
         warning_fragment,
         f"The execution reported {arguments.warnings} non-failing warnings. Their exact categories and source locations remain part of the captured pytest output; warning count alone is not treated as a correctness claim. The pass/fail assertions, database invariants and controlled route outcomes are the acceptance evidence, and any newly introduced warning must be reviewed before submission.",
+    )
+
+    skipped_fragment = next(
+        (
+            fragment
+            for fragment in (
+                "The four skipped cases",
+                "The skipped cases in this local run",
+            )
+            if any(fragment in paragraph.text for paragraph in document.paragraphs)
+        ),
+        None,
+    )
+    if skipped_fragment is None:
+        raise ValueError("Could not find the local skipped-case explanation.")
+    replace_unique_containing_paragraph(
+        document,
+        skipped_fragment,
+        "The skipped cases in this local run are explicit opt-in or environment-specific checks, including live-provider/SMTP and PostgreSQL-only paths; they are not silently failing required tests.",
     )
 
     replace_versioned_paragraph(
@@ -1310,15 +1902,48 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. Publication creates an event only when the prior signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
         "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. BUY is derived from each strategy's raw meta score and cutoff, and the user-facing Signal Score maps every cutoff to a shared 50% boundary so unlike strategies can be ranked correctly. Publication creates an event only when the prior derived signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
     )
+    replace_unique_literal_preserving_markup(
+        document,
+        LEGACY_CHAT_GAP_CONCLUSION,
+        CURRENT_CHAT_GAP_CONCLUSION,
+    )
+    legacy_chat_corrections = (
+        (
+            "Moderate abusive content/accounts, preserve evidence and tighten limits. Direct chat, video/comment media and moderation workflow are not implemented.",
+            "Moderate abusive content/accounts, preserve evidence, tighten limits and monitor media capacity. Private direct chat, forum-post video and administrator delete-any moderation are implemented; comment media, reaction actor views and bundled cold seeding remain open.",
+        ),
+        (
+            "Honesty rule: The items below are not implemented and receive no 'tested' claim in this report. They should not be inferred from adjacent forum or notification features.",
+            "Scope-status rule: The table below distinguishes implemented private chat from remaining forum and production gaps; no unimplemented item receives a tested claim.",
+        ),
+        (
+            "Gap",
+            "Area / requirement",
+        ),
+        (
+            "No private client-to-client chat, retrievable chat history or live message feedback.",
+            "Implemented participant-only direct chat with persisted paginated history, bounded no-refresh polling, unread/read state and private referenced media.",
+        ),
+        (
+            "No live in-app notification for direct messages because direct messaging is absent.",
+            "Implemented global unread badge/toast and active-subscription Web Push; Push omits the private body and chat has no email fallback.",
+        ),
+        (
+            "Posts support one image; videos and comment images/videos are absent.",
+            "Forum posts support one image XOR constrained video; comment images/videos remain absent.",
+        ),
+    )
+    for versions in legacy_chat_corrections:
+        replace_versioned_text_everywhere(document, versions)
     if account_signal_update_exists:
         replace_unique_prefixed_paragraph(
             document,
             "Authenticated users can now open Account Settings from their username",
-            "Authenticated users can open Account Settings from their username and permanently delete their account only after supplying the current password and exact username. Credentials, sessions, tokens, watchlists, rules, push subscriptions, notification history, symbol requests and quota ledgers are removed. Support reports and already-shared forum discussions, comments, likes, dislikes and referenced media remain with NULL ownership, no retained username or email, and the exact label משתמש שנמחק. The final administrator is protected from self-deletion.",
+            "Authenticated users can open Account Settings from their username and permanently delete their account only after supplying the current password and exact username. Credentials, sessions, tokens, watchlists, rules, push subscriptions, notification history, symbol requests, private-chat conversations/messages/media/outbox rows and quota ledgers are removed. Support reports and already-shared forum discussions, comments, likes, dislikes and referenced media remain with NULL ownership, no retained username or email, and the exact label משתמש שנמחק. The final administrator is protected from self-deletion.",
         )
         replace_unique_prefixed_paragraph(
             document,
-            "Support requests are intentionally retained for the team audit trail.",
+            "Support requests",
             "Support reports and forum contributions, including likes and dislikes, are intentionally retained to preserve issue history and community discussion context. Their user/author foreign keys become NULL through ON DELETE SET NULL, and the UI shows משתמש שנמחק without the former username or email. Administrators can still close reports and moderate content, and participants can continue forum threads; no notification is queued when the intended owner no longer exists.",
         )
         replace_text_everywhere(
@@ -1330,7 +1955,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         replace_unique_prefixed_paragraph(
             document,
             "Account deletion removes the person's credentials and private account",
-            "Account deletion removes the person's credentials and private account data, so the former email/password can no longer authenticate. Support reports, forum discussions, comments/replies, likes, dislikes and referenced post media remain, but their user/author foreign keys become NULL and every forum surface displays משתמש שנמחק instead of the former identity. Sessions, tokens, watchlists, rules, push subscriptions, notification history, symbol requests and quota/account rows are removed.",
+            "Account deletion removes the person's credentials and private account data, so the former email/password can no longer authenticate. Support reports, forum discussions, comments/replies, likes, dislikes and referenced post media remain, but their user/author foreign keys become NULL and every forum surface displays משתמש שנמחק instead of the former identity. Sessions, tokens, watchlists, rules, push subscriptions, notification history, symbol requests, private-chat conversations/messages/media/outbox rows and quota/account rows are removed.",
         )
         replace_unique_prefixed_paragraph(
             document,
@@ -1364,6 +1989,13 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         add_forum_retention_update(document, result_text)
     if not forum_security_update_exists:
         add_forum_security_update(document, result_text)
+    if not chat_update_exists:
+        add_chat_update(document, result_text)
+    if not cd_update_exists:
+        add_cd_update(document, result_text)
+    synchronize_test_inventory(document)
+    normalize_updated_risk_register_row(document)
+    prevent_orphaned_security_register_header(document)
     replace_unique_containing_paragraph(
         document,
         "focused account-deletion/support-retention set",

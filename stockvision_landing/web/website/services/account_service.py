@@ -9,19 +9,21 @@ from datetime import datetime, timedelta
 from urllib.parse import urljoin
 
 from flask import current_app
-from sqlalchemy import update
+from sqlalchemy import String, cast, or_, select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 from .. import db
+from ..chat_models import ChatMessage
 from ..models import (
     AccountEmailThrottle,
     AccountToken,
     AdminUser,
     ManagedSymbol,
+    NotificationEvent,
     User,
     utc_now,
 )
-from . import email_service
+from . import chat_media_service, email_service
 
 
 VERIFY_EMAIL_PURPOSE = "verify_email"
@@ -92,7 +94,10 @@ def delete_user_account(
     label the author as a deleted account without retaining credentials or
     identity fields. Forum reactions also survive with nullable anonymized
     owners, while private quota ledgers and account-specific state are deleted.
-    The final administrator cannot delete their account because doing so would
+    Private conversations, direct messages, and their attachments are removed
+    when either participant deletes an account; unlike public forum material,
+    private correspondence is not anonymized or retained.  The final
+    administrator cannot delete their account because doing so would
     remove all access to the administration center.
 
     :param user_id: Database identifier of the authenticated account.
@@ -121,6 +126,7 @@ def delete_user_account(
             400,
         )
 
+    chat_media_to_remove: list[tuple[str | None, str | None]] = []
     try:
         user = User.query.filter_by(id=user_id).with_for_update().first()
         if user is None:
@@ -153,6 +159,36 @@ def delete_user_account(
             {ManagedSymbol.added_by_user_id: None},
             synchronize_session=False,
         )
+        chat_rows = (
+            db.session.query(
+                ChatMessage.image_filename,
+                ChatMessage.video_filename,
+            )
+            .filter(
+                or_(
+                    ChatMessage.sender_id == user.id,
+                    ChatMessage.recipient_id == user.id,
+                ),
+                or_(
+                    ChatMessage.image_filename.is_not(None),
+                    ChatMessage.video_filename.is_not(None),
+                ),
+            )
+            .all()
+        )
+        chat_media_to_remove = [
+            (row.image_filename, row.video_filename) for row in chat_rows
+        ]
+        chat_message_ids = select(cast(ChatMessage.id, String)).where(
+            or_(
+                ChatMessage.sender_id == user.id,
+                ChatMessage.recipient_id == user.id,
+            )
+        )
+        NotificationEvent.query.filter(
+            NotificationEvent.source_type == "chat_message",
+            NotificationEvent.source_id.in_(chat_message_ids),
+        ).delete(synchronize_session=False)
         db.session.delete(user)
         db.session.commit()
     except AccountDeletionError:
@@ -164,6 +200,11 @@ def delete_user_account(
         raise AccountDeletionPersistenceError(
             "The account could not be deleted right now."
         ) from exc
+    for image_filename, video_filename in chat_media_to_remove:
+        chat_media_service.remove_stored_chat_media(
+            image_filename,
+            video_filename,
+        )
 
 
 def validate_new_password(password: object, confirmation: object) -> str:

@@ -52,7 +52,12 @@ class VideoScannerHealth:
     health: str
 
 
-def store_forum_video(file_storage: FileStorage | None) -> str | None:
+def store_forum_video(
+    file_storage: FileStorage | None,
+    *,
+    max_bytes_config: str = "FORUM_VIDEO_MAX_BYTES",
+    upload_dir_config: str = "FORUM_UPLOAD_DIR",
+) -> str | None:
     """Validate, quarantine, scan, and atomically store one optional MP4.
 
     The application accepts only a very small MP4 file. The extension, browser
@@ -89,7 +94,7 @@ def store_forum_video(file_storage: FileStorage | None) -> str | None:
             status_code=415,
         )
 
-    max_bytes = _positive_int_config("FORUM_VIDEO_MAX_BYTES")
+    max_bytes = _positive_int_config(max_bytes_config)
     raw_bytes = file_storage.stream.read(max_bytes + 1)
     if not raw_bytes:
         raise ForumVideoError("קובץ הווידאו ריק.")
@@ -105,7 +110,7 @@ def store_forum_video(file_storage: FileStorage | None) -> str | None:
             status_code=422,
         )
 
-    upload_dir = Path(current_app.config["FORUM_UPLOAD_DIR"])
+    upload_dir = Path(current_app.config[upload_dir_config])
     random_stem = uuid.uuid4().hex
     pending_path = upload_dir / f".{random_stem}.pending.mp4"
     final_name = f"{random_stem}.mp4"
@@ -130,7 +135,11 @@ def store_forum_video(file_storage: FileStorage | None) -> str | None:
     return final_name
 
 
-def remove_stored_forum_video(filename: object | None) -> None:
+def remove_stored_forum_video(
+    filename: object | None,
+    *,
+    upload_dir_config: str = "FORUM_UPLOAD_DIR",
+) -> None:
     """Best-effort remove one application-generated forum video.
 
     :param filename: Stored database value, treated as untrusted.
@@ -140,7 +149,7 @@ def remove_stored_forum_video(filename: object | None) -> None:
         filename
     ):
         return
-    path = Path(current_app.config["FORUM_UPLOAD_DIR"]) / filename
+    path = Path(current_app.config[upload_dir_config]) / filename
     try:
         path.unlink(missing_ok=True)
     except OSError:
@@ -211,6 +220,7 @@ def reconcile_video_storage(
     *,
     now: datetime | None = None,
     grace_period: timedelta = timedelta(hours=1),
+    upload_dir_config: str = "FORUM_UPLOAD_DIR",
 ) -> dict[str, int]:
     """Remove stale quarantines and unreferenced generated video files.
 
@@ -236,7 +246,7 @@ def reconcile_video_storage(
     cutoff_timestamp = (moment - grace_period).timestamp()
     removed_pending = 0
     removed_orphans = 0
-    upload_dir = Path(current_app.config["FORUM_UPLOAD_DIR"])
+    upload_dir = Path(current_app.config[upload_dir_config])
     try:
         candidates = tuple(upload_dir.iterdir())
     except OSError:

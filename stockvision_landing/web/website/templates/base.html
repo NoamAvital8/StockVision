@@ -9,6 +9,7 @@
     <link rel="apple-touch-icon" href="{{ url_for('static', filename='images/app-icon-192.png') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/forum.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}">
     {% block head_extra %}{% endblock %}
   </head>
   <body class="{{ body_class|default('') }}">
@@ -30,6 +31,20 @@
           <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
           <a class="{% if active_page == 'forum' %}active{% endif %}" href="{{ url_for('forum.index') }}">פורום</a>
           {% if current_user.is_authenticated %}
+          <a
+            class="nav-chat-link {% if active_page == 'chat' %}active{% endif %}"
+            href="{{ url_for('chat.index') }}"
+            data-chat-nav
+            data-unread-url="{{ url_for('chat.unread_count') }}"
+          >
+            <span>צ׳אט</span>
+            <span
+              class="nav-chat-badge"
+              data-chat-unread-badge
+              aria-label="אין הודעות שלא נקראו"
+              hidden
+            >0</span>
+          </a>
           <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
           <a class="nav-support-link {% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('notifications.notifications_overview') }}">ההתראות והפניות שלי</a>
             {% if current_user.is_admin %}
@@ -88,6 +103,17 @@
     {% endwith %}
 
     {% block content %}{% endblock %}
+
+    {% if current_user.is_authenticated %}
+      <aside class="chat-notification-toast" data-chat-toast hidden aria-live="polite" aria-atomic="true">
+        <a href="{{ url_for('chat.index') }}" data-chat-toast-link>
+          <strong data-chat-toast-title>הודעה חדשה בצ׳אט</strong>
+          <span data-chat-toast-body>התקבלה הודעה חדשה.</span>
+        </a>
+        <button type="button" data-chat-toast-close aria-label="סגירת ההתראה">×</button>
+      </aside>
+      <script src="{{ url_for('static', filename='js/chat_notifications.js') }}" defer></script>
+    {% endif %}
 
     <footer class="site-footer">
       <p>המידע באתר זה נועד לצורכי מחקר ולמידה בלבד ואינו מהווה ייעוץ השקעות.</p>

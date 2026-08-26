@@ -30,10 +30,18 @@ def test_web_entrypoint_repairs_upload_volume_then_drops_root_privileges():
     entrypoint = read("web-entrypoint.sh")
 
     assert 'ENTRYPOINT ["/usr/local/bin/web-entrypoint"]' in dockerfile
+    assert "sed -i 's/\\r$//' /usr/local/bin/web-entrypoint" in dockerfile
     assert 'chown stockvision:stockvision "$forum_upload_dir"' in entrypoint
     assert "--reuid=stockvision" in entrypoint
     assert "--regid=stockvision" in entrypoint
     assert 'exec "$@"' in entrypoint
+
+
+def test_shell_entrypoints_are_checked_out_with_linux_line_endings():
+    """Prevent Windows checkouts from breaking Linux container shebangs."""
+    attributes = (REPOSITORY_ROOT / ".gitattributes").read_text(encoding="utf-8")
+
+    assert "*.sh text eol=lf" in attributes.splitlines()
 
 
 def test_prediction_image_owns_inference_runtime_and_models():
@@ -69,6 +77,8 @@ def test_compose_declares_three_service_roles_and_one_published_port():
     assert "TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}" in compose
     assert "HOME_MARKET_DATA_ENABLED: ${HOME_MARKET_DATA_ENABLED:-1}" in compose
     assert "FORUM_VIDEO_MAX_BYTES: ${FORUM_VIDEO_MAX_BYTES:-1048576}" in compose
+    assert "CHAT_IMAGE_MAX_BYTES: ${CHAT_IMAGE_MAX_BYTES:-1048576}" in compose
+    assert "CHAT_VIDEO_MAX_BYTES: ${CHAT_VIDEO_MAX_BYTES:-1048576}" in compose
     assert (
         "FORUM_VIDEO_PROBE_TIMEOUT_SECONDS: "
         "${FORUM_VIDEO_PROBE_TIMEOUT_SECONDS:-5}" in compose
