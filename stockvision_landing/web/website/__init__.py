@@ -202,6 +202,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "FORUM_VIDEO_VIRUS_SCAN_REQUIRED",
         False,
     )
+    app.config["FORUM_MEDIA_VIRUS_SCAN_REQUIRED"] = environment_flag(
+        "FORUM_MEDIA_VIRUS_SCAN_REQUIRED",
+        app.config["FORUM_VIDEO_VIRUS_SCAN_REQUIRED"],
+    )
     app.config["FORUM_COLD_SEED_ENABLED"] = environment_flag(
         "FORUM_COLD_SEED_ENABLED",
         True,
@@ -414,7 +418,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     from . import chat_models  # noqa: F401 - register private-chat tables
     from . import forum_models  # noqa: F401 - register forum tables in metadata
     from .chat_models import ChatMessage
-    from .forum_models import ForumPost
+    from .forum_models import ForumComment, ForumPost
     from .models import AdminUser, User
     from .notification_routes import notifications
     from .services import symbol_service
@@ -658,11 +662,16 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             if not app.config["TESTING"]:
                 referenced_videos = {
                     filename
-                    for (filename,) in db.session.query(
-                        ForumPost.video_filename
-                    ).filter(ForumPost.video_filename.is_not(None))
+                    for (filename,) in db.session.query(ForumPost.video_filename)
+                    .filter(ForumPost.video_filename.is_not(None))
                     if isinstance(filename, str)
                 }
+                referenced_videos.update(
+                    filename
+                    for (filename,) in db.session.query(ForumComment.video_filename)
+                    .filter(ForumComment.video_filename.is_not(None))
+                    if isinstance(filename, str)
+                )
                 cleanup = forum_video_service.reconcile_video_storage(
                     referenced_videos
                 )

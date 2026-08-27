@@ -61,7 +61,7 @@
     </div>
 
     {% if current_user.is_authenticated %}
-      <form action="{{ url_for('forum.create_comment', post_id=post.id) }}" method="post" class="forum-form forum-main-comment-form">
+      <form action="{{ url_for('forum.create_comment', post_id=post.id) }}" method="post" enctype="multipart/form-data" class="forum-form forum-main-comment-form">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label for="forum-comment-body">תגובה ישירה לדיון</label>
         <textarea
@@ -71,6 +71,13 @@
           rows="5"
           required
         >{% if draft_parent_id is none %}{{ draft_comment }}{% endif %}</textarea>
+        <div class="forum-comment-media-fields">
+          <label for="forum-comment-image">תמונה (לא חובה)</label>
+          <input id="forum-comment-image" name="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
+          <label for="forum-comment-video">וידאו MP4 (לא חובה)</label>
+          <input id="forum-comment-video" name="video" type="file" accept="video/mp4">
+          <small>אפשר לצרף תמונה אחת עד {{ max_forum_image_bytes // (1024 * 1024) }}MB או וידאו MP4 אחד עד {{ max_forum_video_bytes // (1024 * 1024) }}MB, אך לא את שניהם.</small>
+        </div>
         <button class="cta-button cta-primary" type="submit">פרסום תגובה</button>
       </form>
     {% else %}

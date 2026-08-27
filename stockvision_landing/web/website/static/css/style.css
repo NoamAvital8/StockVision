@@ -489,6 +489,56 @@ svg {
   width: 100%;
 }
 
+.bug-report-page {
+  max-width: 980px;
+}
+
+.bug-report-hero {
+  grid-template-columns: 1fr;
+}
+
+.bug-report-panel {
+  max-width: 820px;
+  margin-right: auto;
+  margin-left: auto;
+}
+
+.bug-report-form {
+  display: grid;
+  gap: 12px;
+}
+
+.bug-report-form label {
+  color: #d9e1f2;
+  font-weight: 800;
+}
+
+.bug-report-form textarea {
+  width: 100%;
+  min-height: 260px;
+  padding: 14px 16px;
+  color: #ffffff;
+  border: 1px solid rgba(129, 159, 213, 0.28);
+  border-radius: 8px;
+  outline: 0;
+  background: rgba(5, 12, 24, 0.74);
+  font: inherit;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.bug-report-form textarea:focus {
+  border-color: rgba(75, 141, 255, 0.74);
+  box-shadow: 0 0 0 3px rgba(75, 141, 255, 0.16);
+}
+
+.bug-report-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
 .nav-button:hover,
 .cta-button:hover {
   transform: translateY(-2px);

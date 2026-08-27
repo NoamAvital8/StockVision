@@ -1,0 +1,2 @@
+include:
+  - path: ./stockvision_landing/docker-compose.yml

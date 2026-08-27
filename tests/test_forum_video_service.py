@@ -274,9 +274,16 @@ def test_video_above_one_megabyte_cap_returns_413(app: Flask) -> None:
     assert caught.value.status_code == 413
 
 
-def test_required_scanner_configuration_fails_closed(app: Flask) -> None:
+@pytest.mark.parametrize(
+    "required_flag",
+    ("FORUM_MEDIA_VIRUS_SCAN_REQUIRED", "FORUM_VIDEO_VIRUS_SCAN_REQUIRED"),
+)
+def test_required_scanner_configuration_fails_closed(
+    app: Flask,
+    required_flag: str,
+) -> None:
     """Required malware scanning cannot silently degrade when clamd is absent."""
-    configure_video(app, FORUM_VIDEO_VIRUS_SCAN_REQUIRED=True)
+    configure_video(app, **{required_flag: True})
 
     with app.app_context(), pytest.raises(
         forum_video_service.ForumVideoError

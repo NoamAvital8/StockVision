@@ -162,10 +162,18 @@ def test_disabled_status_is_explicitly_ready_and_uncached(app, client) -> None:
     assert payload["live_predictions"]["phase"] == "disabled"
 
 
-def test_required_unconfigured_video_scanner_blocks_readiness(app, client) -> None:
+@pytest.mark.parametrize(
+    "required_flag",
+    ("FORUM_MEDIA_VIRUS_SCAN_REQUIRED", "FORUM_VIDEO_VIRUS_SCAN_REQUIRED"),
+)
+def test_required_unconfigured_video_scanner_blocks_readiness(
+    app,
+    client,
+    required_flag: str,
+) -> None:
     """Production-required malware scanning fails closed without a daemon."""
     app.config.update(
-        FORUM_VIDEO_VIRUS_SCAN_REQUIRED=True,
+        **{required_flag: True},
         CLAMAV_HOST="",
     )
 

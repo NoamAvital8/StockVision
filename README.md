@@ -1,0 +1,32 @@
+# StockVision
+
+StockVision is a three-service stock-prediction web application: Flask web,
+prediction worker, and PostgreSQL. The repository-root `compose.yaml` delegates
+to the versioned Compose definition under `stockvision_landing`, so the standard
+first-run command works from this directory.
+
+## Run locally
+
+1. Copy `stockvision_landing/.env.example` to `stockvision_landing/.env` and set
+   the required secrets. Cloudflare's documented test keys may be used only in
+   the explicit local test mode described in the full README.
+2. Start the stack from the repository root:
+
+   ```powershell
+   docker compose up --build
+   ```
+
+3. Open `http://127.0.0.1:5000`.
+
+For configuration, Azure deployment, security controls, feature documentation,
+and troubleshooting, see [the full application README](stockvision_landing/README.md).
+
+## Test
+
+```powershell
+python -m pytest -q
+```
+
+The feature-to-test map is in [tests/TEST_PLAN.md](tests/TEST_PLAN.md), and the
+latest verification record is in
+[stockvision_landing/docs/TEST_REPORT.md](stockvision_landing/docs/TEST_REPORT.md).

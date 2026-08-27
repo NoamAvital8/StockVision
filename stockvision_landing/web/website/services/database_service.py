@@ -668,6 +668,32 @@ def ensure_forum_schema() -> None:
         )
     )
     db.session.commit()
+    comment_columns = {
+        column["name"] for column in schema.get_columns("forum_comment")
+    }
+    if "image_filename" not in comment_columns:
+        db.session.execute(
+            text("ALTER TABLE forum_comment ADD COLUMN image_filename VARCHAR(80)")
+        )
+        db.session.commit()
+    if "video_filename" not in comment_columns:
+        db.session.execute(
+            text("ALTER TABLE forum_comment ADD COLUMN video_filename VARCHAR(80)")
+        )
+        db.session.commit()
+    db.session.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_forum_comment_image_filename "
+            "ON forum_comment(image_filename)"
+        )
+    )
+    db.session.execute(
+        text(
+            "CREATE INDEX IF NOT EXISTS ix_forum_comment_video_filename "
+            "ON forum_comment(video_filename)"
+        )
+    )
+    db.session.commit()
     _ensure_forum_single_media_invariant()
 
     schema = inspect(db.engine)
@@ -899,6 +925,8 @@ def _rebuild_sqlite_forum_author_links() -> None:
                 author_id INTEGER,
                 parent_comment_id INTEGER,
                 body TEXT NOT NULL,
+                image_filename VARCHAR(80),
+                video_filename VARCHAR(80),
                 created_at DATETIME NOT NULL,
                 updated_at DATETIME NOT NULL,
                 PRIMARY KEY (id),
@@ -907,6 +935,9 @@ def _rebuild_sqlite_forum_author_links() -> None:
                 ),
                 CONSTRAINT ck_forum_comment_not_own_parent CHECK (
                     parent_comment_id IS NULL OR parent_comment_id <> id
+                ),
+                CONSTRAINT ck_forum_comment_single_media CHECK (
+                    image_filename IS NULL OR video_filename IS NULL
                 ),
                 FOREIGN KEY(post_id) REFERENCES forum_post (id) ON DELETE CASCADE,
                 FOREIGN KEY(author_id) REFERENCES user (id) ON DELETE SET NULL,
@@ -918,10 +949,12 @@ def _rebuild_sqlite_forum_author_links() -> None:
         cursor.execute(
             """
             INSERT INTO forum_comment_author_upgrade (
-                id, post_id, author_id, parent_comment_id, body, created_at, updated_at
+                id, post_id, author_id, parent_comment_id, body,
+                image_filename, video_filename, created_at, updated_at
             )
             SELECT
-                id, post_id, author_id, parent_comment_id, body, created_at, updated_at
+                id, post_id, author_id, parent_comment_id, body,
+                image_filename, video_filename, created_at, updated_at
             FROM forum_comment
             """
         )
@@ -959,6 +992,14 @@ def _rebuild_sqlite_forum_author_links() -> None:
         )
         cursor.execute(
             "CREATE INDEX ix_forum_comment_created_at ON forum_comment(created_at)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_comment_image_filename "
+            "ON forum_comment(image_filename)"
+        )
+        cursor.execute(
+            "CREATE INDEX ix_forum_comment_video_filename "
+            "ON forum_comment(video_filename)"
         )
         cursor.execute(
             "CREATE INDEX ix_forum_comment_post_parent_created "
@@ -1173,7 +1214,7 @@ def _upgrade_postgresql_forum_reactions(
 
 
 def _ensure_forum_single_media_invariant() -> None:
-    """Enforce that a forum post cannot reference both image and video.
+    """Enforce one image-or-video attachment on posts and comments.
 
     Fresh tables receive the model CHECK constraint. PostgreSQL deployments
     upgraded in place receive the same named constraint. SQLite cannot add a
@@ -1184,19 +1225,21 @@ def _ensure_forum_single_media_invariant() -> None:
     """
     dialect = db.engine.dialect.name
     if dialect == "postgresql":
-        db.session.execute(
-            text(
-                """
+        for table_name in ("forum_post", "forum_comment"):
+            constraint_name = f"ck_{table_name}_single_media"
+            db.session.execute(
+                text(
+                    f"""
                 DO $stockvision$
                 BEGIN
                     IF NOT EXISTS (
                         SELECT 1
                         FROM pg_constraint
-                        WHERE conname = 'ck_forum_post_single_media'
-                          AND conrelid = 'forum_post'::regclass
+                        WHERE conname = '{constraint_name}'
+                          AND conrelid = '{table_name}'::regclass
                     ) THEN
-                        ALTER TABLE forum_post
-                        ADD CONSTRAINT ck_forum_post_single_media
+                        ALTER TABLE {table_name}
+                        ADD CONSTRAINT {constraint_name}
                         CHECK (
                             image_filename IS NULL OR video_filename IS NULL
                         );
@@ -1204,41 +1247,42 @@ def _ensure_forum_single_media_invariant() -> None:
                 END
                 $stockvision$
                 """
+                )
             )
-        )
     elif dialect == "sqlite":
-        db.session.execute(
-            text(
-                """
-                CREATE TRIGGER IF NOT EXISTS ck_forum_post_single_media_insert
-                BEFORE INSERT ON forum_post
+        for table_name in ("forum_post", "forum_comment"):
+            db.session.execute(
+                text(
+                    f"""
+                CREATE TRIGGER IF NOT EXISTS ck_{table_name}_single_media_insert
+                BEFORE INSERT ON {table_name}
                 WHEN NEW.image_filename IS NOT NULL
                  AND NEW.video_filename IS NOT NULL
                 BEGIN
                     SELECT RAISE(
                         ABORT,
-                        'forum_post permits only one media attachment'
+                        '{table_name} permits only one media attachment'
                     );
                 END
                 """
+                )
             )
-        )
-        db.session.execute(
-            text(
-                """
-                CREATE TRIGGER IF NOT EXISTS ck_forum_post_single_media_update
-                BEFORE UPDATE OF image_filename, video_filename ON forum_post
+            db.session.execute(
+                text(
+                    f"""
+                CREATE TRIGGER IF NOT EXISTS ck_{table_name}_single_media_update
+                BEFORE UPDATE OF image_filename, video_filename ON {table_name}
                 WHEN NEW.image_filename IS NOT NULL
                  AND NEW.video_filename IS NOT NULL
                 BEGIN
                     SELECT RAISE(
                         ABORT,
-                        'forum_post permits only one media attachment'
+                        '{table_name} permits only one media attachment'
                     );
                 END
                 """
+                )
             )
-        )
     db.session.commit()
 
 

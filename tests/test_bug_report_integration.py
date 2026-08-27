@@ -24,6 +24,37 @@ from .helpers import create_user, login_as
 VALID_IDEMPOTENCY_KEY = "a" * 64
 
 
+def test_bug_report_uses_a_dedicated_authenticated_page(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """The nav link opens a full report form instead of a clipped side panel."""
+    create_user(app, "ReportPageUser")
+    login_as(client, "ReportPageUser")
+
+    home = client.get("/")
+    page = client.get("/reports/bug")
+    home_html = home.get_data(as_text=True)
+    page_html = page.get_data(as_text=True)
+
+    assert home.status_code == 200
+    assert page.status_code == 200
+    assert 'href="/reports/bug"' in home_html
+    assert "nav-menu-report" not in home_html
+    assert "bug-report-page" in page_html
+    assert 'action="/reports/bug"' in page_html
+    assert 'id="bug-report-description"' in page_html
+    assert 'maxlength="4000"' in page_html
+    assert 'minlength="10"' in page_html
+
+
+def test_anonymous_bug_report_page_redirects_to_login(client: FlaskClient) -> None:
+    """Only signed-in users may view the report form."""
+    response = client.get("/reports/bug")
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
+
+
 def grant_admin(app: Flask, user_id: int) -> None:
     """Grant one existing test user administrator access.
 

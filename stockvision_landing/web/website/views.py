@@ -454,7 +454,18 @@ def live_symbol_prediction_api(symbol):
     )
 
 
-@views.route("/reports/bug", methods=["POST"])
+@views.get("/reports/bug")
+@login_required
+@limiter.limit("60 per minute")
+def bug_report_form() -> str:
+    """Render the dedicated authenticated bug-report page."""
+    return render_template(
+        "bug_report.html",
+        active_page="bug_report",
+    )
+
+
+@views.post("/reports/bug")
 @login_required
 @limiter.limit("3 per 10 minutes")
 @limiter.limit("20 per 10 minutes", key_func=ip_rate_limit_key)

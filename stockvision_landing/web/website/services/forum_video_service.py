@@ -1,4 +1,4 @@
-"""Secure validation, malware scanning, and storage for forum videos."""
+"""Secure validation, malware scanning, and storage for forum media."""
 
 from __future__ import annotations
 
@@ -40,6 +40,16 @@ class ForumVideoError(ValueError):
         """
         super().__init__(message)
         self.status_code = status_code
+
+
+def scan_forum_media(raw_bytes: bytes) -> None:
+    """Scan validated forum image or video bytes with the configured scanner.
+
+    The scanner is optional for local evaluation. When configured, or when
+    ``FORUM_MEDIA_VIRUS_SCAN_REQUIRED`` is enabled, connection/protocol errors
+    fail closed with HTTP 503 semantics and an infected result fails with 422.
+    """
+    _scan_with_clamav(raw_bytes)
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +127,7 @@ def store_forum_video(
     final_path = upload_dir / final_name
     try:
         pending_path.write_bytes(raw_bytes)
-        _scan_with_clamav(raw_bytes)
+        scan_forum_media(raw_bytes)
         _probe_video_in_subprocess(pending_path)
         os.replace(pending_path, final_path)
     except ForumVideoError:
@@ -181,7 +191,10 @@ def video_scanner_health() -> VideoScannerHealth:
     :return: Typed configuration and connectivity state for ``/status``.
     """
     host = str(current_app.config.get("CLAMAV_HOST", "")).strip()
-    required = bool(current_app.config.get("FORUM_VIDEO_VIRUS_SCAN_REQUIRED"))
+    required = bool(
+        current_app.config.get("FORUM_MEDIA_VIRUS_SCAN_REQUIRED")
+        or current_app.config.get("FORUM_VIDEO_VIRUS_SCAN_REQUIRED")
+    )
     if not host:
         return VideoScannerHealth(
             configured=False,
@@ -378,11 +391,14 @@ def _probe_video_in_subprocess(path: Path) -> None:
 def _scan_with_clamav(raw_bytes: bytes) -> None:
     """Stream bytes to a private ClamAV daemon when one is configured."""
     host = str(current_app.config.get("CLAMAV_HOST", "")).strip()
-    required = bool(current_app.config.get("FORUM_VIDEO_VIRUS_SCAN_REQUIRED"))
+    required = bool(
+        current_app.config.get("FORUM_MEDIA_VIRUS_SCAN_REQUIRED")
+        or current_app.config.get("FORUM_VIDEO_VIRUS_SCAN_REQUIRED")
+    )
     if not host:
         if required:
             raise ForumVideoError(
-                "סריקת האבטחה של הווידאו אינה זמינה כרגע.",
+                "סריקת האבטחה של הקובץ אינה זמינה כרגע.",
                 status_code=503,
             )
         return
@@ -403,9 +419,9 @@ def _scan_with_clamav(raw_bytes: bytes) -> None:
             scanner.sendall(struct.pack(">I", 0))
             reply = _bounded_scanner_reply(scanner)
     except (OSError, TimeoutError) as exc:
-        current_app.logger.warning("ClamAV forum video scan unavailable: %s", exc)
+        current_app.logger.warning("ClamAV forum media scan unavailable: %s", exc)
         raise ForumVideoError(
-            "סריקת האבטחה של הווידאו אינה זמינה כרגע.",
+            "סריקת האבטחה של הקובץ אינה זמינה כרגע.",
             status_code=503,
         ) from exc
 
@@ -413,9 +429,9 @@ def _scan_with_clamav(raw_bytes: bytes) -> None:
     if normalized_reply.endswith(b": OK"):
         return
     if normalized_reply.endswith(b" FOUND"):
-        current_app.logger.warning("ClamAV rejected a forum video upload.")
+        current_app.logger.warning("ClamAV rejected a forum media upload.")
         raise ForumVideoError(
-            "קובץ הווידאו נדחה בבדיקת האבטחה.",
+            "הקובץ נדחה בבדיקת האבטחה.",
             status_code=422,
         )
     current_app.logger.warning(
@@ -423,7 +439,7 @@ def _scan_with_clamav(raw_bytes: bytes) -> None:
         normalized_reply[:200],
     )
     raise ForumVideoError(
-        "סריקת האבטחה של הווידאו אינה זמינה כרגע.",
+        "סריקת האבטחה של הקובץ אינה זמינה כרגע.",
         status_code=503,
     )
 

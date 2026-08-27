@@ -5,6 +5,14 @@
       <strong>{{ comment.author.username if comment.author else 'משתמש שנמחק' }}</strong>
       <time datetime="{{ comment.created_at|israel_datetime_iso }}">{{ comment.created_at|israel_datetime }}</time>
     </header>
+    {% if comment.image_filename %}
+      <img class="forum-comment-image" src="{{ url_for('forum.uploaded_image', filename=comment.image_filename) }}" alt="">
+    {% elif comment.video_filename %}
+      <video class="forum-comment-video" controls playsinline preload="metadata">
+        <source src="{{ url_for('forum.uploaded_image', filename=comment.video_filename) }}" type="video/mp4">
+        הדפדפן אינו תומך בהצגת וידאו.
+      </video>
+    {% endif %}
     <p class="forum-comment-body">{{ comment.body }}</p>
 
     <div class="forum-comment-actions">
@@ -25,7 +33,7 @@
         </form>
         <details class="forum-reply-box" {% if draft_parent_id == comment.id %}open{% endif %}>
           <summary>תגובה</summary>
-          <form action="{{ url_for('forum.create_comment', post_id=comment.post_id) }}" method="post" class="forum-form forum-reply-form">
+          <form action="{{ url_for('forum.create_comment', post_id=comment.post_id) }}" method="post" enctype="multipart/form-data" class="forum-form forum-reply-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="parent_comment_id" value="{{ comment.id }}">
             <label class="sr-only" for="reply-body-{{ comment.id }}">תגובה ל-{{ comment.author.username if comment.author else 'משתמש שנמחק' }}</label>
@@ -36,6 +44,13 @@
               rows="4"
               required
             >{% if draft_parent_id == comment.id %}{{ draft_comment }}{% endif %}</textarea>
+            <div class="forum-comment-media-fields forum-reply-media-fields">
+              <label for="reply-image-{{ comment.id }}">תמונה (לא חובה)</label>
+              <input id="reply-image-{{ comment.id }}" name="image" type="file" accept="image/png,image/jpeg,image/gif,image/webp">
+              <label for="reply-video-{{ comment.id }}">וידאו MP4 (לא חובה)</label>
+              <input id="reply-video-{{ comment.id }}" name="video" type="file" accept="video/mp4">
+              <small>תמונה עד {{ max_forum_image_bytes // (1024 * 1024) }}MB או וידאו MP4 עד {{ max_forum_video_bytes // (1024 * 1024) }}MB.</small>
+            </div>
             <button class="nav-button nav-button-primary" type="submit">פרסום תגובה</button>
           </form>
         </details>

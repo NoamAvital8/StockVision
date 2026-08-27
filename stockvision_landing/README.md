@@ -32,8 +32,10 @@ The project is for research and learning. Its output is not investment advice.
 - Automatic rule cleanup and user notification when an administrator removes a
   stock from the site.
 - Public threaded forum with authenticated posts, replies, mutually exclusive
-  likes/dislikes, either one optional image or one deliberately small MP4 post
-  attachment, validation, rate limiting, safe HTML rendering, author deletion,
+  likes/dislikes, and either one optional image or one deliberately small MP4
+  attachment on both posts and comments. Media uses content validation, bounded
+  decoding, optional malware scanning, reference-only serving and cleanup;
+  forum routes also provide rate limiting, safe HTML rendering, author deletion,
   and administrator moderation of every post and comment. A user may create at
   most 10 discussions in a rolling 24 hours and write at most 10 comments in
   one discussion; database ledgers keep deletion from resetting the quota.
@@ -53,7 +55,7 @@ The project is for research and learning. Its output is not investment advice.
   when either participant deletes the account. The deleted user's quota rows are removed;
   an unexpired surviving sender quota timestamp may remain without message or
   recipient content so recipient deletion cannot reset that sender's cap.
-- Persistent authenticated bug reports with shared-SMTP team email, per-user
+- A dedicated authenticated bug-report page with shared-SMTP team email, per-user
   history, a maximum of five simultaneously open requests per user,
   administrator resolution with an optional plain-text note, Israel-local
   closure timestamps, and durable owner notifications. Fixed records are
@@ -149,7 +151,7 @@ TURNSTILE_EXPECTED_HOSTNAME=
 # reverse-proxy hops. Keep 0 for direct local access.
 TRUSTED_PROXY_HOPS=0
 
-# Optional forum/chat-video scanning through a private clamd TCP endpoint.
+# Optional forum image/video and chat-video scanning through private clamd.
 FORUM_VIDEO_MAX_BYTES=1048576
 FORUM_VIDEO_PROBE_TIMEOUT_SECONDS=5
 CHAT_IMAGE_MAX_BYTES=1048576
@@ -158,6 +160,7 @@ CLAMAV_HOST=
 CLAMAV_PORT=3310
 CLAMAV_TIMEOUT_SECONDS=3
 FORUM_VIDEO_VIRUS_SCAN_REQUIRED=0
+FORUM_MEDIA_VIRUS_SCAN_REQUIRED=0
 
 # Real homepage data; 300 seconds is the default cache duration.
 HOME_MARKET_DATA_ENABLED=1
@@ -208,9 +211,10 @@ checkout fails closed instead of silently accepting an always-pass challenge.
 Optional settings are documented in `.env.example`, including image tags, web
 port, prediction cadence, market-data timeout, model paths, and the upload
 limits `MAX_REQUEST_BYTES` (every request body, default 3 MB) and
-`FORUM_IMAGE_MAX_BYTES` (one forum post image, default 2 MB; must stay below
-`MAX_REQUEST_BYTES`). `FORUM_VIDEO_MAX_BYTES` independently limits one post
-video to 1 MiB by default. A post accepts an image or a video, never both.
+`FORUM_IMAGE_MAX_BYTES` (one forum post/comment image, default 2 MB; must stay
+below `MAX_REQUEST_BYTES`). `FORUM_VIDEO_MAX_BYTES` independently limits one
+post/comment video to 1 MiB by default. Each post or comment accepts an image or
+a video, never both.
 `CHAT_IMAGE_MAX_BYTES` and `CHAT_VIDEO_MAX_BYTES` each default to 1 MiB. A chat
 message always requires a 1-2,000-character body and accepts one image or one
 video, never both. The durable 200-successful-sends/24-hours chat cap is a
@@ -502,8 +506,8 @@ both the rendered page and server configuration.
 ## Forum behavior
 
 - Everyone can read posts and comment threads.
-- Signed-in users can create a subject/body post, optionally with one image or
-  one video attachment, comment on a post, reply to any comment, and toggle one
+- Signed-in users can create a subject/body post and comments/replies, each
+  optionally with one image or one video attachment, and toggle one
   like or one dislike on a post or comment. Setting one clears the other, so a
   user can never hold both at once on the same target. Each reaction has a
   surrogate ID plus an active-user/target unique pair; this keeps concurrent
@@ -526,23 +530,21 @@ both the rendered page and server configuration.
   of the immediate parent comment. The post author is not notified merely
   because someone replies inside another participant's thread.
 
-Comment media and live in-app reaction notifications/reactor lists remain
-outside the implemented scope. The personal area shows received reaction totals,
-and an empty runtime forum is cold-seeded once with disabled demonstration
-profiles, posts, comments, likes, and dislikes. Private direct messaging is
-implemented separately below.
+The personal area intentionally shows aggregate received-like/dislike numbers,
+not reactor identities. An empty runtime forum is cold-seeded once with disabled
+demonstration profiles, posts, comments, likes, and dislikes. Private direct
+messaging is implemented separately below.
 
 When an account is deleted, its discussions and comments are not removed. Their
 nullable author foreign keys use `ON DELETE SET NULL`, and the templates render
 `משתמש שנמחק`. Likes and dislikes also remain with nullable ownership, so the
 historical counts are preserved without retaining the former identity.
 
-### Post media uploads
+### Post and comment media uploads
 
-- One optional attachment per post: either an image (PNG, JPG, GIF, or WEBP) or
-  an MP4 video, never both. Comments do not accept media. The compose form shows
-  a preview and filename and lets the user replace or remove the file before
-  submission.
+- One optional attachment per post or comment: either an image (PNG, JPG, GIF,
+  or WEBP) or an MP4 video, never both. The post composer provides an inline
+  preview; comment/reply forms provide explicit bounded file controls.
 - The upload is rejected, not silently resized or stripped, when it fails
   validation: an empty file returns HTTP 400, an unsupported or content-
   mismatched extension returns 415, a file over `FORUM_IMAGE_MAX_BYTES`
@@ -571,16 +573,17 @@ historical counts are preserved without retaining the former identity.
 - When `CLAMAV_HOST` is configured, quarantined forum or chat video bytes are sent with the
   ClamAV `INSTREAM` protocol before media parsing. Any scanner timeout, error,
   malformed reply, or detected signature rejects the upload. Setting
-  `FORUM_VIDEO_VIRUS_SCAN_REQUIRED=1` also rejects uploads when no host is
-  configured. The clamd TCP endpoint has no application authentication and
+  `FORUM_MEDIA_VIRUS_SCAN_REQUIRED=1` rejects post/comment image and video
+  uploads when no host is configured. The legacy video-only flag remains
+  supported. The clamd TCP endpoint has no application authentication and
   must remain private and firewalled.
 - ClamAV is an optional known-signature defense. A clean result reduces risk;
   it does not prove that a video is virus-free. The default three-image local
   stack does not add a ClamAV container.
-- Stored forum media is served only when a forum-post database row references the
-  generated filename. Startup reconciliation removes stale quarantined files
-  and old unreferenced generated videos after a one-hour grace period; deleting
-  a post also performs best-effort media cleanup.
+- Stored forum media is served only when a forum-post or forum-comment database
+  row references the generated filename. Startup reconciliation removes stale
+  quarantined files and old unreferenced generated videos after a one-hour grace
+  period; deleting a comment or its parent post performs best-effort cleanup.
 - The media-upload route shares the post-creation rate limit, so repeated
   invalid or malicious uploads are throttled the same way spam text posts are.
 - At container startup, the web entrypoint repairs ownership of the persistent

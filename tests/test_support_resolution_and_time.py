@@ -595,9 +595,11 @@ def test_timestamp_templates_stock_javascript_and_support_limit_copy() -> None:
 
     stocks_html = (template_root / "stocks.html").read_text(encoding="utf-8")
     detail_html = (template_root / "stock_detail.html").read_text(encoding="utf-8")
-    base_html = (template_root / "base.html").read_text(encoding="utf-8")
+    bug_report_html = (template_root / "bug_report.html").read_text(
+        encoding="utf-8"
+    )
     assert 'timeZone: "Asia/Jerusalem"' in stocks_html
     assert 'timeZone: "Asia/Jerusalem"' in detail_html
     assert "formatIsraelTime" in stocks_html
     assert "formatIsraelDateTime" in detail_html
-    assert "5 פניות פתוחות" in base_html
+    assert "5 פניות פתוחות" in bug_report_html

@@ -65,6 +65,16 @@ def test_forum_tables_are_registered_with_shared_metadata(app: Flask) -> None:
         }
         assert ("image_filename",) in post_indexes
         assert ("video_filename",) in post_indexes
+        comment_columns = {
+            column["name"] for column in schema.get_columns("forum_comment")
+        }
+        assert {"image_filename", "video_filename"} <= comment_columns
+        comment_indexes = {
+            tuple(index["column_names"])
+            for index in schema.get_indexes("forum_comment")
+        }
+        assert ("image_filename",) in comment_indexes
+        assert ("video_filename",) in comment_indexes
 
         reaction_targets = {
             "forum_post_like": "post_id",
@@ -258,6 +268,16 @@ def test_legacy_sqlite_forum_authors_migrate_to_anonymous_retention(
         }
         assert ("image_filename",) in migrated_post_indexes
         assert ("video_filename",) in migrated_post_indexes
+        migrated_comment_columns = {
+            column["name"] for column in schema.get_columns("forum_comment")
+        }
+        assert {"image_filename", "video_filename"} <= migrated_comment_columns
+        migrated_comment_indexes = {
+            tuple(index["column_names"])
+            for index in schema.get_indexes("forum_comment")
+        }
+        assert ("image_filename",) in migrated_comment_indexes
+        assert ("video_filename",) in migrated_comment_indexes
 
         assert db.session.get(ForumPost, 1).body == "Keep legacy post text."
         assert db.session.get(ForumComment, 1).body == "Keep legacy comment text."
@@ -724,6 +744,36 @@ def test_forum_post_database_rejects_image_and_video_together(
                 author_id=author.id,
                 subject="Only one media attachment",
                 body="The database must reject an image and video together.",
+                image_filename="a" * 32 + ".png",
+                video_filename="b" * 32 + ".mp4",
+            )
+        )
+
+        with pytest.raises(IntegrityError):
+            db.session.commit()
+        db.session.rollback()
+
+
+def test_forum_comment_database_rejects_image_and_video_together(
+    app: Flask,
+) -> None:
+    """Keep the one-attachment comment rule below HTTP validation."""
+    with app.app_context():
+        author = _user("CommentSingleMediaAuthor")
+        db.session.add(author)
+        db.session.flush()
+        post = ForumPost(
+            author_id=author.id,
+            subject="Comment attachment constraint",
+            body="The database protects comment media too.",
+        )
+        db.session.add(post)
+        db.session.flush()
+        db.session.add(
+            ForumComment(
+                post_id=post.id,
+                author_id=author.id,
+                body="Only one attachment is valid.",
                 image_filename="a" * 32 + ".png",
                 video_filename="b" * 32 + ".mp4",
             )

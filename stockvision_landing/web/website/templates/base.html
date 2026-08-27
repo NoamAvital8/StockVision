@@ -59,27 +59,7 @@
             <a class="{% if active_page == 'admin' %}active{% endif %}" href="{{ url_for('admin.index') }}">ניהול</a>
             <a class="nav-admin-badge" href="{{ url_for('admin.index') }}">משתמש מנהל</a>
             {% endif %}
-            <details class="report-menu nav-menu-report">
-              <summary class="nav-button nav-button-ghost">דווח על באג</summary>
-              <form class="report-box" action="{{ url_for('views.report_bug') }}" method="post">
-                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <input type="hidden" name="idempotency_key" value="{{ bug_report_idempotency_key }}">
-                <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
-                <input type="hidden" name="page_url" value="{{ request.url }}">
-                <label for="bug-report-description">מה לא עבד?</label>
-                <textarea
-                  id="bug-report-description"
-                  name="description"
-                  maxlength="4000"
-                  minlength="10"
-                  aria-describedby="bug-report-limits"
-                  required
-                  placeholder="תאר את הבאג, מה ניסית לעשות, ומה קרה בפועל."
-                ></textarea>
-                <small id="bug-report-limits" class="report-limit-help">10 עד 4,000 תווים, ועד 5 פניות פתוחות בכל זמן. הטקסט נשלח ונשמר כטקסט בלבד.</small>
-                <button class="nav-button nav-button-primary" type="submit">שלח דיווח</button>
-              </form>
-            </details>
+            <a class="{% if active_page == 'bug_report' %}active{% endif %}" href="{{ url_for('views.bug_report_form') }}">דווח על באג</a>
             <form class="nav-logout-form" action="{{ url_for('auth.logout') }}" method="post">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <button class="nav-button nav-button-ghost" type="submit">התנתק</button>

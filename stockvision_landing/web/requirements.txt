@@ -21,6 +21,8 @@ python-dotenv
 filelock
 psycopg[binary]>=3.2,<4
 pywebpush>=2.0,<3
+# Content-verified forum post/comment and private-chat images.
 Pillow>=10,<12
+# Resource-bounded MP4 validation for forum post/comment and chat attachments.
 av>=18.1,<19
 tzdata>=2025.2

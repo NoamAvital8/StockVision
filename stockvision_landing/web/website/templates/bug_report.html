@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | דיווח על באג{% endblock %}
+
+{% block content %}
+<main class="app-main bug-report-page">
+  <section class="page-hero compact-hero bug-report-hero">
+    <div>
+      <p class="section-kicker">Support</p>
+      <h1>דיווח על באג</h1>
+      <p>ספרו לנו מה ניסיתם לעשות ומה קרה בפועל. הדיווח יישמר בחשבון שלכם ויישלח לצוות.</p>
+    </div>
+  </section>
+
+  <section class="content-panel bug-report-panel" aria-labelledby="bug-report-form-title">
+    <div class="panel-heading">
+      <h2 id="bug-report-form-title">פרטי הדיווח</h2>
+    </div>
+    <form class="bug-report-form" action="{{ url_for('views.report_bug') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input type="hidden" name="idempotency_key" value="{{ bug_report_idempotency_key }}">
+      <input type="hidden" name="next" value="{{ url_for('notifications.notifications_overview') }}">
+      <input type="hidden" name="page_url" value="{{ request.referrer or request.url }}">
+      <label for="bug-report-description">מה לא עבד?</label>
+      <textarea
+        id="bug-report-description"
+        name="description"
+        maxlength="4000"
+        minlength="10"
+        rows="10"
+        aria-describedby="bug-report-limits"
+        required
+        autofocus
+        placeholder="לדוגמה: באיזה עמוד הייתם, על מה לחצתם, למה ציפיתם ומה הופיע בפועל."
+      ></textarea>
+      <small id="bug-report-limits" class="report-limit-help">10 עד 4,000 תווים, ועד 5 פניות פתוחות בכל זמן. הטקסט נשמר ונשלח כטקסט בלבד.</small>
+      <div class="bug-report-actions">
+        <button class="cta-button cta-primary" type="submit">שליחת הדיווח</button>
+        <a class="cta-button cta-secondary" href="{{ url_for('notifications.notifications_overview') }}">הפניות שלי</a>
+      </div>
+    </form>
+  </section>
+</main>
+{% endblock %}

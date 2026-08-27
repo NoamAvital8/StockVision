@@ -94,6 +94,7 @@ def test_personal_area_summarizes_received_reactions_and_filters_content(
     assert ">2<" in posts_html
     assert "Owner market outlook" in posts_html
     assert "Other market outlook" not in posts_html
+    assert "PersonalReactor" not in posts_html
     assert f'href="/forum/posts/{owner_post_id}"' in posts_html
     assert 'aria-selected="true"' in posts_html
 
@@ -102,6 +103,7 @@ def test_personal_area_summarizes_received_reactions_and_filters_content(
     assert comments_response.status_code == 200
     assert "Owner comment body" in comments_html
     assert "Other comment body" not in comments_html
+    assert "PersonalReactor" not in comments_html
     assert (
         f'href="/forum/posts/{other_post_id}#comment-{owner_comment_id}"'
         in comments_html

@@ -88,6 +88,10 @@ class ForumComment(db.Model):
             "parent_comment_id IS NULL OR parent_comment_id <> id",
             name="ck_forum_comment_not_own_parent",
         ),
+        db.CheckConstraint(
+            "image_filename IS NULL OR video_filename IS NULL",
+            name="ck_forum_comment_single_media",
+        ),
         db.Index(
             "ix_forum_comment_post_parent_created",
             "post_id",
@@ -116,6 +120,8 @@ class ForumComment(db.Model):
         index=True,
     )
     body = db.Column(db.Text, nullable=False)
+    image_filename = db.Column(db.String(80), nullable=True, index=True)
+    video_filename = db.Column(db.String(80), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
     updated_at = db.Column(
         db.DateTime,

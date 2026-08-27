@@ -1,8 +1,8 @@
 # StockVision Verification Report
 
-Date: 26 August 2026
+Date: 27 August 2026
 
-Baseline: uncommitted `main` working tree; commit and push require approval
+Baseline: verified `main` release candidate before commit and push
 
 ## Automated Verification Results
 
@@ -12,22 +12,21 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 760 passed, 11 skipped, 2 warnings in 2128.49 seconds from 771 collected cases.
+Final full regression result: 806 passed, 11 skipped, 1 warning in 427.48 seconds from 817 collected cases.
 ```
 
-Both warnings are the same non-failing `datetime.utcnow()` deprecation warning
-from the disabled live-prediction status test. No test failed. An earlier
-pre-acceptance run exposed that three threaded HTTP load cases used the shared
-in-memory SQLite fixture instead of this module's file-backed concurrency
-fixture. After correcting that fixture selection, the focused three-case run
-passed and the complete 771-case suite above passed in its normal collection
-order.
+The one warning is SQLAlchemy's expected-row advisory from the deliberately
+concurrent like-toggle race; the test verifies that the final state contains no
+duplicate reaction. No test failed. The 11 skips are explicit live-provider,
+SMTP, or PostgreSQL-only cases that require opt-in environment configuration.
 
 Affected-feature evidence table for the current working tree:
 
 | Scope | Result |
 |---|---|
-| `python -m pytest -q tests/test_forum_video_service.py` | 26 passed in 7.41s |
+| Forum video/scanner service | 27 cases passed within the combined media regression |
+| Dedicated comment/reply media and health regression | 65 passed in 37.62s |
+| Bug-report page, support time/copy, security-method and aggregate-reaction privacy regression | 70 passed, 1 skipped in 36.27s |
 | Focused forum, account-retention, moderation, and migration run | 55 passed, 4 skipped, 1 warning in 34.95s |
 | Focused human-verification and abuse-control run | 77 passed |
 | Broader authentication/security regression run | 163 passed |
@@ -81,15 +80,15 @@ recorded separately and does not stand in for the current chat checks.
 | Correct forum notification recipient | Direct-post, immediate-parent, self-suppression and unrelated-reply tests | Pass |
 | Forum administration | A verified administrator can delete any post or comment, including anonymous content; deleting a non-leaf comment preserves and re-roots its replies; ordinary users remain ownership- and leaf-restricted | Pass |
 | Forum abuse/security controls | Authentication, CSRF, durable 10-discussions/24-hours and 10-comments/discussion quotas, independent user/IP attempt limits, shared user/IP reaction limits, malformed-request throttling, deletion resistance, validation, XSS and ownership tests | Pass |
-| Forum image upload and pre-submit controls | Real PNG/JPG/JPEG/GIF/WEBP encodings, exact MIME serving, replacement/removal UI wiring, invalid/empty/mismatched/oversized/bomb uploads, and defined storage-failure status tests | Pass |
+| Forum image upload and pre-submit controls | Posts, comments and replies accept one optional image XOR video. Real PNG/JPG/JPEG/GIF/WEBP encodings, exact MIME serving, invalid/empty/mismatched/executable-disguised/oversized/bomb uploads, and defined 400/413/415/422/503 failure paths are covered | Pass |
 | Forum MP4 upload and containment | 26 focused cases cover the 1 MiB/30-second H.264 `yuv420p`-family contract, optional AAC, complete decode, stream/dimension/rate/frame/packet limits, quarantine, atomic publication, timeout/resource-bounded helper process, one-image-or-video rule, generated filenames and defined failures | Pass |
-| Optional video malware scan | Mock clamd `INSTREAM` tests cover clean, known-signature detection, unavailable/malformed scanner, invalid configuration, required-without-host and readiness behavior. This is known-signature risk reduction and is not represented as proof that a file is virus-free | Pass (mocked) |
-| Forum media lifecycle | Only database-referenced generated names are served; post deletion removes media best-effort; startup reconciliation removes stale quarantines and old unreferenced videos after a grace period | Pass |
+| Optional forum-media malware scan | Mock clamd `INSTREAM` tests cover clean post/comment images and videos, known-signature detection, unavailable/malformed scanner, invalid configuration, required-without-host and readiness behavior. This is known-signature risk reduction and is not represented as proof that a file is virus-free | Pass (mocked) |
+| Forum media lifecycle | Only database-referenced generated names are served; comment deletion and post-cascade deletion remove media best-effort; startup reconciliation removes stale quarantines and old unreferenced post/comment videos after a grace period | Pass |
 | Private direct-message authorization and history | One canonical conversation per pair; sender/receiver-only HTML, JSON history, unread/read state and media; administrator status grants no bypass; persistent ordered history with 50-message initial/before-ID pages and up to 100 after-ID results; self/unrelated/anonymous/forged or over-32-bit ID paths disclose nothing | Pass (focused regression and PostgreSQL browser smoke) |
 | Live chat feedback and notification | Active conversation polls incrementally about every two seconds after the latest ID without refresh, overlapping requests or duplicate display; hidden/offline states pause or back off; visible non-chat pages poll generic unread state about every 15 seconds, update the badge and show an in-page notice when the newest unread message ID advances even if the count stays flat, or when unread count rises after SQLite safely reuses a cascaded message ID; sidebar markers retain numeric state behind `99+`; a visible-ID boundary prevents an empty-snapshot read race; one committed message creates an idempotent Web-Push-only event for a subscribed recipient without body text or email fallback, while history remains available when Push is unavailable | Pass (focused regression and PostgreSQL browser smoke) |
 | Direct-message content and media | Required non-whitespace 1-2,000-character escaped body; one optional static image XOR MP4; 1 MiB per attachment; image content/pixel checks, animated-image rejection, malformed/truncated-image parser failure mapping and Unicode filename coverage; 30-second H.264/AAC bounded full decode, quarantine and optional ClamAV scan; random names and participant-only no-store serving; defined 400/404/409/413/415/422/429/503 paths and failure cleanup | Pass (focused regression) |
 | Direct-message abuse and retry controls | Base send limits are 30/minute and 100/hour per user plus 150/minute and 500/hour per IP; attachment attempts are additionally limited to 10/hour per user and 50/hour per IP; a cheap quota precheck precedes media parsing/scanning; PostgreSQL row locking serializes the canonical conversation and authoritative durable 200-successful-sends/user/rolling-24-hour ledger; deletion/restart resistance and a 36-character sender retry token prevent quota or message/Push duplication; private SQL values are not copied to error logs; a two-connection PostgreSQL test races the 200th and 201st attempts | Pass (focused regression; PostgreSQL lock path exercised in Compose, concurrent boundary runs when `TEST_DATABASE_URL` is PostgreSQL) |
-| Persistent bug-report workflow | Shared SMTP recipient fallback, exact plain-text email content, 10-4,000-character bounds, idempotency, maximum five open reports per user including a PostgreSQL concurrent boundary, owner-only history, XSS/SQL-shaped input, natural-key migration, retained records and defined failures | Pass |
+| Persistent bug-report workflow | A dedicated authenticated full-page form replaces the clipped sidebar control; shared SMTP recipient fallback, exact plain-text email content, 10-4,000-character bounds, idempotency, maximum five open reports per user including a PostgreSQL concurrent boundary, owner-only history, XSS/SQL-shaped input, natural-key migration, retained records and defined failures | Pass |
 | User support-request deletion | CSRF-protected owner action removes the shared row from both user history and the administrator open table; missing and foreign IDs return the same HTTP 404 and retain data | Pass |
 | Administrator report resolution | Open-report table, admin-only closure, optional 1,000-character plain-text resolution note, nullable resolution state/timestamp, missing/repeated closure errors, atomic rollback, and email/Web-Push owner notification | Pass |
 | Hebrew browser errors and LTR email entry | Ordinary HTML 404 uses the shared Hebrew error page while preserving status; JSON envelope remains stable; registration email uses LTR direction and the database-aligned 255-character maximum | Pass |
@@ -97,7 +96,7 @@ recorded separately and does not stand in for the current chat checks.
 | Real homepage market data | Single coalesced Yahoo batch, allow-listed instruments, date-only trading labels, real indicators/latest-day volume, age-validated model score, source-age checks, TTL cache, partial/unavailable/stale states, and assertions that legacy mock constants never render | Pass |
 | Responsive home/support UI | Visitor-only registration CTA, centered signed-out home tab with right-side login/register actions, signed-in hamburger navigation without the how-it-works tab and with a red account-deletion entry, prominent unique-features heading, dynamic market cards, standalone-title news-only `חדשות` page, mobile viewport/breakpoints, and layout tests | Pass |
 | TA image-classifier API | Exact checklist coverage for valid PNG response shape/score range, success/failure counters, text disguised as upload, empty file, wrong file field, invalid declared MIME, and real GIF bytes disguised as PNG | Pass (focused regression) |
-| Legacy database upgrade | Old notification constraints retain the newest direction; support/forum ownership becomes nullable/SET NULL; reaction tables gain surrogate IDs and nullable owners without losing counts; the forum post schema gains optional video plus the single-media invariant; chat adds canonical participant pairs, bounded messages, unread indexes, a send ledger and cascading private ownership | Pass locally; current schema also bootstrapped successfully on PostgreSQL Compose |
+| Legacy database upgrade | Old notification constraints retain the newest direction; support/forum ownership becomes nullable/SET NULL; reaction tables gain surrogate IDs and nullable owners without losing counts; forum posts and comments gain optional image/video columns plus single-media invariants; chat adds canonical participant pairs, bounded messages, unread indexes, a send ledger and cascading private ownership | Pass locally; current schema also bootstrapped successfully on PostgreSQL Compose |
 | IP and identity rate limiting | Authentication uses IP plus normalized HMAC-pseudonymized email/username keys; authenticated forum/chat state changes use user plus IP scopes; base chat sends use 30/minute and 100/hour per user plus 150/minute and 500/hour per IP, attachments add 10/hour per user and 50/hour per IP, and polling has separate higher read budgets; tests cover address rotation, multiple users behind one address and non-disclosure of raw PII | Pass (focused regression) |
 | Trusted proxy policy | Zero trusted hops ignores spoofed `X-Forwarded-For`; configured one/two-hop paths select the expected address; invalid values fail startup instead of silently trusting headers | Pass |
 | Three-service boundary | Compose/parser tests assert web, prediction worker, PostgreSQL, one port and one snapshot writer; PyAV remains web-only and optional external ClamAV does not add a fourth required image | Pass |
@@ -143,7 +142,8 @@ replacement. Ordinary pytest discovery must include private-chat privacy,
 polling, media, account-deletion, notification and rate-limit cases in addition
 to the existing media, retention, moderation and CAPTCHA coverage. Polling uses
 browser `fetch`, Flask and the existing Pillow/PyAV/Web Push stack, so no new
-runtime dependency is required and no requirements file needed a change.
+runtime dependency is required; both requirements manifests now document that
+the pinned media libraries are shared by posts, comments and private chat.
 ClamAV protocol tests use a controlled mock daemon and do not add a fourth
 image. Teardown runs even after failure.
 
@@ -161,8 +161,8 @@ and the CI production-Compose parsing step cover those repository-level
 invariants. No Azure execution is claimed until the protected environment and
 VM are configured and the gate is deliberately enabled.
 
-Because this working tree has not been committed or pushed, no CI run is yet
-claimed for it. The next approved push must pass the workflow before release.
+No CI run is claimed for this local release candidate. The pushed commit must
+pass the workflow before release.
 
 ## Production Acceptance Still Required
 

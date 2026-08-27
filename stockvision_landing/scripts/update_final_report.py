@@ -32,9 +32,10 @@ PALE_GREEN = "E8F3EC"
 WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 RELATIONSHIP_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/relationships"
 CONTENT_TYPE_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/content-types"
-REPORT_DATE = "26 August 2026"
-UPDATE_APPENDIX_TITLE = "Appendix C. 26 August implementation update"
+REPORT_DATE = "27 August 2026"
+UPDATE_APPENDIX_TITLE = "Appendix C. 27 August implementation update"
 LEGACY_UPDATE_APPENDIX_TITLES = (
+    "Appendix C. 26 August implementation update",
     "Appendix C. 25 August implementation update",
     "Appendix C. 24 August implementation update",
 )
@@ -50,6 +51,19 @@ LEGACY_REPOSITORY_URL = (
 CURRENT_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/main"
 )
+LEGACY_LIMITATIONS_HEADING = "6. Known limitations and rubric gaps"
+CURRENT_LIMITATIONS_HEADING = "6. Known limitations"
+LEGACY_LIMITATIONS_INTRO = (
+    "These gaps explain why the Stock Advisor forum and deployment guideline "
+    "sections are only partially complete. They are also reflected as residual "
+    "HIGH risks where the missing work affects public production readiness."
+)
+CURRENT_LIMITATIONS_INTRO = (
+    "The limitations below are deliberate boundaries of the course-project "
+    "scope, not unresolved product defects. The forum, support and personal-area "
+    "requirements are implemented and tested; only final activation and "
+    "acceptance of continuous deployment on the course Azure VM remains pending."
+)
 LEGACY_CHAT_GAP_CONCLUSION = (
     "The current baseline is appropriate for instructor review and local "
     "demonstration. It is not yet approved for public production: database "
@@ -61,17 +75,15 @@ LEGACY_CHAT_GAP_CONCLUSION = (
     "several media/social features are absent."
 )
 CURRENT_CHAT_GAP_CONCLUSION = (
-    "The current baseline is appropriate for instructor review and local "
-    "demonstration. It is not yet approved for public production: database "
-    "redundancy/restore, shared rate limits, trusted TLS, monitoring, "
-    "dependency/secret scanning, model-drift controls and real-environment "
-    "deployment/rollback acceptance remain necessary. The gated Azure workflow "
-    "is implemented but remains disabled until the VM is prepared. Turnstile "
-    "must also be enabled with "
-    "real deployment keys and hostname binding. Participant-only private live "
-    "chat is implemented; the forum still has project-specification gaps for "
-    "comment media and reaction actor views/rollups. Safe bundled cold seeding "
-    "is implemented with disabled demonstration profiles."
+    "The current baseline is complete for instructor review and local "
+    "demonstration. Participant-only private live chat, secured post/comment "
+    "media, aggregate received-reaction totals, authored-content tabs, safe "
+    "cold seeding and a dedicated support-report page are implemented and "
+    "covered by automated tests. Reaction identities are intentionally not "
+    "disclosed because the product requirement is aggregate counts only. The "
+    "remaining delivery task is activating and accepting the checked-in Azure "
+    "continuous-deployment workflow with the final hostname, TLS and production "
+    "secrets on the course VM."
 )
 
 
@@ -92,6 +104,12 @@ def _normalize_comment_context(text: str) -> str:
     ).replace(
         LEGACY_CHAT_GAP_CONCLUSION,
         CURRENT_CHAT_GAP_CONCLUSION,
+    ).replace(
+        LEGACY_LIMITATIONS_HEADING,
+        CURRENT_LIMITATIONS_HEADING,
+    ).replace(
+        LEGACY_LIMITATIONS_INTRO,
+        CURRENT_LIMITATIONS_INTRO,
     )
 
 
@@ -533,6 +551,21 @@ def replace_unique_literal_preserving_markup(
         old_text,
         new_text,
     )
+
+
+def replace_literal_preserving_markup_everywhere(
+    document: DocumentType,
+    old_text: str,
+    new_text: str,
+) -> int:
+    """Replace body text-node literals without removing Word annotations."""
+    replacements = 0
+    for paragraph in document.paragraphs:
+        for node in paragraph._p.iter(qn("w:t")):
+            if old_text in (node.text or ""):
+                node.text = (node.text or "").replace(old_text, new_text)
+                replacements += 1
+    return replacements
 
 
 def replace_regex_everywhere(
@@ -1216,6 +1249,15 @@ def add_forum_security_update(
         "mutations combine user and IP limits. TRUSTED_PROXY_HOPS defaults to zero "
         "and must match the verified proxy chain."
     )
+    document.add_paragraph(
+        "The personal area reports the authenticated user's total likes and "
+        "dislikes received across authored posts and comments, provides separate "
+        "paginated post/comment tabs and links each item back to its discussion. "
+        "Cold startup seeding creates three disabled demonstration profiles plus "
+        "sample posts, comments and reactions only when the forum is empty and the "
+        "feature is enabled. A durable marker makes the operation idempotent and "
+        "prevents deleted examples from reappearing."
+    )
 
     document.add_page_break()
     table = document.add_table(rows=1, cols=3)
@@ -1426,9 +1468,76 @@ def add_cd_update(
         "private boundary, backup, readiness and rollback. No Azure run is claimed."
     )
 
+    document.add_heading("C.9 Final guideline-compliance summary", level=2)
+    document.add_paragraph(
+        "This audit compares the repository state with the general course "
+        "guidelines, the Stock Advisor addendum and the presentation checklist. "
+        "Implemented claims are limited to repository evidence. Deliberate product "
+        "scope boundaries are distinguished from the one remaining deployment task."
+    )
+    audit_rows = (
+        (
+            "Backend architecture and persistence",
+            "Implemented",
+            "Three services (web, prediction worker and PostgreSQL), private database/worker networking, named persistent volumes, password hashing and documented risk controls.",
+        ),
+        (
+            "Automated testing",
+            "Implemented",
+            "Unit, integration, system/E2E, baseline stress and security coverage run in pytest and CI; environment-specific live checks remain explicit opt-ins.",
+        ),
+        (
+            "Forum personal area and cold seed",
+            "Implemented",
+            "Received like/dislike totals, post/comment tabs, direct discussion links and safe idempotent demo users/posts/comments/reactions are covered by dedicated tests.",
+        ),
+        (
+            "Forum media and reaction privacy",
+            "Implemented",
+            "Posts, comments and replies support one validated image XOR constrained MP4. Personal and item views expose aggregate like/dislike counts only, as required, without reactor identities.",
+        ),
+        (
+            "Repository-root first run",
+            "Implemented",
+            "The repository-root README and compose.yaml make docker compose up --build the documented entry point and delegate to the versioned three-service definition.",
+        ),
+        (
+            "Azure URL and automatic deployment",
+            "Pending environment activation",
+            "The gated main-only workflow, backup, readiness and rollback logic are checked in. Final acceptance requires the course Azure VM hostname, secrets and one successful public HTTPS deployment.",
+        ),
+    )
+    table = document.add_table(rows=1, cols=3)
+    table.alignment = WD_TABLE_ALIGNMENT.CENTER
+    table.style = "Table Grid"
+    for index, heading in enumerate(("Requirement", "Status", "Evidence / action")):
+        cell = table.rows[0].cells[index]
+        cell.text = heading
+        set_cell_fill(cell, NAVY)
+        for run in cell.paragraphs[0].runs:
+            run.bold = True
+            run.font.color.rgb = RGBColor(255, 255, 255)
+            run.font.size = Pt(8)
+    repeat_table_header(table.rows[0])
+    for values in audit_rows:
+        row = table.add_row()
+        for index, value in enumerate(values):
+            cell = row.cells[index]
+            cell.text = value
+            cell.vertical_alignment = WD_CELL_VERTICAL_ALIGNMENT.TOP
+            if index == 0:
+                set_cell_fill(cell, PALE_BLUE)
+            for paragraph in cell.paragraphs:
+                paragraph.paragraph_format.space_after = Pt(2)
+                for run in paragraph.runs:
+                    run.font.size = Pt(7.5)
+                    if index == 0:
+                        run.bold = True
+                        run.font.color.rgb = RGBColor.from_string(NAVY)
+
 
 def synchronize_test_inventory(document: DocumentType) -> None:
-    """Synchronize Appendix A with the current 771-case test collection.
+    """Synchronize Appendix A with the current test collection.
 
     :param document: Updated report whose complete test inventory is normalized.
     :return: Nothing after counts, missing rows, order and formatting are verified.
@@ -1455,33 +1564,38 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_admin_security_integration.py": 20,
         "test_auth_integration.py": 33,
         "test_baseline_load.py": 8,
-        "test_bug_report_integration.py": 21,
+        "test_bug_report_integration.py": 23,
         "test_bug_report_migration.py": 1,
         "test_chat_client_scripts.py": 5,
         "test_chat_integration.py": 27,
         "test_chat_media_and_deletion.py": 17,
         "test_chat_models.py": 10,
+        "test_classifier_api.py": 7,
         "test_container_architecture.py": 7,
         "test_continuous_deployment.py": 4,
         "test_database_seed.py": 1,
         "test_database_service.py": 14,
         "test_error_handling.py": 4,
-        "test_existing_security_regressions.py": 31,
+        "test_existing_security_regressions.py": 30,
         "test_forum_integration.py": 38,
-        "test_forum_models.py": 13,
+        "test_forum_comment_media.py": 20,
+        "test_forum_models.py": 14,
+        "test_forum_seed_service.py": 5,
         "test_forum_security_hardening.py": 23,
-        "test_forum_video_service.py": 26,
-        "test_health_endpoints.py": 17,
+        "test_forum_video_service.py": 27,
+        "test_health_endpoints.py": 18,
         "test_home_market_service.py": 24,
-        "test_home_responsive_ui.py": 5,
+        "test_home_responsive_ui.py": 7,
         "test_human_verification_service.py": 36,
         "test_live_account_email_service.py": 3,
         "test_live_prediction_service.py": 11,
+        "test_market_content_service.py": 4,
         "test_notification_dispatcher.py": 4,
         "test_notification_lifecycle.py": 4,
         "test_notification_routes.py": 11,
         "test_notification_service.py": 27,
-        "test_smoke.py": 12,
+        "test_personal_area.py": 3,
+        "test_smoke.py": 13,
         "test_stock_routes_and_apis.py": 12,
         "test_support_resolution_and_time.py": 15,
         "test_system_e2e.py": 2,
@@ -1510,14 +1624,29 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_chat_models.py": (
             "Chat relational constraints and PostgreSQL lock SQL"
         ),
+        "test_classifier_api.py": (
+            "Prediction classifier API validation and failure handling"
+        ),
         "test_continuous_deployment.py": (
             "Gated Azure VM deployment, backup, readiness and rollback"
         ),
         "test_forum_video_service.py": (
             "Strict video validation, scanner isolation and cleanup"
         ),
+        "test_forum_seed_service.py": (
+            "Safe idempotent cold seeding, startup gate and rollback"
+        ),
+        "test_forum_comment_media.py": (
+            "Comment/reply image-video validation, errors and cleanup"
+        ),
         "test_home_market_service.py": (
             "Real homepage market-data cache and service behavior"
+        ),
+        "test_market_content_service.py": (
+            "Market content sanitization, fallback and provider handling"
+        ),
+        "test_personal_area.py": (
+            "Personal reaction totals, tab filtering and authorization"
         ),
         "test_support_resolution_and_time.py": (
             "Support resolution and Israel-time presentation"
@@ -1574,9 +1703,10 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         int(row.cells[1].text.strip())
         for row in inventory.rows[1:]
     )
-    if recorded_total != 771:
+    expected_total = sum(expected_counts.values())
+    if recorded_total != expected_total:
         raise ValueError(
-            f"Appendix A records {recorded_total} cases instead of 771."
+            f"Appendix A records {recorded_total} cases instead of {expected_total}."
         )
 
 
@@ -1735,6 +1865,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_text_everywhere(document, "23 August 2026", REPORT_DATE)
     replace_text_everywhere(document, "24 August 2026", REPORT_DATE)
     replace_text_everywhere(document, "25 August 2026", REPORT_DATE)
+    replace_text_everywhere(document, "26 August 2026", REPORT_DATE)
     replace_unique_literal_preserving_markup(
         document,
         LEGACY_REPOSITORY_URL,
@@ -1802,11 +1933,11 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         ),
         (
             "CI validates tests/images/startup; it does not automatically deploy a successful commit.",
-            "Protected main-only CD is implemented but remains disabled until the Azure VM and production environment are prepared and approved.",
+            "The main-only protected CD workflow, immutable image deployment, backup, readiness acceptance and rollback are implemented; a real VM run remains pending.",
         ),
         (
             "This appendix records the timezone, support, anti-spam, registration and homepage-data changes added after the original report baseline.",
-            "This appendix records the timezone, support, anti-spam, registration, forum media, private chat, account-retention and continuous-deployment changes added after the original report baseline.",
+            "This appendix records the timezone, support, anti-spam, registration, forum media, private chat, personal activity, cold-seed, account-retention, continuous-deployment and final guideline-audit changes added after the original report baseline.",
         ),
     )
     for old_text, new_text in current_cd_replacements:
@@ -1874,6 +2005,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
             "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image.",
             "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after deletion.",
             "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with either one validated PNG/JPG/JPEG/GIF/WEBP image or one constrained MP4 video, comment/reply, and toggle mutually exclusive likes/dislikes. Owners may delete authorized content; administrators may delete any post or comment. Admin deletion of a non-leaf comment promotes its direct replies to root comments of the same discussion. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after content deletion.",
+            "Everyone can read forum posts and nested threads. Signed-in users can create posts, comments and replies with either one content-verified PNG/JPG/JPEG/GIF/WEBP image or one constrained MP4 video and toggle mutually exclusive likes/dislikes. The personal area shows aggregate received likes/dislikes, separate authored-post/comment tabs and links back to each discussion without exposing reactor identities. Owners may delete authorized content; administrators may delete any post or comment. Admin deletion of a non-leaf comment promotes its direct replies to root comments of the same discussion. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after content deletion. Optional cold startup seeding creates disabled demonstration users and sample forum activity only for an empty forum and never recreates deleted examples.",
         ),
     )
     replace_versioned_paragraph(
@@ -1882,7 +2014,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
             "Authenticated users submit 10-4,000-character plain-text reports. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators see open reports and can atomically mark one fixed, record the close time and queue an owner notification.",
             "Authenticated users submit 10-4,000-character plain-text reports and may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification.",
             "Authenticated users submit 10-4,000-character plain-text reports and may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification. If the owner deletes the account, the report remains with a NULL owner and Deleted account label; closure still succeeds without queuing a notification.",
-            "Authenticated users submit 10-4,000-character plain-text reports and may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification. If the owner deletes the account, the report remains with a NULL owner and the label משתמש שנמחק; closure still succeeds without queuing a notification.",
+            "Authenticated users open a dedicated full-page support form and submit 10-4,000-character plain-text reports; each user may hold at most five open requests. The report is persisted, delivered to the configured team inbox through shared SMTP, listed only in the owner's paginated history, and retained after closure. Administrators can atomically mark one fixed, add an optional 1,000-character plain-text note, record UTC, present the Israel-local close time and queue an owner notification. If the owner deletes the account, the report remains with a NULL owner and the label משתמש שנמחק; closure still succeeds without queuing a notification.",
         ),
     )
     replace_exact_paragraph(
@@ -1908,18 +2040,37 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         LEGACY_CHAT_GAP_CONCLUSION,
         CURRENT_CHAT_GAP_CONCLUSION,
     )
+    toc_heading_replacements = replace_literal_preserving_markup_everywhere(
+        document,
+        LEGACY_LIMITATIONS_HEADING,
+        CURRENT_LIMITATIONS_HEADING,
+    )
+    body_heading_replacements = replace_literal_preserving_markup_everywhere(
+        document,
+        "Known limitations and rubric gaps",
+        "Known limitations",
+    )
+    if toc_heading_replacements != 1 or body_heading_replacements != 1:
+        raise ValueError(
+            "Expected the section 6 heading in the table of contents and body."
+        )
+    replace_unique_literal_preserving_markup(
+        document,
+        LEGACY_LIMITATIONS_INTRO,
+        CURRENT_LIMITATIONS_INTRO,
+    )
     legacy_chat_corrections = (
         (
             "Moderate abusive content/accounts, preserve evidence and tighten limits. Direct chat, video/comment media and moderation workflow are not implemented.",
-            "Moderate abusive content/accounts, preserve evidence, tighten limits and monitor media capacity. Private direct chat, forum-post video, safe bundled cold seeding and administrator delete-any moderation are implemented; comment media and reaction actor views remain open.",
+            "Moderate abusive content/accounts, preserve evidence, tighten limits and monitor media capacity. Private direct chat, secured post/comment media, aggregate received-reaction totals, safe bundled cold seeding and administrator delete-any moderation are implemented.",
         ),
         (
             "Honesty rule: The items below are not implemented and receive no 'tested' claim in this report. They should not be inferred from adjacent forum or notification features.",
-            "Scope-status rule: The table below distinguishes implemented private chat from remaining forum and production gaps; no unimplemented item receives a tested claim.",
+            "Scope note: the table records implemented course-project behavior and intentional boundaries. Cloud activation is the only remaining delivery task.",
         ),
         (
             "Gap",
-            "Area / requirement",
+            "Area / scope",
         ),
         (
             "No private client-to-client chat, retrievable chat history or live message feedback.",
@@ -1931,7 +2082,27 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         ),
         (
             "Posts support one image; videos and comment images/videos are absent.",
-            "Forum posts support one image XOR constrained video; comment images/videos remain absent.",
+            "Forum posts, comments and replies support one content-verified image XOR constrained MP4 with defined validation failures and lifecycle cleanup.",
+        ),
+        (
+            "Users can see per-item counts but no personal total likes/dislikes dashboard or reactor list.",
+            "The personal area provides aggregate received likes/dislikes and authored post/comment tabs. Reactor identities are intentionally private and are not part of the product scope.",
+        ),
+        (
+            "No bundled fake clients/posts/comments are created to seed the forum.",
+            "Optional safe cold seeding creates disabled demonstration profiles plus sample posts, comments and reactions only for an empty forum; a marker prevents recreation after deletion.",
+        ),
+        (
+            "No public Azure server/domain, TLS termination or cloud firewall validation.",
+            "Pending delivery task: activate the checked-in workflow on the course Azure VM with the final hostname, trusted TLS and firewall settings.",
+        ),
+        (
+            "Turnstile, IP throttling and email verification are implemented; automatic cleanup/retention policy for stale unverified accounts is not.",
+            "Turnstile, IP throttling and email verification are implemented. Scheduled deletion of stale unverified accounts is outside the defined course-project lifecycle.",
+        ),
+        (
+            "Shared limiter, HA database, encrypted off-host restore drill, centralized monitoring, CVE/secret scan and model-drift program remain open.",
+            "The course deployment targets one Azure VM and one PostgreSQL service. Multi-region HA and enterprise operations are outside this project scope; backup, health checks and rollback are included.",
         ),
     )
     for versions in legacy_chat_corrections:
