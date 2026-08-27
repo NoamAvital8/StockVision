@@ -12,7 +12,7 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 806 passed, 11 skipped, 1 warning in 427.48 seconds from 817 collected cases.
+Final full regression result: 807 passed, 11 skipped, 1 warning in 247.99 seconds from 818 collected cases.
 ```
 
 The one warning is SQLAlchemy's expected-row advisory from the deliberately
@@ -31,7 +31,7 @@ Affected-feature evidence table for the current working tree:
 | Focused human-verification and abuse-control run | 77 passed |
 | Broader authentication/security regression run | 163 passed |
 | Final focused private-chat routes, polling, media, notification, read-race and quota-boundary run | 57 passed, 2 skipped in 31.11s; both skipped cases require `TEST_DATABASE_URL` for their PostgreSQL-only lock and concurrent-boundary assertions, which were then exercised directly in Compose |
-| Continuous-deployment and container-architecture checks | 11 passed; production Compose also parsed successfully in strict production mode |
+| Continuous-deployment and container-architecture checks | 12 passed; production Compose also parsed successfully in strict production mode |
 
 An isolated localhost browser smoke also loaded Cloudflare's official dummy
 widget through the real provider script. Without submitting an account, the

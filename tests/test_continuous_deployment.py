@@ -31,6 +31,16 @@ def test_production_compose_preserves_three_service_private_boundary():
     assert compose.count("read_only: true") == 1
 
 
+def test_ci_supplies_production_compose_digest_references():
+    """Keep the CI parser aligned with production Compose's required inputs."""
+    workflow = read(WORKFLOW)
+
+    assert "STOCKVISION_WEB_IMAGE_REF:" in workflow
+    assert "STOCKVISION_PREDICTION_IMAGE_REF:" in workflow
+    assert "STOCKVISION_WEB_IMAGE:" not in workflow
+    assert "STOCKVISION_PREDICTION_IMAGE:" not in workflow
+
+
 def test_cd_is_main_only_gated_and_depends_on_complete_ci():
     workflow = read(WORKFLOW)
 

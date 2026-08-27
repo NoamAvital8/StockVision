@@ -111,8 +111,8 @@ jobs:
 
       - name: Verify Azure production Compose boundaries
         env:
-          STOCKVISION_WEB_IMAGE: ghcr.io/example/stockvision-web
-          STOCKVISION_PREDICTION_IMAGE: ghcr.io/example/stockvision-prediction-worker
+          STOCKVISION_WEB_IMAGE_REF: ghcr.io/example/stockvision-web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+          STOCKVISION_PREDICTION_IMAGE_REF: ghcr.io/example/stockvision-prediction-worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
           APP_BASE_URL: https://stockvision.example.invalid
           HTTPS_SECURITY_ENABLED: "1"
           TRUSTED_PROXY_HOPS: "1"

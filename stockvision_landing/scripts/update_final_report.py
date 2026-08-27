@@ -1572,7 +1572,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_chat_models.py": 10,
         "test_classifier_api.py": 7,
         "test_container_architecture.py": 7,
-        "test_continuous_deployment.py": 4,
+        "test_continuous_deployment.py": 5,
         "test_database_seed.py": 1,
         "test_database_service.py": 14,
         "test_error_handling.py": 4,
