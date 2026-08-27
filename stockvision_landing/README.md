@@ -220,12 +220,13 @@ The UI includes the standard mobile viewport declaration and responsive
 breakpoints for wide desktop, tablet, and narrow phone layouts. Navigation,
 home feature cards, dashboards, forum/chat forms, and support tables reflow
 rather than depending on one fixed screen width. Signed-out navigation keeps
-the public home and how-it-works links centered and the login/register actions
-on the right; signed-in navigation moves the app sections, account, support
-report, and logout actions into a hamburger menu. Market news renders under a
-standalone `חדשות` title as a newest-first full-width feed, without a separate
-source heading and without duplicating the homepage market-index cards. Support tables
-become labelled stacked rows below 700 px so report text and action buttons
+the public home tab centered and the login/register actions on the right;
+signed-in navigation moves the app sections, a red account
+deletion entry, support report, and logout actions into a hamburger menu.
+Market news renders under a standalone `חדשות` title as a newest-first
+full-width feed, without a separate source heading and without duplicating the
+homepage market-index cards. Support tables become labelled stacked rows below
+700 px so report text and action buttons
 remain usable.
 
 ## Run and stop with PowerShell
@@ -862,12 +863,18 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
 | `/chat/contacts`, `/chat/with/<user_id>/messages` | Bounded contact search, direct-message send and cursor-based incremental history |
 | `/chat/with/<user_id>/read`, `/chat/unread` | CSRF-protected read acknowledgement and generic unread state |
 | `/chat/media/<message_id>` | Participant-only, private/no-store serving of one validated message attachment |
+| `/classify`, `/api/classify` | TA-facing PNG/JPEG classifier upload API with strict MIME and byte validation |
+| `/classifier/stats`, `/api/classifier/stats` | Process-local classifier success/failure counters |
 | `/admin` | Open bug reports plus symbol/user administration |
 | `/health/live`, `/status` | Liveness and readiness |
 
 ## Operational notes
 
 - Only the web port should be published. Do not expose PostgreSQL or the worker.
+- The classifier upload API accepts only a multipart file field named `file`
+  whose declared MIME and decoded bytes are PNG or JPEG. Empty uploads, missing
+  or wrong field names, text bytes, unsupported declared MIME types, and GIF
+  bytes disguised as PNG/JPEG are rejected before any score is returned.
 - Production images are identified by a full Git commit SHA. Do not deploy the
   mutable `main` tag manually; it exists only as a convenient registry pointer.
 - Keep the GitHub `production` environment approval and pinned SSH host key in

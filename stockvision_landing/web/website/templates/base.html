@@ -34,7 +34,6 @@
           </summary>
           <div class="nav-menu-panel">
             <a class="{% if active_page == 'home' %}active{% endif %}" href="{{ url_for('views.home') }}">דף הבית</a>
-            <a href="{{ url_for('views.home') }}#how-it-works">איך זה עובד</a>
             <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
             <a class="{% if active_page == 'market' %}active{% endif %}" href="{{ url_for('views.market_overview') }}">חדשות</a>
             <a class="{% if active_page == 'forum' %}active{% endif %}" href="{{ url_for('forum.index') }}">פורום</a>
@@ -54,7 +53,7 @@
             </a>
             <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
             <a class="nav-support-link {% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('notifications.notifications_overview') }}">ההתראות והפניות שלי</a>
-            <a class="nav-user {% if active_page == 'account' %}active{% endif %}" href="{{ url_for('auth.account') }}">שלום, {{ current_user.username }}</a>
+            <a class="nav-user nav-delete-account {% if active_page == 'account' %}active{% endif %}" href="{{ url_for('auth.account') }}">מחיקת החשבון</a>
             {% if current_user.is_admin %}
             <a class="{% if active_page == 'admin' %}active{% endif %}" href="{{ url_for('admin.index') }}">ניהול</a>
             <a class="nav-admin-badge" href="{{ url_for('admin.index') }}">משתמש מנהל</a>
@@ -89,7 +88,6 @@
         {% else %}
         <div class="nav-links nav-links-public">
           <a class="{% if active_page == 'home' %}active{% endif %}" href="{{ url_for('views.home') }}">דף הבית</a>
-          <a href="{{ url_for('views.home') }}#how-it-works">איך זה עובד</a>
         </div>
         <div class="nav-actions nav-actions-public">
           <a class="nav-button nav-button-ghost {% if active_page == 'login' %}active{% endif %}" href="{{ url_for('auth.login') }}">התחברות</a>

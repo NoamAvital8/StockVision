@@ -6,9 +6,10 @@ from flask_login import current_user, login_required
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
-from . import db, ip_rate_limit_key, limiter
+from . import csrf, db, ip_rate_limit_key, limiter
 from .models import BugReport, ManagedSymbol, SymbolRequest, User, Watchlist, utc_now
 from .services import database_service
+from .services import classifier_service
 from .services import email_service
 from .services import forum_video_service
 from .services import human_verification_service
@@ -27,6 +28,52 @@ views = Blueprint("views", __name__)
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 MAX_WATCHLIST_STOCKS = 20
 MAX_OPEN_BUG_REPORTS = 5
+
+
+def _classifier_counters() -> classifier_service.ClassifierCounters:
+    """Return the process-local classifier counters for this app."""
+    counters = current_app.extensions.get("classifier_counters")
+    if not isinstance(counters, classifier_service.ClassifierCounters):
+        counters = classifier_service.ClassifierCounters()
+        current_app.extensions["classifier_counters"] = counters
+    return counters
+
+
+@views.route("/classify", methods=["POST"])
+@views.route("/classifier", methods=["POST"])
+@views.route("/api/classify", methods=["POST"])
+@views.route("/api/classifier", methods=["POST"])
+@csrf.exempt
+@limiter.limit("30 per minute")
+@limiter.limit("120 per minute", key_func=ip_rate_limit_key)
+def classify_image() -> Response:
+    """Classify one uploaded PNG/JPEG image with strict type validation."""
+    counters = _classifier_counters()
+    try:
+        result = classifier_service.classify_upload(request.files.get("file"))
+    except classifier_service.ClassifierUploadError as exc:
+        counters.failures += 1
+        return jsonify({"error": "invalid_upload", "message": str(exc)}), exc.status_code
+    counters.successes += 1
+    return jsonify(result)
+
+
+@views.get("/classifier/stats")
+@views.get("/classifier/metrics")
+@views.get("/api/classifier/stats")
+@views.get("/api/classifier/metrics")
+@limiter.limit("60 per minute")
+def classifier_stats() -> Response:
+    """Return process-local classifier success and failure counters."""
+    counters = _classifier_counters()
+    return jsonify(
+        {
+            "successes": counters.successes,
+            "failures": counters.failures,
+            "success_count": counters.successes,
+            "failure_count": counters.failures,
+        }
+    )
 
 
 @views.route("/")

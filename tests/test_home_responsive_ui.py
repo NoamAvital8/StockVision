@@ -51,15 +51,14 @@ def test_registration_cta_is_hidden_after_user_logs_in(
     assert "למד עוד" in member_html
 
 
-def test_signed_out_navigation_only_shows_home_and_how_it_works(
+def test_signed_out_navigation_only_shows_centered_home_tab(
     client: FlaskClient,
 ) -> None:
-    """Keep anonymous center navigation limited to the two public anchors."""
+    """Keep anonymous center navigation limited to the public home anchor."""
     nav_html = _primary_nav_html(client.get("/").get_data(as_text=True))
     css = STYLE_PATH.read_text(encoding="utf-8")
 
     assert "דף הבית" in nav_html
-    assert "איך זה עובד" in nav_html
     assert "nav-links-public" in nav_html
     assert "nav-actions-public" in nav_html
     assert "התחברות" in nav_html
@@ -72,6 +71,7 @@ def test_signed_out_navigation_only_shows_home_and_how_it_works(
         "מניות",
         "חדשות",
         "פורום",
+        "איך זה עובד",
     ):
         assert hidden_label not in nav_html
     assert "nav-menu-toggle" not in nav_html
@@ -91,18 +91,18 @@ def test_signed_in_navigation_uses_hamburger_menu(
     assert 'class="nav-links' not in nav_html
     for menu_label in (
         "דף הבית",
-        "איך זה עובד",
         "מניות",
         "חדשות",
         "פורום",
         "צ׳אט",
         "המניות שלי",
         "ההתראות והפניות שלי",
-        "שלום, HamburgerMember",
+        "מחיקת החשבון",
         "דווח על באג",
         "התנתק",
     ):
         assert menu_label in nav_html
+    assert "שלום, HamburgerMember" not in nav_html
 
 
 def test_unique_features_heading_has_explicit_prominent_size() -> None:
@@ -147,6 +147,8 @@ def test_home_actions_are_centered_and_hamburger_menu_is_styled(
     assert 'class="nav-menu"' in html
     assert ".nav-menu-toggle" in css
     assert ".nav-menu-panel" in css
+    assert ".nav-menu-panel > a.nav-delete-account" in css
+    assert "color: #ff6b7a;" in css
     assert "width: min(330px, calc(100vw - 32px));" in css
     assert "grid-template-columns: auto minmax(0, 1fr) auto;" in css
     assert "max-width: 1760px;" in css
