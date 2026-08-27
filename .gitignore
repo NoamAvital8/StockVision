@@ -43,3 +43,4 @@ model_artifacts/intraday_5m*/
 model_artifacts/intraday_lstm*/
 model_artifacts/intraday_mlp*/
 model_artifacts/mlp_general/
+stockvision_landing/env
