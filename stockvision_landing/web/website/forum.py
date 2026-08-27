@@ -27,6 +27,7 @@ from flask_login import current_user, login_required
 from PIL import Image, UnidentifiedImageError
 from sqlalchemy import or_
 from sqlalchemy.exc import IntegrityError, OperationalError, SQLAlchemyError
+from sqlalchemy.orm import selectinload
 from werkzeug.datastructures import FileStorage
 from werkzeug.utils import secure_filename
 
@@ -564,6 +565,86 @@ def _render_post(
 def index() -> str | tuple[str, int]:
     """Show newest forum discussions and a creation form for signed-in users."""
     return _render_index()
+
+
+@forum.get("/personal-area")
+@login_required
+@limiter.limit("120 per minute")
+def personal_area() -> str:
+    """Show the signed-in user's forum activity and received reactions.
+
+    Likes and dislikes include reactions received on both discussions and
+    comments. Only the selected content tab is loaded, while both tab totals
+    remain visible so the page stays useful for accounts with long histories.
+
+    :return: The authenticated user's personal forum activity page.
+    """
+    active_tab = request.args.get("tab", "posts")
+    if active_tab not in {"posts", "comments"}:
+        abort(400, description="Personal-area tab must be posts or comments.")
+
+    user_id = current_user.id
+    post_query = ForumPost.query.filter_by(author_id=user_id)
+    comment_query = ForumComment.query.filter_by(author_id=user_id)
+
+    post_like_count = (
+        ForumPostLike.query.join(
+            ForumPost,
+            ForumPostLike.post_id == ForumPost.id,
+        )
+        .filter(ForumPost.author_id == user_id)
+        .count()
+    )
+    comment_like_count = (
+        ForumCommentLike.query.join(
+            ForumComment,
+            ForumCommentLike.comment_id == ForumComment.id,
+        )
+        .filter(ForumComment.author_id == user_id)
+        .count()
+    )
+    post_dislike_count = (
+        ForumPostDislike.query.join(
+            ForumPost,
+            ForumPostDislike.post_id == ForumPost.id,
+        )
+        .filter(ForumPost.author_id == user_id)
+        .count()
+    )
+    comment_dislike_count = (
+        ForumCommentDislike.query.join(
+            ForumComment,
+            ForumCommentDislike.comment_id == ForumComment.id,
+        )
+        .filter(ForumComment.author_id == user_id)
+        .count()
+    )
+
+    user_posts: list[ForumPost] = []
+    user_comments: list[ForumComment] = []
+    if active_tab == "posts":
+        user_posts = post_query.order_by(
+            ForumPost.created_at.desc(),
+            ForumPost.id.desc(),
+        ).all()
+    else:
+        user_comments = (
+            comment_query.options(selectinload(ForumComment.post))
+            .order_by(ForumComment.created_at.desc(), ForumComment.id.desc())
+            .all()
+        )
+
+    return render_template(
+        "forum/personal_area.html",
+        active_page="personal_area",
+        active_tab=active_tab,
+        post_count=post_query.count(),
+        comment_count=comment_query.count(),
+        total_likes=post_like_count + comment_like_count,
+        total_dislikes=post_dislike_count + comment_dislike_count,
+        user_posts=user_posts,
+        user_comments=user_comments,
+    )
 
 
 @forum.post("/posts")

@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | אזור אישי{% endblock %}
+
+{% block content %}
+<main class="app-main personal-area-shell">
+  <header class="personal-area-hero">
+    <div>
+      <p class="section-kicker">StockVision Community</p>
+      <h1>האזור האישי של {{ current_user.username }}</h1>
+      <p>כל הפעילות והתגובות שקיבלתם מהקהילה, במקום אחד.</p>
+    </div>
+  </header>
+
+  <section class="personal-reaction-summary" aria-label="סיכום תגובות מהקהילה">
+    <article class="personal-stat-card personal-stat-like">
+      <span>לייקים שקיבלת</span>
+      <strong>{{ total_likes }}</strong>
+    </article>
+    <article class="personal-stat-card personal-stat-dislike">
+      <span>דיסלייקים שקיבלת</span>
+      <strong>{{ total_dislikes }}</strong>
+    </article>
+  </section>
+
+  <section class="personal-content-panel" aria-labelledby="personal-content-title">
+    <div class="personal-content-heading">
+      <div>
+        <p class="section-kicker">הפעילות שלי</p>
+        <h2 id="personal-content-title">התוכן שפרסמת</h2>
+      </div>
+      <nav class="personal-tabs" role="tablist" aria-label="סוג התוכן">
+        <a
+          id="personal-posts-tab"
+          class="personal-tab {% if active_tab == 'posts' %}active{% endif %}"
+          href="{{ url_for('forum.personal_area', tab='posts') }}"
+          role="tab"
+          aria-selected="{{ 'true' if active_tab == 'posts' else 'false' }}"
+          aria-controls="personal-content-list"
+        >פוסטים <span>{{ post_count }}</span></a>
+        <a
+          id="personal-comments-tab"
+          class="personal-tab {% if active_tab == 'comments' %}active{% endif %}"
+          href="{{ url_for('forum.personal_area', tab='comments') }}"
+          role="tab"
+          aria-selected="{{ 'true' if active_tab == 'comments' else 'false' }}"
+          aria-controls="personal-content-list"
+        >תגובות <span>{{ comment_count }}</span></a>
+      </nav>
+    </div>
+
+    <div
+      id="personal-content-list"
+      class="personal-item-list"
+      role="tabpanel"
+      aria-labelledby="personal-{{ active_tab }}-tab"
+    >
+      {% if active_tab == 'posts' %}
+        {% for post in user_posts %}
+          <article class="personal-item-card">
+            <div class="personal-item-copy">
+              <div class="personal-item-meta">
+                <span>פוסט</span>
+                <time datetime="{{ post.created_at|israel_datetime_iso }}">{{ post.created_at|israel_datetime }}</time>
+              </div>
+              <h3>{{ post.subject }}</h3>
+              <p>{{ post.body }}</p>
+              <div class="personal-item-reactions" aria-label="תגובות לפוסט">
+                <span>{{ post.likes|length }} לייקים</span>
+                <span>{{ post.dislikes|length }} דיסלייקים</span>
+                <span>{{ post.comments|length }} תגובות</span>
+              </div>
+            </div>
+            <a
+              class="personal-item-arrow"
+              href="{{ url_for('forum.post_detail', post_id=post.id) }}"
+              aria-label="מעבר לפוסט: {{ post.subject }}"
+              title="מעבר לפוסט"
+            ><span aria-hidden="true">←</span></a>
+          </article>
+        {% else %}
+          <div class="personal-empty-state">
+            <h3>עדיין לא פרסמת פוסטים</h3>
+            <p>כשתפתחו דיון בפורום, הוא יופיע כאן.</p>
+            <a href="{{ url_for('forum.index') }}">מעבר לפורום</a>
+          </div>
+        {% endfor %}
+      {% else %}
+        {% for comment in user_comments %}
+          <article class="personal-item-card">
+            <div class="personal-item-copy">
+              <div class="personal-item-meta">
+                <span>תגובה בפוסט “{{ comment.post.subject }}”</span>
+                <time datetime="{{ comment.created_at|israel_datetime_iso }}">{{ comment.created_at|israel_datetime }}</time>
+              </div>
+              <p class="personal-comment-body">{{ comment.body }}</p>
+              <div class="personal-item-reactions" aria-label="תגובות לתגובה">
+                <span>{{ comment.likes|length }} לייקים</span>
+                <span>{{ comment.dislikes|length }} דיסלייקים</span>
+              </div>
+            </div>
+            <a
+              class="personal-item-arrow"
+              href="{{ url_for('forum.post_detail', post_id=comment.post_id, _anchor='comment-' ~ comment.id) }}"
+              aria-label="מעבר לתגובה בפוסט: {{ comment.post.subject }}"
+              title="מעבר לתגובה"
+            ><span aria-hidden="true">←</span></a>
+          </article>
+        {% else %}
+          <div class="personal-empty-state">
+            <h3>עדיין לא פרסמת תגובות</h3>
+            <p>כשתגיבו לדיון בפורום, התגובה תופיע כאן.</p>
+            <a href="{{ url_for('forum.index') }}">מעבר לפורום</a>
+          </div>
+        {% endfor %}
+      {% endif %}
+    </div>
+  </section>
+</main>
+{% endblock %}
