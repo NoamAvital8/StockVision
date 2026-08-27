@@ -70,7 +70,8 @@ CURRENT_CHAT_GAP_CONCLUSION = (
     "must also be enabled with "
     "real deployment keys and hostname binding. Participant-only private live "
     "chat is implemented; the forum still has project-specification gaps for "
-    "comment media, reaction actor views/rollups and bundled cold seeding."
+    "comment media and reaction actor views/rollups. Safe bundled cold seeding "
+    "is implemented with disabled demonstration profiles."
 )
 
 
@@ -1910,7 +1911,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     legacy_chat_corrections = (
         (
             "Moderate abusive content/accounts, preserve evidence and tighten limits. Direct chat, video/comment media and moderation workflow are not implemented.",
-            "Moderate abusive content/accounts, preserve evidence, tighten limits and monitor media capacity. Private direct chat, forum-post video and administrator delete-any moderation are implemented; comment media, reaction actor views and bundled cold seeding remain open.",
+            "Moderate abusive content/accounts, preserve evidence, tighten limits and monitor media capacity. Private direct chat, forum-post video, safe bundled cold seeding and administrator delete-any moderation are implemented; comment media and reaction actor views remain open.",
         ),
         (
             "Honesty rule: The items below are not implemented and receive no 'tested' claim in this report. They should not be inferred from adjacent forum or notification features.",

@@ -162,6 +162,9 @@ FORUM_VIDEO_VIRUS_SCAN_REQUIRED=0
 # Real homepage data; 300 seconds is the default cache duration.
 HOME_MARKET_DATA_ENABLED=1
 HOME_MARKET_CACHE_TTL_SECONDS=300
+
+# Add disabled demonstration users and public activity only to an empty forum.
+FORUM_COLD_SEED_ENABLED=1
 ```
 
 For Gmail, `SMTP_PASSWORD` must be an app password, not the normal account
@@ -298,10 +301,14 @@ to avoid duplicate provider batches.
 ## First database startup and upgrades
 
 PostgreSQL starts with a health check. On an empty database the web process
-creates the schema and imports only public seed data from the bundled SQLite
-catalog. Accounts, tokens, notification events, subscriptions, posts, comments,
-likes, private conversations, and direct messages are never copied from seed
-data.
+creates the schema, imports public catalog data from the bundled SQLite seed,
+and cold-seeds three disabled demonstration profiles with example forum posts,
+comments, likes, and dislikes. These profiles use reserved `.invalid` email
+addresses, remain unverified, have unusable password hashes, and cannot appear
+in private-chat discovery. The runtime seed runs only when the forum has no
+posts, while a permanent profile marker prevents deleted examples from
+reappearing. Tokens, notification events, subscriptions, private conversations,
+and direct messages are never copied or generated.
 
 Startup includes the currently required notification schema upgrade. It adds
 delivery and observation fields and replaces the old duplicate constraint with
@@ -519,11 +526,11 @@ both the rendered page and server configuration.
   of the immediate parent comment. The post author is not notified merely
   because someone replies inside another participant's thread.
 
-Comment media, live in-app reaction notifications/reactor lists, a personal
-likes/dislikes rollup, and cold-seeded fake forum users/posts/comments remain
-outside the implemented scope. Private direct messaging is implemented
-separately below; its presence does not imply that these other guideline items
-are complete.
+Comment media and live in-app reaction notifications/reactor lists remain
+outside the implemented scope. The personal area shows received reaction totals,
+and an empty runtime forum is cold-seeded once with disabled demonstration
+profiles, posts, comments, likes, and dislikes. Private direct messaging is
+implemented separately below.
 
 When an account is deleted, its discussions and comments are not removed. Their
 nullable author foreign keys use `ON DELETE SET NULL`, and the templates render

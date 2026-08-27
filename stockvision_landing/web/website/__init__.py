@@ -202,6 +202,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "FORUM_VIDEO_VIRUS_SCAN_REQUIRED",
         False,
     )
+    app.config["FORUM_COLD_SEED_ENABLED"] = environment_flag(
+        "FORUM_COLD_SEED_ENABLED",
+        True,
+    )
     app.config["FORUM_UPLOAD_DIR"] = str(instance_path / "forum_uploads")
     Path(app.config["FORUM_UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     app.config["CHAT_UPLOAD_DIR"] = str(
@@ -352,6 +356,8 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
                 instance_path
                 / f"test-live-predictions-{secrets.token_hex(12)}.json"
             )
+        if not test_config or "FORUM_COLD_SEED_ENABLED" not in test_config:
+            app.config["FORUM_COLD_SEED_ENABLED"] = False
 
     trusted_proxy_hops = _validated_trusted_proxy_hops(
         app.config["TRUSTED_PROXY_HOPS"]
@@ -371,6 +377,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         chat_media_service,
         database_service,
         email_service,
+        forum_seed_service,
         forum_video_service,
         human_verification_service,
         time_service,
@@ -641,6 +648,8 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             database_service.ensure_account_schema()
             database_service.ensure_bug_report_schema()
             database_service.ensure_forum_schema()
+            if app.config["FORUM_COLD_SEED_ENABLED"]:
+                forum_seed_service.seed_forum_if_empty()
             symbol_service.ensure_symbol_catalog_indexes()
             symbol_service.ensure_symbol_request_company_name_column()
             symbol_service.seed_admin_and_symbols()
