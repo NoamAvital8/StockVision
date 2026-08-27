@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from flask import Flask
@@ -20,6 +21,13 @@ STYLE_PATH = (
     / "css"
     / "style.css"
 )
+
+
+def _primary_nav_html(html: str) -> str:
+    """Return the shared header navigation markup from a rendered page."""
+    match = re.search(r"<nav\b.*?</nav>", html, flags=re.DOTALL)
+    assert match is not None
+    return match.group(0)
 
 
 def test_registration_cta_is_hidden_after_user_logs_in(
@@ -41,6 +49,60 @@ def test_registration_cta_is_hidden_after_user_logs_in(
 
     assert "התחילו עכשיו - זה בחינם" not in member_html
     assert "למד עוד" in member_html
+
+
+def test_signed_out_navigation_only_shows_home_and_how_it_works(
+    client: FlaskClient,
+) -> None:
+    """Keep anonymous center navigation limited to the two public anchors."""
+    nav_html = _primary_nav_html(client.get("/").get_data(as_text=True))
+    css = STYLE_PATH.read_text(encoding="utf-8")
+
+    assert "דף הבית" in nav_html
+    assert "איך זה עובד" in nav_html
+    assert "nav-links-public" in nav_html
+    assert "nav-actions-public" in nav_html
+    assert "התחברות" in nav_html
+    assert "הרשמה" in nav_html
+    assert ".nav-links-public" in css
+    assert ".nav-actions-public" in css
+    assert "left: 50%;" in css
+    assert "transform: translateX(-50%);" in css
+    for hidden_label in (
+        "מניות",
+        "חדשות",
+        "פורום",
+    ):
+        assert hidden_label not in nav_html
+    assert "nav-menu-toggle" not in nav_html
+
+
+def test_signed_in_navigation_uses_hamburger_menu(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Keep authenticated navigation behind the hamburger menu."""
+    create_user(app, "HamburgerMember")
+    login_as(client, "HamburgerMember")
+    nav_html = _primary_nav_html(client.get("/").get_data(as_text=True))
+
+    assert 'class="nav-menu"' in nav_html
+    assert "nav-menu-toggle" in nav_html
+    assert 'class="nav-links' not in nav_html
+    for menu_label in (
+        "דף הבית",
+        "איך זה עובד",
+        "מניות",
+        "חדשות",
+        "פורום",
+        "צ׳אט",
+        "המניות שלי",
+        "ההתראות והפניות שלי",
+        "שלום, HamburgerMember",
+        "דווח על באג",
+        "התנתק",
+    ):
+        assert menu_label in nav_html
 
 
 def test_unique_features_heading_has_explicit_prominent_size() -> None:
@@ -66,11 +128,11 @@ def test_hero_kicker_is_larger_and_kept_on_one_line() -> None:
     assert "white-space: nowrap;" in css
 
 
-def test_home_actions_are_centered_and_support_link_does_not_wrap(
+def test_home_actions_are_centered_and_hamburger_menu_is_styled(
     app: Flask,
     client: FlaskClient,
 ) -> None:
-    """Keep the home CTA row centered and the longer support link on one line.
+    """Keep the home CTA row centered and the authenticated menu polished.
 
     :param app: Isolated Flask application used to create a signed-in member.
     :param client: Client used to render authenticated navigation and home HTML.
@@ -82,10 +144,10 @@ def test_home_actions_are_centered_and_support_link_does_not_wrap(
     html = client.get("/").get_data(as_text=True)
     css = STYLE_PATH.read_text(encoding="utf-8")
 
-    assert 'class="nav-support-link ' in html
-    assert ".nav-links .nav-support-link" in css
-    assert "font-size: 0.86rem;" in css
-    assert "white-space: nowrap;" in css
+    assert 'class="nav-menu"' in html
+    assert ".nav-menu-toggle" in css
+    assert ".nav-menu-panel" in css
+    assert "width: min(330px, calc(100vw - 32px));" in css
     assert "grid-template-columns: auto minmax(0, 1fr) auto;" in css
     assert "max-width: 1760px;" in css
     assert "flex-wrap: nowrap;" in css

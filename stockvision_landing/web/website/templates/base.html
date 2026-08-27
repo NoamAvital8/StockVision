@@ -25,70 +25,77 @@
           <span class="brand-name">Stock<span>Vision</span></span>
         </a>
 
-        <div class="nav-links">
-          <a class="{% if active_page == 'home' %}active{% endif %}" href="{{ url_for('views.home') }}">דף הבית</a>
-          <a href="{{ url_for('views.home') }}#how-it-works">איך זה עובד</a>
-          <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
-          <a class="{% if active_page == 'forum' %}active{% endif %}" href="{{ url_for('forum.index') }}">פורום</a>
-          {% if current_user.is_authenticated %}
-          <a
-            class="nav-chat-link {% if active_page == 'chat' %}active{% endif %}"
-            href="{{ url_for('chat.index') }}"
-            data-chat-nav
-            data-unread-url="{{ url_for('chat.unread_count') }}"
-          >
-            <span>צ׳אט</span>
-            <span
-              class="nav-chat-badge"
-              data-chat-unread-badge
-              aria-label="אין הודעות שלא נקראו"
-              hidden
-            >0</span>
-          </a>
-          <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
-          <a class="nav-support-link {% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('notifications.notifications_overview') }}">ההתראות והפניות שלי</a>
+        {% if current_user.is_authenticated %}
+        <details class="nav-menu">
+          <summary class="nav-menu-toggle" aria-label="פתיחת תפריט ניווט">
+            <span aria-hidden="true"></span>
+            <span aria-hidden="true"></span>
+            <span aria-hidden="true"></span>
+          </summary>
+          <div class="nav-menu-panel">
+            <a class="{% if active_page == 'home' %}active{% endif %}" href="{{ url_for('views.home') }}">דף הבית</a>
+            <a href="{{ url_for('views.home') }}#how-it-works">איך זה עובד</a>
+            <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
+            <a class="{% if active_page == 'market' %}active{% endif %}" href="{{ url_for('views.market_overview') }}">חדשות</a>
+            <a class="{% if active_page == 'forum' %}active{% endif %}" href="{{ url_for('forum.index') }}">פורום</a>
+            <a
+              class="nav-chat-link {% if active_page == 'chat' %}active{% endif %}"
+              href="{{ url_for('chat.index') }}"
+              data-chat-nav
+              data-unread-url="{{ url_for('chat.unread_count') }}"
+            >
+              <span>צ׳אט</span>
+              <span
+                class="nav-chat-badge"
+                data-chat-unread-badge
+                aria-label="אין הודעות שלא נקראו"
+                hidden
+              >0</span>
+            </a>
+            <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
+            <a class="nav-support-link {% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('notifications.notifications_overview') }}">ההתראות והפניות שלי</a>
+            <a class="nav-user {% if active_page == 'account' %}active{% endif %}" href="{{ url_for('auth.account') }}">שלום, {{ current_user.username }}</a>
             {% if current_user.is_admin %}
             <a class="{% if active_page == 'admin' %}active{% endif %}" href="{{ url_for('admin.index') }}">ניהול</a>
-            {% endif %}
-          {% endif %}
-        </div>
-
-        <div class="nav-actions">
-          {% if current_user.is_authenticated %}
-          <a class="nav-user {% if active_page == 'account' %}active{% endif %}" href="{{ url_for('auth.account') }}">שלום, {{ current_user.username }}</a>
-            {% if current_user.is_admin %}
             <a class="nav-admin-badge" href="{{ url_for('admin.index') }}">משתמש מנהל</a>
             {% endif %}
-          <details class="report-menu">
-            <summary class="nav-button nav-button-ghost">דווח על באג</summary>
-            <form class="report-box" action="{{ url_for('views.report_bug') }}" method="post">
+            <details class="report-menu nav-menu-report">
+              <summary class="nav-button nav-button-ghost">דווח על באג</summary>
+              <form class="report-box" action="{{ url_for('views.report_bug') }}" method="post">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="idempotency_key" value="{{ bug_report_idempotency_key }}">
+                <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
+                <input type="hidden" name="page_url" value="{{ request.url }}">
+                <label for="bug-report-description">מה לא עבד?</label>
+                <textarea
+                  id="bug-report-description"
+                  name="description"
+                  maxlength="4000"
+                  minlength="10"
+                  aria-describedby="bug-report-limits"
+                  required
+                  placeholder="תאר את הבאג, מה ניסית לעשות, ומה קרה בפועל."
+                ></textarea>
+                <small id="bug-report-limits" class="report-limit-help">10 עד 4,000 תווים, ועד 5 פניות פתוחות בכל זמן. הטקסט נשלח ונשמר כטקסט בלבד.</small>
+                <button class="nav-button nav-button-primary" type="submit">שלח דיווח</button>
+              </form>
+            </details>
+            <form class="nav-logout-form" action="{{ url_for('auth.logout') }}" method="post">
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-              <input type="hidden" name="idempotency_key" value="{{ bug_report_idempotency_key }}">
-              <input type="hidden" name="next" value="{{ request.full_path if request.query_string else request.path }}">
-              <input type="hidden" name="page_url" value="{{ request.url }}">
-              <label for="bug-report-description">מה לא עבד?</label>
-              <textarea
-                id="bug-report-description"
-                name="description"
-                maxlength="4000"
-                minlength="10"
-                aria-describedby="bug-report-limits"
-                required
-                placeholder="תאר את הבאג, מה ניסית לעשות, ומה קרה בפועל."
-              ></textarea>
-              <small id="bug-report-limits" class="report-limit-help">10 עד 4,000 תווים, ועד 5 פניות פתוחות בכל זמן. הטקסט נשלח ונשמר כטקסט בלבד.</small>
-              <button class="nav-button nav-button-primary" type="submit">שלח דיווח</button>
+              <button class="nav-button nav-button-ghost" type="submit">התנתק</button>
             </form>
-          </details>
-          <form class="nav-logout-form" action="{{ url_for('auth.logout') }}" method="post">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button class="nav-button nav-button-ghost" type="submit">התנתק</button>
-          </form>
-          {% else %}
-          <a class="nav-button nav-button-ghost {% if active_page == 'login' %}active{% endif %}" href="{{ url_for('auth.login') }}">התחבר</a>
-          <a class="nav-button nav-button-primary {% if active_page == 'register' %}active{% endif %}" href="{{ url_for('auth.register') }}">הרשמה</a>
-          {% endif %}
+          </div>
+        </details>
+        {% else %}
+        <div class="nav-links nav-links-public">
+          <a class="{% if active_page == 'home' %}active{% endif %}" href="{{ url_for('views.home') }}">דף הבית</a>
+          <a href="{{ url_for('views.home') }}#how-it-works">איך זה עובד</a>
         </div>
+        <div class="nav-actions nav-actions-public">
+          <a class="nav-button nav-button-ghost {% if active_page == 'login' %}active{% endif %}" href="{{ url_for('auth.login') }}">התחברות</a>
+          <a class="nav-button nav-button-primary {% if active_page == 'register' %}active{% endif %}" href="{{ url_for('auth.register') }}">הרשמה</a>
+        </div>
+        {% endif %}
       </nav>
     </header>
 

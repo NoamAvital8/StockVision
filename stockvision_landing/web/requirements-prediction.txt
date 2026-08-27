@@ -7,7 +7,7 @@ Flask-WTF
 pandas-market-calendars
 pandas
 numpy
-yfinance
+yfinance>=0.2.54,<2
 plotly
 joblib
 pyarrow

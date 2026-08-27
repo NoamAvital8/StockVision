@@ -1,5 +1,5 @@
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from flask import Blueprint, Response, abort, current_app, flash, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
@@ -14,6 +14,7 @@ from .services import forum_video_service
 from .services import human_verification_service
 from .services import home_market_service
 from .services import live_prediction_service
+from .services import market_content_service
 from .services import report_service
 from .services import stock_service
 from .services import symbol_service
@@ -52,6 +53,23 @@ def home() -> str:
         "home.html",
         active_page="home",
         market=market_snapshot,
+    )
+
+
+@views.get("/market-overview")
+@limiter.limit("30 per minute")
+@limiter.limit("120 per minute", key_func=ip_rate_limit_key)
+def market_overview() -> str:
+    """Render cached real market news without invented fallback headlines."""
+    news = (
+        market_content_service.get_market_news_snapshot()
+        if current_app.config.get("MARKET_NEWS_ENABLED", not current_app.testing)
+        else market_content_service.unavailable_market_news_snapshot()
+    )
+    return render_template(
+        "market_overview.html",
+        active_page="market",
+        news=news,
     )
 
 
@@ -441,6 +459,7 @@ def report_bug() -> Response:
         description=description,
         page_url=page_url[:2048],
         user_agent=request.headers.get("User-Agent", "")[:512],
+        created_at=_next_bug_report_created_at(current_user.id),
     )
     db.session.add(bug_report)
     try:
@@ -514,6 +533,19 @@ def _enforce_open_bug_report_quota(user_id: int) -> None:
                 "support requests."
             ),
         )
+
+
+def _next_bug_report_created_at(user_id: int) -> datetime:
+    """Return a per-user timestamp that preserves the natural unique key."""
+    candidate = utc_now()
+    latest_created_at = db.session.execute(
+        select(db.func.max(BugReport.created_at)).where(
+            BugReport.user_id == user_id,
+        )
+    ).scalar_one()
+    if latest_created_at is not None and candidate <= latest_created_at:
+        return latest_created_at + timedelta(microseconds=1)
+    return candidate
 
 
 def _commit_bug_report_delivery_status(

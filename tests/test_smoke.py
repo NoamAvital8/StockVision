@@ -65,6 +65,10 @@ def test_stocks_page_loads(client):
     assert client.get("/stocks").status_code == 200
 
 
+def test_market_overview_page_loads(client):
+    assert client.get("/market-overview").status_code == 200
+
+
 def test_status_endpoint_loads(client: FlaskClient) -> None:
     """Verify the normal isolated profile reports all required data as ready.
 

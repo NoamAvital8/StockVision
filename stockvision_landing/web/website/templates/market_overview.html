@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | חדשות{% endblock %}
+
+{% block content %}
+<main class="app-main market-overview-shell">
+  <h1 class="market-news-title">חדשות</h1>
+  <section class="content-panel market-news-panel" aria-label="חדשות">
+    {% if news.notice %}<div class="inline-notice">{{ news.notice }}</div>{% endif %}
+    {% if news['items'] %}
+      <div class="market-news-feed">
+      {% for item in news['items'] %}
+        <article class="market-news-item">
+          <div class="market-news-source-row">
+            <span class="market-news-publisher">{{ item.publisher }}</span>
+            {% if item.published_at %}<time datetime="{{ item.published_at|israel_datetime_iso }}">{{ item.published_at|israel_datetime }}</time>{% endif %}
+          </div>
+          <h3><a href="{{ item.url }}" target="_blank" rel="noopener noreferrer nofollow">{{ item.title }}</a></h3>
+          {% if item.summary %}<p>{{ item.summary }}</p>{% endif %}
+        </article>
+      {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty-state compact-empty"><h3>החדשות אינן זמינות כרגע</h3><p>לא מוצגות כותרות דוגמה או תוכן מומצא.</p></div>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

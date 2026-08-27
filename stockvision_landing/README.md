@@ -219,8 +219,14 @@ change was needed.
 The UI includes the standard mobile viewport declaration and responsive
 breakpoints for wide desktop, tablet, and narrow phone layouts. Navigation,
 home feature cards, dashboards, forum/chat forms, and support tables reflow
-rather than depending on one fixed screen width. Support tables become labelled
-stacked rows below 700 px so report text and action buttons remain usable.
+rather than depending on one fixed screen width. Signed-out navigation keeps
+the public home and how-it-works links centered and the login/register actions
+on the right; signed-in navigation moves the app sections, account, support
+report, and logout actions into a hamburger menu. Market news renders under a
+standalone `חדשות` title as a newest-first full-width feed, without a separate
+source heading and without duplicating the homepage market-index cards. Support tables
+become labelled stacked rows below 700 px so report text and action buttons
+remain usable.
 
 ## Run and stop with PowerShell
 

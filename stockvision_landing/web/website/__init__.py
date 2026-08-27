@@ -259,6 +259,14 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "HOME_MARKET_CACHE_TTL_SECONDS",
         "300",
     ).strip()
+    app.config["MARKET_NEWS_ENABLED"] = environment_flag(
+        "MARKET_NEWS_ENABLED",
+        True,
+    )
+    app.config["MARKET_NEWS_CACHE_TTL_SECONDS"] = os.environ.get(
+        "MARKET_NEWS_CACHE_TTL_SECONDS",
+        "600",
+    ).strip()
     app.config["DISPLAY_TIMEZONE"] = "Asia/Jerusalem"
     app.config["HTTPS_SECURITY_ENABLED"] = environment_flag(
         "HTTPS_SECURITY_ENABLED",
@@ -337,6 +345,8 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             app.config["TURNSTILE_ENABLED"] = False
         if not test_config or "HOME_MARKET_DATA_ENABLED" not in test_config:
             app.config["HOME_MARKET_DATA_ENABLED"] = False
+        if not test_config or "MARKET_NEWS_ENABLED" not in test_config:
+            app.config["MARKET_NEWS_ENABLED"] = False
         if not test_config or "LIVE_PREDICTION_STATE_PATH" not in test_config:
             app.config["LIVE_PREDICTION_STATE_PATH"] = str(
                 instance_path
