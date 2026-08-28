@@ -653,6 +653,95 @@ def personal_area() -> str:
     )
 
 
+@forum.get(
+    "/personal-area/<content_type>/<int:item_id>/<reaction_type>"
+)
+@login_required
+@limiter.limit("120 per minute")
+def personal_area_reactions(
+    content_type: str,
+    item_id: int,
+    reaction_type: str,
+) -> str:
+    """Show who reacted to one item owned by the signed-in user.
+
+    The route accepts only the four supported post/comment and like/dislike
+    combinations. It deliberately resolves the target together with the
+    current owner's identifier, so a valid ID belonging to another author is
+    indistinguishable from a missing ID (HTTP 404). Each retained reaction is
+    shown with its current username, or the exact anonymous label
+    ``משתמש שנמחק`` when its account was permanently deleted.
+
+    :param content_type: ``posts`` or ``comments``.
+    :param item_id: Identifier of the owned post or comment.
+    :param reaction_type: ``likes`` or ``dislikes``.
+    :return: An owner-only page listing the target's current reactions.
+    """
+    if reaction_type not in {"likes", "dislikes"}:
+        abort(404)
+
+    user_id = current_user.id
+    if content_type == "posts":
+        item = ForumPost.query.filter_by(
+            id=item_id,
+            author_id=user_id,
+        ).first()
+        if item is None:
+            abort(404)
+        reaction_model = (
+            ForumPostLike if reaction_type == "likes" else ForumPostDislike
+        )
+        target_column = reaction_model.post_id
+        target_title = item.subject
+        target_body = item.body
+        discussion_url = url_for("forum.post_detail", post_id=item.id)
+        content_label = "פוסט"
+        back_tab = "posts"
+    elif content_type == "comments":
+        item = (
+            ForumComment.query.options(selectinload(ForumComment.post))
+            .filter_by(id=item_id, author_id=user_id)
+            .first()
+        )
+        if item is None:
+            abort(404)
+        reaction_model = (
+            ForumCommentLike
+            if reaction_type == "likes"
+            else ForumCommentDislike
+        )
+        target_column = reaction_model.comment_id
+        target_title = f'תגובה בפוסט “{item.post.subject}”'
+        target_body = item.body
+        discussion_url = url_for(
+            "forum.post_detail",
+            post_id=item.post_id,
+            _anchor=f"comment-{item.id}",
+        )
+        content_label = "תגובה"
+        back_tab = "comments"
+    else:
+        abort(404)
+
+    reactions = (
+        reaction_model.query.filter(target_column == item.id)
+        .order_by(reaction_model.created_at.asc(), reaction_model.id.asc())
+        .all()
+    )
+    return render_template(
+        "forum/personal_area_reactions.html",
+        active_page="personal_area",
+        reactions=reactions,
+        reaction_type=reaction_type,
+        reaction_label="לייקים" if reaction_type == "likes" else "דיסלייקים",
+        content_label=content_label,
+        target_title=target_title,
+        target_body=target_body,
+        discussion_url=discussion_url,
+        personal_area_url=url_for("forum.personal_area", tab=back_tab),
+    )
+
+
 @forum.post("/posts")
 @login_required
 @limiter.limit("20 per hour")

@@ -245,6 +245,14 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "FORUM_COLD_SEED_ENABLED",
         True,
     )
+    app.config["CHAT_DEMO_SEED_ENABLED"] = environment_flag(
+        "CHAT_DEMO_SEED_ENABLED",
+        False,
+    )
+    app.config["CHAT_DEMO_PASSWORD"] = os.environ.get(
+        "CHAT_DEMO_PASSWORD",
+        "",
+    )
     app.config["FORUM_UPLOAD_DIR"] = str(instance_path / "forum_uploads")
     Path(app.config["FORUM_UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     app.config["CHAT_UPLOAD_DIR"] = str(
@@ -401,6 +409,8 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             )
         if not test_config or "FORUM_COLD_SEED_ENABLED" not in test_config:
             app.config["FORUM_COLD_SEED_ENABLED"] = False
+        if not test_config or "CHAT_DEMO_SEED_ENABLED" not in test_config:
+            app.config["CHAT_DEMO_SEED_ENABLED"] = False
 
     engine_options = dict(app.config.get("SQLALCHEMY_ENGINE_OPTIONS") or {})
     engine_options.setdefault("pool_pre_ping", True)
@@ -431,6 +441,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         )
 
     from .services import (
+        chat_demo_seed_service,
         chat_media_service,
         database_service,
         email_service,
@@ -737,6 +748,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             database_service.ensure_account_schema()
             database_service.ensure_bug_report_schema()
             database_service.ensure_forum_schema()
+            if app.config["CHAT_DEMO_SEED_ENABLED"]:
+                chat_demo_seed_service.seed_chat_demo_users(
+                    app.config["CHAT_DEMO_PASSWORD"]
+                )
             if app.config["FORUM_COLD_SEED_ENABLED"]:
                 forum_seed_service.seed_forum_if_empty()
             symbol_service.ensure_symbol_catalog_indexes()

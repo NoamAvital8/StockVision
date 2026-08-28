@@ -66,8 +66,12 @@
               <h3>{{ post.subject }}</h3>
               <p>{{ post.body }}</p>
               <div class="personal-item-reactions" aria-label="תגובות לפוסט">
-                <span>{{ post.likes|length }} לייקים</span>
-                <span>{{ post.dislikes|length }} דיסלייקים</span>
+                <a href="{{ url_for('forum.personal_area_reactions', content_type='posts', item_id=post.id, reaction_type='likes') }}">
+                  {{ post.likes|length }} לייקים
+                </a>
+                <a href="{{ url_for('forum.personal_area_reactions', content_type='posts', item_id=post.id, reaction_type='dislikes') }}">
+                  {{ post.dislikes|length }} דיסלייקים
+                </a>
                 <span>{{ post.comments|length }} תגובות</span>
               </div>
             </div>
@@ -95,8 +99,12 @@
               </div>
               <p class="personal-comment-body">{{ comment.body }}</p>
               <div class="personal-item-reactions" aria-label="תגובות לתגובה">
-                <span>{{ comment.likes|length }} לייקים</span>
-                <span>{{ comment.dislikes|length }} דיסלייקים</span>
+                <a href="{{ url_for('forum.personal_area_reactions', content_type='comments', item_id=comment.id, reaction_type='likes') }}">
+                  {{ comment.likes|length }} לייקים
+                </a>
+                <a href="{{ url_for('forum.personal_area_reactions', content_type='comments', item_id=comment.id, reaction_type='dislikes') }}">
+                  {{ comment.dislikes|length }} דיסלייקים
+                </a>
               </div>
             </div>
             <a

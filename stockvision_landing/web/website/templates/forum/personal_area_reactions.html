@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+
+{% block title %}StockVision | {{ reaction_label }} על {{ content_label }}{% endblock %}
+
+{% block content %}
+<main class="app-main personal-area-shell">
+  <header class="personal-area-hero personal-reaction-detail-hero">
+    <div>
+      <p class="section-kicker">האזור האישי</p>
+      <h1>{{ reaction_label }} על {{ content_label }}</h1>
+      <p>רק לך מוצגת רשימת המשתמשים שהגיבו לתוכן שלך.</p>
+    </div>
+    <a class="personal-detail-back" href="{{ personal_area_url }}">חזרה לאזור האישי</a>
+  </header>
+
+  <section class="personal-content-panel" aria-labelledby="reaction-target-title">
+    <div class="personal-reaction-target">
+      <div>
+        <span>{{ content_label }}</span>
+        <h2 id="reaction-target-title">{{ target_title }}</h2>
+        <p>{{ target_body }}</p>
+      </div>
+      <a
+        class="personal-item-arrow"
+        href="{{ discussion_url }}"
+        aria-label="מעבר אל {{ content_label }}"
+        title="מעבר אל {{ content_label }}"
+      ><span aria-hidden="true">←</span></a>
+    </div>
+
+    <div class="personal-reactor-heading">
+      <h2>{{ reaction_label }}</h2>
+      <span>{{ reactions|length }}</span>
+    </div>
+    {% if reactions %}
+      <ul class="personal-reactor-list" aria-label="משתמשים שנתנו {{ reaction_label }}">
+        {% for reaction in reactions %}
+          <li>
+            <span class="personal-reactor-avatar" aria-hidden="true">{{ reaction.user.username[0] if reaction.user else '?' }}</span>
+            <strong>{{ reaction.user.username if reaction.user else 'משתמש שנמחק' }}</strong>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <div class="personal-empty-state personal-reaction-empty">
+        <h3>אין {{ reaction_label }} כרגע</h3>
+        <p>הרשימה מתעדכנת מיד כאשר משתמש מוסיף או מסיר תגובה.</p>
+      </div>
+    {% endif %}
+  </section>
+</main>
+{% endblock %}

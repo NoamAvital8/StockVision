@@ -16,8 +16,17 @@
     <p class="forum-comment-body">{{ comment.body }}</p>
 
     <div class="forum-comment-actions">
-      <span>{{ comment.likes|length }} לייקים</span>
-      <span>{{ comment.dislikes|length }} דיסלייקים</span>
+      {% if current_user.is_authenticated and current_user.id == comment.author_id %}
+        <a class="forum-reaction-count-link" href="{{ url_for('forum.personal_area_reactions', content_type='comments', item_id=comment.id, reaction_type='likes') }}">
+          {{ comment.likes|length }} לייקים
+        </a>
+        <a class="forum-reaction-count-link" href="{{ url_for('forum.personal_area_reactions', content_type='comments', item_id=comment.id, reaction_type='dislikes') }}">
+          {{ comment.dislikes|length }} דיסלייקים
+        </a>
+      {% else %}
+        <span>{{ comment.likes|length }} לייקים</span>
+        <span>{{ comment.dislikes|length }} דיסלייקים</span>
+      {% endif %}
       {% if current_user.is_authenticated %}
         <form action="{{ url_for('forum.toggle_comment_like', comment_id=comment.id) }}" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

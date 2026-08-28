@@ -74,13 +74,26 @@ LEGACY_CHAT_GAP_CONCLUSION = (
     "the project-specific 10-point specification because private live chat and "
     "several media/social features are absent."
 )
-CURRENT_CHAT_GAP_CONCLUSION = (
+INTERMEDIATE_CHAT_GAP_CONCLUSION = (
     "The current baseline is complete for instructor review and local "
     "demonstration. Participant-only private live chat, secured post/comment "
     "media, aggregate received-reaction totals, authored-content tabs, safe "
     "cold seeding and a dedicated support-report page are implemented and "
     "covered by automated tests. Reaction identities are intentionally not "
     "disclosed because the product requirement is aggregate counts only. The "
+    "remaining delivery task is activating and accepting the checked-in Azure "
+    "continuous-deployment workflow with the final hostname, TLS and production "
+    "secrets on the course VM."
+)
+CURRENT_CHAT_GAP_CONCLUSION = (
+    "The current baseline is complete for instructor review and local "
+    "demonstration. Participant-only private live chat, secured post/comment "
+    "media, received-reaction totals, authored-content tabs, owner-only "
+    "per-item reactor lists, safe public cold seeding, opt-in login-capable "
+    "chat demo users and a dedicated support-report page are implemented and "
+    "covered by automated tests. Current usernames "
+    "are shown only to the content owner, while deleted reactors use the exact "
+    "anonymous label משתמש שנמחק. The "
     "remaining delivery task is activating and accepting the checked-in Azure "
     "continuous-deployment workflow with the final hostname, TLS and production "
     "secrets on the course VM."
@@ -103,6 +116,9 @@ def _normalize_comment_context(text: str) -> str:
         CURRENT_REPOSITORY_URL,
     ).replace(
         LEGACY_CHAT_GAP_CONCLUSION,
+        CURRENT_CHAT_GAP_CONCLUSION,
+    ).replace(
+        INTERMEDIATE_CHAT_GAP_CONCLUSION,
         CURRENT_CHAT_GAP_CONCLUSION,
     ).replace(
         LEGACY_LIMITATIONS_HEADING,
@@ -1253,6 +1269,10 @@ def add_forum_security_update(
         "The personal area reports the authenticated user's total likes and "
         "dislikes received across authored posts and comments, provides separate "
         "paginated post/comment tabs and links each item back to its discussion. "
+        "Each item count opens an owner-only live reactor list covering likes and "
+        "dislikes on both posts and comments; deleted accounts render as משתמש שנמחק. "
+        "An explicitly enabled local-only seed can create two verified chat-demo "
+        "accounts using an operator-supplied strong password; the normal default is off. "
         "Cold startup seeding creates three disabled demonstration profiles plus "
         "sample posts, comments and reactions only when the forum is empty and the "
         "feature is enabled. A durable marker makes the operation idempotent and "
@@ -1489,12 +1509,12 @@ def add_cd_update(
         (
             "Forum personal area and cold seed",
             "Implemented",
-            "Received like/dislike totals, post/comment tabs, direct discussion links and safe idempotent demo users/posts/comments/reactions are covered by dedicated tests.",
+            "Received like/dislike totals, post/comment tabs, clickable owner counts, owner-only per-item reactor lists, direct discussion links and safe idempotent public/chat demo users are covered by dedicated tests.",
         ),
         (
-            "Forum media and reaction privacy",
+            "Forum media and reaction access",
             "Implemented",
-            "Posts, comments and replies support one validated image XOR constrained MP4. Personal and item views expose aggregate like/dislike counts only, as required, without reactor identities.",
+            "Posts, comments and replies support one validated image XOR constrained MP4. Only an item's author can open its current like/dislike username list; deleted reactors remain anonymous.",
         ),
         (
             "Repository-root first run",
@@ -1580,7 +1600,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_forum_integration.py": 38,
         "test_forum_comment_media.py": 20,
         "test_forum_models.py": 14,
-        "test_forum_seed_service.py": 5,
+        "test_forum_seed_service.py": 9,
         "test_forum_security_hardening.py": 23,
         "test_forum_video_service.py": 27,
         "test_health_endpoints.py": 18,
@@ -1594,7 +1614,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_notification_lifecycle.py": 4,
         "test_notification_routes.py": 11,
         "test_notification_service.py": 27,
-        "test_personal_area.py": 3,
+        "test_personal_area.py": 8,
         "test_smoke.py": 13,
         "test_stock_routes_and_apis.py": 12,
         "test_support_resolution_and_time.py": 15,
@@ -1634,7 +1654,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
             "Strict video validation, scanner isolation and cleanup"
         ),
         "test_forum_seed_service.py": (
-            "Safe idempotent cold seeding, startup gate and rollback"
+            "Safe public seed plus opt-in login-capable chat demo users"
         ),
         "test_forum_comment_media.py": (
             "Comment/reply image-video validation, errors and cleanup"
@@ -1646,7 +1666,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
             "Market content sanitization, fallback and provider handling"
         ),
         "test_personal_area.py": (
-            "Personal reaction totals, tab filtering and authorization"
+            "Personal totals, owner-only reactor lists and anonymization"
         ),
         "test_support_resolution_and_time.py": (
             "Support resolution and Israel-time presentation"
@@ -1840,7 +1860,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_unique_prefixed_paragraph(
         document,
         "Evidence baseline:",
-        f"Evidence baseline: main working tree on {REPORT_DATE}; {result_text}. Deterministic tests mock external Turnstile and antivirus boundaries. Official Cloudflare dummy keys are used only under explicit test mode; production configuration rejects them. CI and operational Docker/browser/provider checks are recorded separately from this pre-commit report build.",
+        f"Evidence baseline: current main branch on {REPORT_DATE}; {result_text}. Deterministic tests mock external Turnstile and antivirus boundaries. Official Cloudflare dummy keys are used only under explicit test mode; production configuration rejects them. CI and operational Docker/browser/provider checks are recorded separately from this report build.",
     )
     replace_regex_everywhere(
         document,
@@ -1883,17 +1903,18 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         (
             "Source and tests in the forum-code working tree based on commit "
             "8e75b50.",
-            "Source and tests in the uncommitted main working tree; prior CI "
+            "Source and tests in the current main branch; prior CI "
             "evidence is identified separately.",
         ),
         ("forum-code", "main"),
-        (
-            "Commit 8e75b50 and successful CI run 32583078019",
-            f"Pre-commit main working tree; {arguments.passed} passed locally",
-        ),
     )
     for old_text, new_text in branch_metadata_replacements:
         replace_versioned_text_everywhere(document, (old_text, new_text))
+    replace_regex_everywhere(
+        document,
+        r"^(?:Commit 8e75b50 and successful CI run 32583078019|Pre-commit main working tree; \d+ passed locally|Current main branch; \d+ passed locally)$",
+        f"Current main branch; {arguments.passed} passed locally",
+    )
     current_cd_replacements = (
         (
             "and an automated Azure deployment/rollback path.",
@@ -1942,9 +1963,15 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     )
     for old_text, new_text in current_cd_replacements:
         replaced = replace_text_everywhere(document, old_text, new_text)
+        current_count = replace_text_everywhere(document, new_text, new_text)
+        if replaced == 1 and current_count >= 1:
+            continue
+        if replaced == 0 and current_count == 1:
+            continue
         if replaced != 1:
             raise ValueError(
-                f"Expected one CD-era report replacement, found {replaced}: {old_text}"
+                "Expected one original or current CD-era report value, found "
+                f"{replaced} original and {current_count} current: {old_text}"
             )
     repair_footer_page_fields(document)
 
@@ -2006,6 +2033,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
             "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with one optional validated PNG/JPG/JPEG/GIF/WEBP image, comment/reply, toggle mutually exclusive likes/dislikes, and delete authorized content. Deleting a post removes its entire comment/reply and reaction graph plus its stored image. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after deletion.",
             "Everyone can read forum posts and nested threads. Signed-in users can create title/body posts with either one validated PNG/JPG/JPEG/GIF/WEBP image or one constrained MP4 video, comment/reply, and toggle mutually exclusive likes/dislikes. Owners may delete authorized content; administrators may delete any post or comment. Admin deletion of a non-leaf comment promotes its direct replies to root comments of the same discussion. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after content deletion.",
             "Everyone can read forum posts and nested threads. Signed-in users can create posts, comments and replies with either one content-verified PNG/JPG/JPEG/GIF/WEBP image or one constrained MP4 video and toggle mutually exclusive likes/dislikes. The personal area shows aggregate received likes/dislikes, separate authored-post/comment tabs and links back to each discussion without exposing reactor identities. Owners may delete authorized content; administrators may delete any post or comment. Admin deletion of a non-leaf comment promotes its direct replies to root comments of the same discussion. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after content deletion. Optional cold startup seeding creates disabled demonstration users and sample forum activity only for an empty forum and never recreates deleted examples.",
+            "Everyone can read forum posts and nested threads. Signed-in users can create posts, comments and replies with either one content-verified PNG/JPG/JPEG/GIF/WEBP image or one constrained MP4 video and toggle mutually exclusive likes/dislikes. The personal area shows aggregate received likes/dislikes, separate authored-post/comment tabs and links back to each discussion. Each per-item count opens an owner-only current reactor list for likes/dislikes on posts/comments; deleted reactors appear only as משתמש שנמחק. Owners may delete authorized content; administrators may delete any post or comment. Admin deletion of a non-leaf comment promotes its direct replies to root comments of the same discussion. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after content deletion. Optional cold startup seeding creates disabled demonstration users and sample forum activity only for an empty forum and never recreates deleted examples.",
+            "Everyone can read forum posts and nested threads. Signed-in users can create posts, comments and replies with either one content-verified PNG/JPG/JPEG/GIF/WEBP image or one constrained MP4 video and toggle mutually exclusive likes/dislikes. In the personal area and normal forum view, an owner can click each post/comment like or dislike count to open a separate owner-only current reactor list; deleted reactors appear only as משתמש שנמחק. Owners may delete authorized content; administrators may delete any post or comment. Admin deletion of a non-leaf comment promotes its direct replies to root comments of the same discussion. Durable ledgers cap each user at 10 discussions per rolling 24 hours and 10 comments per discussion, even after content deletion. Optional cold startup seeding creates disabled public demonstration users and sample forum activity only for an empty forum and never recreates deleted examples. A separate default-off local chat seed requires an operator-supplied strong password and creates two verified users that automated tests log in and use to exchange a private message.",
         ),
     )
     replace_versioned_paragraph(
@@ -2035,11 +2064,27 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. Publication creates an event only when the prior signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
         "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. BUY is derived from each strategy's raw meta score and cutoff, and the user-facing Signal Score maps every cutoff to a shared 50% boundary so unlike strategies can be ranked correctly. Publication creates an event only when the prior derived signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
     )
-    replace_unique_literal_preserving_markup(
-        document,
+    chat_conclusion_versions = (
         LEGACY_CHAT_GAP_CONCLUSION,
+        INTERMEDIATE_CHAT_GAP_CONCLUSION,
         CURRENT_CHAT_GAP_CONCLUSION,
     )
+    chat_conclusion_matches = [
+        version
+        for version in chat_conclusion_versions
+        if any(version in paragraph.text for paragraph in document.paragraphs)
+    ]
+    if len(chat_conclusion_matches) != 1:
+        raise ValueError(
+            "Expected exactly one supported conclusion version, found "
+            f"{len(chat_conclusion_matches)}."
+        )
+    if chat_conclusion_matches[0] != CURRENT_CHAT_GAP_CONCLUSION:
+        replace_unique_literal_preserving_markup(
+            document,
+            chat_conclusion_matches[0],
+            CURRENT_CHAT_GAP_CONCLUSION,
+        )
     toc_heading_replacements = replace_literal_preserving_markup_everywhere(
         document,
         LEGACY_LIMITATIONS_HEADING,
@@ -2050,7 +2095,22 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         "Known limitations and rubric gaps",
         "Known limitations",
     )
-    if toc_heading_replacements != 1 or body_heading_replacements != 1:
+    toc_current_count = replace_text_everywhere(
+        document,
+        CURRENT_LIMITATIONS_HEADING,
+        CURRENT_LIMITATIONS_HEADING,
+    )
+    body_current_count = replace_text_everywhere(
+        document,
+        "Known limitations",
+        "Known limitations",
+    )
+    if not (
+        toc_heading_replacements in {0, 1}
+        and body_heading_replacements in {0, 1}
+        and toc_current_count >= 1
+        and body_current_count >= 1
+    ):
         raise ValueError(
             "Expected the section 6 heading in the table of contents and body."
         )
@@ -2087,10 +2147,12 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         (
             "Users can see per-item counts but no personal total likes/dislikes dashboard or reactor list.",
             "The personal area provides aggregate received likes/dislikes and authored post/comment tabs. Reactor identities are intentionally private and are not part of the product scope.",
+            "The personal area provides aggregate received likes/dislikes, authored post/comment tabs and owner-only current reactor lists for each item's likes and dislikes. Deleted reactors are displayed only as משתמש שנמחק.",
         ),
         (
             "No bundled fake clients/posts/comments are created to seed the forum.",
             "Optional safe cold seeding creates disabled demonstration profiles plus sample posts, comments and reactions only for an empty forum; a marker prevents recreation after deletion.",
+            "Optional safe cold seeding creates disabled public demonstration profiles plus sample posts, comments and reactions only for an empty forum; a marker prevents recreation after deletion. A separate default-off chat-demo seed requires an operator-selected strong password and creates two verified login accounts for a local/private message check.",
         ),
         (
             "No public Azure server/domain, TLS termination or cloud firewall validation.",

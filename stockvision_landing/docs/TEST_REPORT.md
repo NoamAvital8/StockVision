@@ -1,8 +1,8 @@
 # StockVision Verification Report
 
-Date: 27 August 2026
+Date: 28 August 2026
 
-Baseline: verified `main` release candidate before commit and push
+Baseline: verified `main` release candidate; commit and CI status are reported at handoff
 
 ## Remediation Verification Results
 
@@ -40,7 +40,7 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 807 passed, 11 skipped, 1 warning in 247.99 seconds from 818 collected cases.
+Final full regression result: 818 passed, 11 skipped, 1 warning in 402.35 seconds from 829 collected cases.
 ```
 
 The one warning is SQLAlchemy's expected-row advisory from the deliberately
@@ -54,7 +54,7 @@ Affected-feature evidence table for the current working tree:
 |---|---|
 | Forum video/scanner service | 27 cases passed within the combined media regression |
 | Dedicated comment/reply media and health regression | 65 passed in 37.62s |
-| Bug-report page, support time/copy, security-method and aggregate-reaction privacy regression | 70 passed, 1 skipped in 36.27s |
+| Reaction pages, chat-demo cold seed, and container wiring | 25 passed in 11.52s; real browser checks also covered owner links, post/comment lists, deleted-user display, desktop layout, 390×844 layout, and a clean console |
 | Focused forum, account-retention, moderation, and migration run | 55 passed, 4 skipped, 1 warning in 34.95s |
 | Focused human-verification and abuse-control run | 77 passed |
 | Broader authentication/security regression run | 163 passed |
@@ -105,6 +105,8 @@ recorded separately and does not stand in for the current chat checks.
 | Removed-stock cleanup and owner notice | Multi-owner event/deletion test plus injected rollback failure | Pass |
 | Durable email/Web Push delivery | Completion, retry/backoff, stale claim and expired endpoint tests | Pass |
 | Forum posts, nested comments and reactions | Model, route, migration, notification and account-retention tests | Pass |
+| Personal reaction-detail pages | Own-post/comment counts are clickable in both the personal area and ordinary forum view. All four post/comment × like/dislike combinations prove that an added reactor appears, a toggled-off reactor disappears, and permanent account deletion retains the row under the exact label `משתמש שנמחק`; anonymous access redirects and another author or invalid path receives HTTP 404 without identity disclosure | Pass (focused regression) |
+| Opt-in chat demonstration users | Explicit startup configuration with a normal-policy password creates exactly two verified accounts without a checked-in password; repeated startup is idempotent, both accounts log in and exchange/read a real private message, while missing/weak passwords, partial/conflicting identities and database failure are rejected without partial rows | Pass (focused regression) |
 | Correct forum notification recipient | Direct-post, immediate-parent, self-suppression and unrelated-reply tests | Pass |
 | Forum administration | A verified administrator can delete any post or comment, including anonymous content; deleting a non-leaf comment preserves and re-roots its replies; ordinary users remain ownership- and leaf-restricted | Pass |
 | Forum abuse/security controls | Authentication, CSRF, durable 10-discussions/24-hours and 10-comments/discussion quotas, independent user/IP attempt limits, shared user/IP reaction limits, malformed-request throttling, deletion resistance, validation, XSS and ownership tests | Pass |

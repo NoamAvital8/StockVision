@@ -32,8 +32,17 @@
     {% endif %}
     <p class="forum-topic-body">{{ post.body }}</p>
     <footer class="forum-topic-actions">
-      <span>{{ post.likes|length }} לייקים</span>
-      <span>{{ post.dislikes|length }} דיסלייקים</span>
+      {% if current_user.is_authenticated and current_user.id == post.author_id %}
+        <a class="forum-reaction-count-link" href="{{ url_for('forum.personal_area_reactions', content_type='posts', item_id=post.id, reaction_type='likes') }}">
+          {{ post.likes|length }} לייקים
+        </a>
+        <a class="forum-reaction-count-link" href="{{ url_for('forum.personal_area_reactions', content_type='posts', item_id=post.id, reaction_type='dislikes') }}">
+          {{ post.dislikes|length }} דיסלייקים
+        </a>
+      {% else %}
+        <span>{{ post.likes|length }} לייקים</span>
+        <span>{{ post.dislikes|length }} דיסלייקים</span>
+      {% endif %}
       <span>{{ comment_count }} תגובות</span>
       {% if current_user.is_authenticated %}
         <form action="{{ url_for('forum.toggle_post_like', post_id=post.id) }}" method="post">

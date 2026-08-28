@@ -1,4 +1,4 @@
-"""Safety and startup coverage for cold-seeded forum demonstration data."""
+"""Safety and startup coverage for forum and chat demonstration seeds."""
 
 from __future__ import annotations
 
@@ -16,9 +16,12 @@ from website.forum_models import (
     ForumPostLike,
 )
 from website.models import BugReport, User
-from website.services import forum_seed_service
+from website.services import chat_demo_seed_service, forum_seed_service
 
 from .helpers import create_user
+
+
+CHAT_DEMO_PASSWORD = "ChatDemoPass123!"
 
 
 def _demo_profiles() -> list[User]:
@@ -151,3 +154,110 @@ def test_cold_seed_rolls_back_every_row_when_commit_fails(
         assert ForumPost.query.count() == 0
         assert ForumComment.query.count() == 0
         assert BugReport.query.count() == 0
+
+
+def test_chat_demo_seed_creates_login_users_and_real_private_message(
+    app: Flask,
+) -> None:
+    """Create two verified users once and prove they can exchange a chat."""
+    with app.app_context():
+        assert (
+            chat_demo_seed_service.seed_chat_demo_users(CHAT_DEMO_PASSWORD)
+            == 2
+        )
+        assert (
+            chat_demo_seed_service.seed_chat_demo_users(CHAT_DEMO_PASSWORD)
+            == 0
+        )
+        alice = User.query.filter_by(username="ChatDemoAlice").one()
+        bob = User.query.filter_by(username="ChatDemoBob").one()
+        assert alice.email_verified_at is not None
+        assert bob.email_verified_at is not None
+        assert alice.check_password(CHAT_DEMO_PASSWORD)
+        assert bob.check_password(CHAT_DEMO_PASSWORD)
+        alice_email = alice.email
+        bob_email = bob.email
+        alice_id = alice.id
+        bob_id = bob.id
+
+    alice_client = app.test_client()
+    bob_client = app.test_client()
+    assert alice_client.post(
+        "/login",
+        data={"email": alice_email, "password": CHAT_DEMO_PASSWORD},
+    ).status_code == 302
+    assert bob_client.post(
+        "/login",
+        data={"email": bob_email, "password": CHAT_DEMO_PASSWORD},
+    ).status_code == 302
+
+    sent = alice_client.post(
+        f"/chat/with/{bob_id}/messages",
+        data={
+            "body": "Cold-seeded users can test this private chat.",
+            "client_token": "34e13e67-48ce-464f-a5a2-5e7e73850628",
+        },
+        headers={"Accept": "application/json"},
+    )
+    assert sent.status_code == 201
+    history = bob_client.get(
+        f"/chat/with/{alice_id}/messages",
+        headers={"Accept": "application/json"},
+    )
+    assert history.status_code == 200
+    assert history.get_json()["messages"][0]["body"] == (
+        "Cold-seeded users can test this private chat."
+    )
+
+
+def test_enabled_chat_demo_seed_runs_during_application_startup() -> None:
+    """Run the opt-in login-capable seed from the normal startup path."""
+    application = create_app(
+        {
+            "TESTING": True,
+            "LIVE_PREDICTIONS_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": "sqlite://",
+            "CHAT_DEMO_SEED_ENABLED": True,
+            "CHAT_DEMO_PASSWORD": CHAT_DEMO_PASSWORD,
+        }
+    )
+
+    with application.app_context():
+        users = User.query.filter(
+            User.username.in_(("ChatDemoAlice", "ChatDemoBob"))
+        ).all()
+        assert len(users) == 2
+        assert all(user.email_verified_at is not None for user in users)
+
+
+def test_chat_demo_seed_rejects_invalid_password_and_identity_collision(
+    app: Flask,
+) -> None:
+    """Fail closed instead of creating weak or conflicting demo accounts."""
+    with app.app_context():
+        with pytest.raises(chat_demo_seed_service.ChatDemoSeedError):
+            chat_demo_seed_service.seed_chat_demo_users("")
+
+    create_user(app, "ChatDemoAlice")
+    with app.app_context():
+        with pytest.raises(chat_demo_seed_service.ChatDemoSeedError):
+            chat_demo_seed_service.seed_chat_demo_users(CHAT_DEMO_PASSWORD)
+        assert User.query.filter_by(username="ChatDemoBob").first() is None
+
+
+def test_chat_demo_seed_rolls_back_both_users_when_commit_fails(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Leave no half-created login identities after persistence failure."""
+    with app.app_context():
+        def fail_commit() -> None:
+            raise OperationalError("INSERT", {}, RuntimeError("seed failed"))
+
+        monkeypatch.setattr(db.session, "commit", fail_commit)
+        with pytest.raises(chat_demo_seed_service.ChatDemoSeedError):
+            chat_demo_seed_service.seed_chat_demo_users(CHAT_DEMO_PASSWORD)
+
+        assert User.query.filter(
+            User.username.in_(("ChatDemoAlice", "ChatDemoBob"))
+        ).count() == 0

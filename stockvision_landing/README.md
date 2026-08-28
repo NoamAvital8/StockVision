@@ -42,6 +42,11 @@ The project is for research and learning. Its output is not investment advice.
 - Forum notifications: a direct post comment notifies only the post author; a
   reply notifies only the immediate parent-comment author. Self-notifications
   are suppressed.
+- Authenticated personal area with total received likes/dislikes, separate
+  authored-post and authored-comment tabs, and owner-only reaction-detail
+  pages reached from each item's like/dislike count. These pages show current
+  reactor usernames; retained reactions from deleted accounts use the exact
+  anonymous label `משתמש שנמחק`.
 - Private one-to-one chat between authenticated users, with participant-only
   history and media access, incremental no-refresh polling, unread badges and
   in-page notices, and Web Push for subscribed recipients. A message requires
@@ -168,6 +173,11 @@ HOME_MARKET_CACHE_TTL_SECONDS=300
 
 # Add disabled demonstration users and public activity only to an empty forum.
 FORUM_COLD_SEED_ENABLED=1
+
+# Optional local/private chat demo. Never enable this in production. Choose a
+# password that satisfies the normal policy; there is no checked-in default.
+CHAT_DEMO_SEED_ENABLED=1
+CHAT_DEMO_PASSWORD=replace-with-a-strong-local-demo-password
 ```
 
 For Gmail, `SMTP_PASSWORD` must be an app password, not the normal account
@@ -222,6 +232,20 @@ database invariant and is deliberately not loosened through environment
 configuration. Chat uses the project's existing Flask, SQLAlchemy,
 Pillow/PyAV, Flask-Limiter and Web Push dependencies, so no requirements-file
 change was needed.
+
+To test private chat without manually registering two accounts, enable the two
+`CHAT_DEMO_*` values above before starting the web service. Cold startup creates
+two verified, login-capable accounts only when neither reserved identity exists:
+
+- `chat-demo-alice@example.invalid` (`ChatDemoAlice`)
+- `chat-demo-bob@example.invalid` (`ChatDemoBob`)
+
+Both use the operator-selected `CHAT_DEMO_PASSWORD`. Log in as Alice in one
+browser/profile and Bob in another, open `צ׳אט`, search for the other username,
+and send a message. Startup is idempotent and never resets an existing demo
+password. A weak/missing password, partial account set, or username/email
+collision fails closed. Disable `CHAT_DEMO_SEED_ENABLED` after the local demo;
+the Compose default is `0`, including the Azure definition.
 
 The UI includes the standard mobile viewport declaration and responsive
 breakpoints for wide desktop, tablet, and narrow phone layouts. Navigation,
@@ -332,6 +356,12 @@ earlier forum-only marker receive the two support examples once by deterministic
 idempotency key. No email is sent for seeded reports. Tokens, notification
 events, subscriptions, private conversations, and direct messages are never
 copied or generated.
+
+Separately, `CHAT_DEMO_SEED_ENABLED=1` may create the two verified accounts
+documented above for an intentional local/private chat check. This opt-in path
+requires an external strong password and never creates a conversation or
+message by itself. It is disabled by default and must stay disabled for public
+deployment.
 
 Startup includes the currently required notification schema upgrade. It adds
 delivery and observation fields and replaces the old duplicate constraint with
@@ -555,17 +585,25 @@ both the rendered page and server configuration.
   of the immediate parent comment. The post author is not notified merely
   because someone replies inside another participant's thread.
 
-The personal area intentionally shows aggregate received-like/dislike numbers,
-not reactor identities. An empty runtime forum is cold-seeded once with disabled
-demonstration profiles, posts, comments, likes, and dislikes. The same seed adds
-two open support reports about a stock missing from search; disabled demo
-identities own them and the reports are never emailed. Private direct messaging
-is implemented separately below.
+The personal area shows aggregate received-like/dislike numbers and separate
+tabs for the user's authored posts and comments. On each item—and on the normal
+forum page when the signed-in viewer owns that post/comment—the displayed like
+and dislike counts link to a dedicated page that only the content owner can open.
+The page lists the current reacting usernames, updates immediately when a
+reaction is toggled off, and renders a retained reaction from a deleted account
+as `משתמש שנמחק`. Requests for another author's item return HTTP 404 so the
+private list is not disclosed. An empty runtime forum is cold-seeded once with
+disabled demonstration profiles, posts, comments, likes, and dislikes. The same
+seed adds two open support reports about a stock missing from search; disabled
+demo identities own them and the reports are never emailed. Private direct
+messaging is implemented separately below.
 
 When an account is deleted, its discussions and comments are not removed. Their
 nullable author foreign keys use `ON DELETE SET NULL`, and the templates render
 `משתמש שנמחק`. Likes and dislikes also remain with nullable ownership, so the
-historical counts are preserved without retaining the former identity.
+historical counts are preserved without retaining the former identity. On an
+owned item's reaction-detail page, each such row is therefore shown only as
+`משתמש שנמחק`, never with the former username or email.
 
 ### Post and comment media uploads
 
@@ -812,8 +850,9 @@ The suite covers unit, integration, real-HTTP system/E2E, concurrency/load,
 security, account email/deletion, schema migration and anonymous support
 and forum/reaction retention, notification delivery/retry, threshold-derived
 BUY transitions, cross-strategy score ordering, stock-removal rollback,
-threaded forum behavior, bounded MP4 decoding and optional ClamAV protocol
-handling, administrator moderation, participant-only direct messaging,
+threaded forum behavior, owner-only live reaction lists for posts/comments,
+reaction removal and deleted-user anonymization, bounded MP4 decoding and
+optional ClamAV protocol handling, administrator moderation, participant-only direct messaging,
 incremental polling/unread state, chat media and send quotas, IP/identity
 limits, trusted-proxy policy, server-validated Turnstile registration, and
 container architecture. Market data, SMTP, Web Push, Cloudflare, and ClamAV are
