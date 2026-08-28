@@ -27,6 +27,11 @@ def test_production_compose_preserves_three_service_private_boundary():
     assert "internal: true" in compose
     assert 'HTTPS_SECURITY_ENABLED: ${HTTPS_SECURITY_ENABLED:-1}' in compose
     assert 'TRUSTED_PROXY_HOPS: ${TRUSTED_PROXY_HOPS:-1}' in compose
+    assert 'MARKET_NEWS_ENABLED: ${MARKET_NEWS_ENABLED:-1}' in compose
+    assert (
+        'MARKET_NEWS_CACHE_TTL_SECONDS: '
+        '${MARKET_NEWS_CACHE_TTL_SECONDS:-600}' in compose
+    )
     assert compose.count("source: prediction-state") == 2
     assert compose.count("read_only: true") == 1
 

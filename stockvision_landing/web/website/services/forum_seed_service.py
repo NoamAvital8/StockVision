@@ -1,4 +1,4 @@
-"""Create safe, non-login demonstration content for an empty forum.
+"""Create safe, non-login demonstration forum and support content.
 
 The distributable SQLite catalog intentionally contains no user/forum rows.
 Cold-start content is therefore created in the runtime database only, with
@@ -9,7 +9,7 @@ and do not appear in verified-user private-chat discovery.
 
 from __future__ import annotations
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
@@ -21,11 +21,29 @@ from ..forum_models import (
     ForumPostDislike,
     ForumPostLike,
 )
-from ..models import User, utc_now
+from ..models import BugReport, User, utc_now
 
 
 DEMO_PROFILE_PREFIX = "StockVisionDemo"
 DISABLED_PASSWORD_HASH = "!stockvision-demonstration-account-disabled!"
+DEMO_BUG_REPORTS = (
+    (
+        0,
+        "stockvision-demo-missing-symbol-search",
+        "I could not find the stock I was looking for in the stock search. "
+        "Please check whether its symbol can be added.",
+        "/stocks",
+        timedelta(hours=16),
+    ),
+    (
+        1,
+        "stockvision-demo-missing-watchlist-stock",
+        "The stock I searched for does not appear on the site, so I cannot "
+        "add it to my watchlist.",
+        "/stocks",
+        timedelta(hours=8),
+    ),
+)
 
 
 class ForumSeedError(RuntimeError):
@@ -33,20 +51,25 @@ class ForumSeedError(RuntimeError):
 
 
 def seed_forum_if_empty() -> bool:
-    """Seed deterministic public discussions once when the forum is empty.
+    """Seed deterministic public discussions and two support reports once.
 
     Existing posts always win: the function never overwrites or supplements a
     community that already has content. A reserved demo-profile username is
     also a permanent marker, preventing deleted sample posts from reappearing
     on a later restart.
 
+    Existing demonstration profiles from the earlier forum-only seed receive
+    the two support reports as an idempotent backfill. The return value still
+    describes whether the forum itself was created in this call.
+
     :return: ``True`` when three profiles and sample discussions were created;
-        ``False`` when content or the permanent marker already existed.
+        ``False`` when forum content or the permanent marker already existed.
     :raises ForumSeedError: If the database rejects the atomic seed transaction.
     """
-    if ForumPost.query.first() is not None:
-        return False
-    if User.query.filter(User.username.like(f"{DEMO_PROFILE_PREFIX}%")).first():
+    existing_profiles = _demo_profiles()
+    if ForumPost.query.first() is not None or existing_profiles:
+        if existing_profiles:
+            _backfill_demo_bug_reports(existing_profiles)
         return False
 
     moment = utc_now()
@@ -116,6 +139,7 @@ def seed_forum_if_empty() -> bool:
         ]
         db.session.add_all(comments)
         db.session.flush()
+        _add_missing_demo_bug_reports(profiles, moment)
         db.session.add_all(
             [
                 ForumPostLike(user_id=profiles[1].id, post_id=posts[0].id),
@@ -142,3 +166,70 @@ def seed_forum_if_empty() -> bool:
             "The forum demonstration content could not be stored."
         ) from exc
     return True
+
+
+def _demo_profiles() -> list[User]:
+    """Return reserved disabled profiles in deterministic username order."""
+    return (
+        User.query.filter(User.username.like(f"{DEMO_PROFILE_PREFIX}%"))
+        .order_by(User.username.asc())
+        .all()
+    )
+
+
+def _add_missing_demo_bug_reports(
+    profiles: list[User],
+    moment: datetime,
+) -> int:
+    """Stage any missing deterministic demo reports without sending email."""
+    if len(profiles) < 2:
+        return 0
+    keys = tuple(definition[1] for definition in DEMO_BUG_REPORTS)
+    existing_keys = {
+        key
+        for (key,) in db.session.query(BugReport.idempotency_key)
+        .filter(BugReport.idempotency_key.in_(keys))
+        .all()
+    }
+    added = 0
+    for profile_index, key, description, page_url, age in DEMO_BUG_REPORTS:
+        if key in existing_keys:
+            continue
+        db.session.add(
+            BugReport(
+                user_id=profiles[profile_index].id,
+                idempotency_key=key,
+                description=description,
+                page_url=page_url,
+                user_agent="StockVision cold seed",
+                delivery_status="demo_seeded",
+                fixed=None,
+                created_at=moment - age,
+            )
+        )
+        added += 1
+    return added
+
+
+def _backfill_demo_bug_reports(profiles: list[User]) -> None:
+    """Add support examples to databases created by the forum-only seed."""
+    try:
+        if _add_missing_demo_bug_reports(profiles, utc_now()) == 0:
+            return
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        keys = tuple(definition[1] for definition in DEMO_BUG_REPORTS)
+        if (
+            BugReport.query.filter(BugReport.idempotency_key.in_(keys)).count()
+            == len(keys)
+        ):
+            return
+        raise ForumSeedError(
+            "The demonstration support-report backfill conflicted."
+        ) from None
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        raise ForumSeedError(
+            "The demonstration support reports could not be stored."
+        ) from exc

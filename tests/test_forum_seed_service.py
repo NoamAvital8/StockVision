@@ -15,7 +15,7 @@ from website.forum_models import (
     ForumPostDislike,
     ForumPostLike,
 )
-from website.models import User
+from website.models import BugReport, User
 from website.services import forum_seed_service
 
 from .helpers import create_user
@@ -52,6 +52,14 @@ def test_cold_seed_is_safe_complete_and_idempotent(app: Flask) -> None:
         assert ForumPostDislike.query.count() == 1
         assert ForumCommentLike.query.count() == 1
         assert ForumCommentDislike.query.count() == 0
+        reports = BugReport.query.order_by(BugReport.created_at.asc()).all()
+        assert len(reports) == 2
+        assert all(report.user in profiles for report in reports)
+        assert all(report.fixed is None for report in reports)
+        assert all(report.delivery_status == "demo_seeded" for report in reports)
+        assert all(report.delivered_at is None for report in reports)
+        assert "could not find the stock" in reports[0].description
+        assert "does not appear on the site" in reports[1].description
         assert all(post.author in profiles for post in ForumPost.query.all())
         assert all(
             comment.author in profiles for comment in ForumComment.query.all()
@@ -74,6 +82,7 @@ def test_enabled_cold_seed_runs_during_application_startup() -> None:
         assert len(_demo_profiles()) == 3
         assert ForumPost.query.count() == 3
         assert ForumComment.query.count() == 3
+        assert BugReport.query.count() == 2
 
 
 def test_existing_forum_content_is_never_supplemented(
@@ -94,6 +103,7 @@ def test_existing_forum_content_is_never_supplemented(
         assert forum_seed_service.seed_forum_if_empty() is False
         assert ForumPost.query.count() == 1
         assert _demo_profiles() == []
+        assert BugReport.query.count() == 0
 
 
 def test_demo_marker_prevents_deleted_examples_from_reappearing(app: Flask) -> None:
@@ -108,6 +118,20 @@ def test_demo_marker_prevents_deleted_examples_from_reappearing(app: Flask) -> N
         assert len(_demo_profiles()) == 3
         assert forum_seed_service.seed_forum_if_empty() is False
         assert ForumPost.query.count() == 0
+        assert BugReport.query.count() == 2
+
+
+def test_existing_forum_seed_receives_bug_report_backfill_once(app: Flask) -> None:
+    """Upgrade the earlier forum-only demo seed without duplicating reports."""
+    with app.app_context():
+        assert forum_seed_service.seed_forum_if_empty() is True
+        BugReport.query.delete()
+        db.session.commit()
+
+        assert forum_seed_service.seed_forum_if_empty() is False
+        assert BugReport.query.count() == 2
+        assert forum_seed_service.seed_forum_if_empty() is False
+        assert BugReport.query.count() == 2
 
 
 def test_cold_seed_rolls_back_every_row_when_commit_fails(
@@ -126,3 +150,4 @@ def test_cold_seed_rolls_back_every_row_when_commit_fails(
         assert _demo_profiles() == []
         assert ForumPost.query.count() == 0
         assert ForumComment.query.count() == 0
+        assert BugReport.query.count() == 0

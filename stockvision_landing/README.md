@@ -236,6 +236,13 @@ homepage market-index cards. Support tables become labelled stacked rows below
 700 px so report text and action buttons
 remain usable.
 
+News refresh is request-driven. The first visit to `/market-overview` after
+`MARKET_NEWS_CACHE_TTL_SECONDS` expires asks Yahoo Finance for new headlines;
+the default interval is 600 seconds. There is no background polling when nobody
+opens the page. A failed provider refresh is retried after 60 seconds on a later
+request, while the last real headlines may be shown as stale for at most six
+hours. The Compose files pass both news settings through to the web container.
+
 ## Run and stop with PowerShell
 
 Run all three services from the repository root:
@@ -307,12 +314,15 @@ to avoid duplicate provider batches.
 PostgreSQL starts with a health check. On an empty database the web process
 creates the schema, imports public catalog data from the bundled SQLite seed,
 and cold-seeds three disabled demonstration profiles with example forum posts,
-comments, likes, and dislikes. These profiles use reserved `.invalid` email
-addresses, remain unverified, have unusable password hashes, and cannot appear
-in private-chat discovery. The runtime seed runs only when the forum has no
-posts, while a permanent profile marker prevents deleted examples from
-reappearing. Tokens, notification events, subscriptions, private conversations,
-and direct messages are never copied or generated.
+comments, likes, dislikes, and two open support reports about a missing stock.
+These profiles use reserved `.invalid` email addresses, remain unverified, have
+unusable password hashes, and cannot appear in private-chat discovery. Forum
+content is created only when the forum has no posts, while a permanent profile
+marker prevents deleted examples from reappearing. Existing databases with the
+earlier forum-only marker receive the two support examples once by deterministic
+idempotency key. No email is sent for seeded reports. Tokens, notification
+events, subscriptions, private conversations, and direct messages are never
+copied or generated.
 
 Startup includes the currently required notification schema upgrade. It adds
 delivery and observation fields and replaces the old duplicate constraint with
@@ -532,8 +542,10 @@ both the rendered page and server configuration.
 
 The personal area intentionally shows aggregate received-like/dislike numbers,
 not reactor identities. An empty runtime forum is cold-seeded once with disabled
-demonstration profiles, posts, comments, likes, and dislikes. Private direct
-messaging is implemented separately below.
+demonstration profiles, posts, comments, likes, and dislikes. The same seed adds
+two open support reports about a stock missing from search; disabled demo
+identities own them and the reports are never emailed. Private direct messaging
+is implemented separately below.
 
 When an account is deleted, its discussions and comments are not removed. Their
 nullable author foreign keys use `ON DELETE SET NULL`, and the templates render

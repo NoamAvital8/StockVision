@@ -102,6 +102,43 @@ def test_market_news_download_sorts_newest_item_first(monkeypatch) -> None:
     )
 
 
+def test_market_news_refreshes_on_first_request_after_ttl(app, monkeypatch) -> None:
+    """Keep the ten-minute cache request-driven and refresh at its boundary."""
+    clock = [100.0]
+    downloads: list[float] = []
+
+    def fake_download() -> list[dict[str, object]]:
+        downloads.append(clock[0])
+        return [
+            {
+                "title": f"Headline fetched at {clock[0]}",
+                "summary": "",
+                "publisher": "Provider",
+                "url": "https://finance.yahoo.com/news/item",
+                "published_at": datetime.now(timezone.utc),
+            }
+        ]
+
+    market_content_service.clear_market_news_cache()
+    monkeypatch.setattr(market_content_service.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(market_content_service, "_download_market_news", fake_download)
+    try:
+        with app.app_context():
+            app.config["MARKET_NEWS_CACHE_TTL_SECONDS"] = "600"
+            first = market_content_service.get_market_news_snapshot()
+            clock[0] = 699.0
+            cached = market_content_service.get_market_news_snapshot()
+            clock[0] = 700.0
+            refreshed = market_content_service.get_market_news_snapshot()
+    finally:
+        market_content_service.clear_market_news_cache()
+
+    assert downloads == [100.0, 700.0]
+    assert first["cache_hit"] is False
+    assert cached["cache_hit"] is True
+    assert refreshed["cache_hit"] is False
+
+
 def test_market_news_template_and_css_use_feed_layout() -> None:
     """Render news as a full-width feed rather than a card grid."""
     template = TEMPLATE_PATH.read_text(encoding="utf-8")

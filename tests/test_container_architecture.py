@@ -76,6 +76,11 @@ def test_compose_declares_three_service_roles_and_one_published_port():
     assert "TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}" in compose
     assert "TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}" in compose
     assert "HOME_MARKET_DATA_ENABLED: ${HOME_MARKET_DATA_ENABLED:-1}" in compose
+    assert "MARKET_NEWS_ENABLED: ${MARKET_NEWS_ENABLED:-1}" in compose
+    assert (
+        "MARKET_NEWS_CACHE_TTL_SECONDS: "
+        "${MARKET_NEWS_CACHE_TTL_SECONDS:-600}" in compose
+    )
     assert "FORUM_VIDEO_MAX_BYTES: ${FORUM_VIDEO_MAX_BYTES:-1048576}" in compose
     assert "CHAT_IMAGE_MAX_BYTES: ${CHAT_IMAGE_MAX_BYTES:-1048576}" in compose
     assert "CHAT_VIDEO_MAX_BYTES: ${CHAT_VIDEO_MAX_BYTES:-1048576}" in compose
