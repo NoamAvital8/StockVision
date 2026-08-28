@@ -24,8 +24,9 @@ def seed_chat_demo_users(password: object) -> int:
     """Create two verified chat-demo accounts with one configured password.
 
     This seed is intended only for an explicitly enabled local/demo runtime.
-    The password has no checked-in default and must satisfy the same policy as
-    a registered account. Existing exact demo accounts are left untouched so
+    Local Compose may supply a documented demo-only default; any supplied
+    password must satisfy the same policy as a registered account. Existing
+    exact demo accounts are left untouched so
     startup never silently resets a password. Any partial username/email
     collision fails closed instead of taking over an ordinary account.
 

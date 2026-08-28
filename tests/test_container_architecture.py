@@ -85,8 +85,11 @@ def test_compose_declares_three_service_roles_and_one_published_port():
     assert "FORUM_VIDEO_MAX_BYTES: ${FORUM_VIDEO_MAX_BYTES:-1048576}" in compose
     assert "CHAT_IMAGE_MAX_BYTES: ${CHAT_IMAGE_MAX_BYTES:-1048576}" in compose
     assert "CHAT_VIDEO_MAX_BYTES: ${CHAT_VIDEO_MAX_BYTES:-1048576}" in compose
-    assert "CHAT_DEMO_SEED_ENABLED: ${CHAT_DEMO_SEED_ENABLED:-0}" in compose
-    assert "CHAT_DEMO_PASSWORD: ${CHAT_DEMO_PASSWORD:-}" in compose
+    assert "CHAT_DEMO_SEED_ENABLED: ${CHAT_DEMO_SEED_ENABLED:-1}" in compose
+    assert (
+        "CHAT_DEMO_PASSWORD: "
+        "${CHAT_DEMO_PASSWORD:-StockVisionChatDemo2026!}" in compose
+    )
     assert (
         "FORUM_VIDEO_PROBE_TIMEOUT_SECONDS: "
         "${FORUM_VIDEO_PROBE_TIMEOUT_SECONDS:-5}" in compose

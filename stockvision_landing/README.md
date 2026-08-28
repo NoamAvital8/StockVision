@@ -174,10 +174,10 @@ HOME_MARKET_CACHE_TTL_SECONDS=300
 # Add disabled demonstration users and public activity only to an empty forum.
 FORUM_COLD_SEED_ENABLED=1
 
-# Optional local/private chat demo. Never enable this in production. Choose a
-# password that satisfies the normal policy; there is no checked-in default.
+# Local/private Docker chat demo. These are public demo-only credentials;
+# never reuse this password in production.
 CHAT_DEMO_SEED_ENABLED=1
-CHAT_DEMO_PASSWORD=replace-with-a-strong-local-demo-password
+CHAT_DEMO_PASSWORD=StockVisionChatDemo2026!
 ```
 
 For Gmail, `SMTP_PASSWORD` must be an app password, not the normal account
@@ -240,12 +240,12 @@ two verified, login-capable accounts only when neither reserved identity exists:
 - `chat-demo-alice@example.invalid` (`ChatDemoAlice`)
 - `chat-demo-bob@example.invalid` (`ChatDemoBob`)
 
-Both use the operator-selected `CHAT_DEMO_PASSWORD`. Log in as Alice in one
+Both use `StockVisionChatDemo2026!` by default. Log in as Alice in one
 browser/profile and Bob in another, open `צ׳אט`, search for the other username,
 and send a message. Startup is idempotent and never resets an existing demo
 password. A weak/missing password, partial account set, or username/email
-collision fails closed. Disable `CHAT_DEMO_SEED_ENABLED` after the local demo;
-the Compose default is `0`, including the Azure definition.
+collision fails closed. Local Compose enables these demo accounts by default;
+the Azure production definition remains disabled by default.
 
 The UI includes the standard mobile viewport declaration and responsive
 breakpoints for wide desktop, tablet, and narrow phone layouts. Navigation,
@@ -358,10 +358,10 @@ events, subscriptions, private conversations, and direct messages are never
 copied or generated.
 
 Separately, `CHAT_DEMO_SEED_ENABLED=1` may create the two verified accounts
-documented above for an intentional local/private chat check. This opt-in path
-requires an external strong password and never creates a conversation or
-message by itself. It is disabled by default and must stay disabled for public
-deployment.
+documented above for an intentional local/private chat check. Local Compose
+supplies the documented demo-only password and never creates a conversation or
+message by itself. Azure remains disabled by default; do not reuse these public
+demo credentials for production deployment.
 
 Startup includes the currently required notification schema upgrade. It adds
 delivery and observation fields and replaces the old duplicate constraint with
