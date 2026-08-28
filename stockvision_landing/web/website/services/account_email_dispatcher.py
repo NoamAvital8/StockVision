@@ -8,6 +8,7 @@ from queue import Empty, Full, Queue
 from threading import Lock, Thread
 
 from flask import Flask
+from sqlalchemy.exc import SQLAlchemyError
 
 from .. import db
 from ..models import AccountToken, User
@@ -99,6 +100,7 @@ class AccountEmailDispatcher:
         self._accepting = True
         self._stop_enqueued = False
         self._cleanup_registered = False
+        self._database_outage_logged = False
 
     @property
     def pending_count(self) -> int:
@@ -282,10 +284,26 @@ class AccountEmailDispatcher:
                     raise TypeError("Account email queue contained an invalid item.")
                 try:
                     self._process_request(item)
+                except SQLAlchemyError as exc:
+                    with self._app.app_context():
+                        db.session.rollback()
+                    if not self._database_outage_logged:
+                        self._app.logger.warning(
+                            "Account email worker paused while the database "
+                            "is unavailable: %s",
+                            exc.__class__.__name__,
+                        )
+                        self._database_outage_logged = True
                 except Exception:
                     self._app.logger.exception(
                         "Unexpected account email worker failure."
                     )
+                else:
+                    if self._database_outage_logged:
+                        self._app.logger.info(
+                            "Account email worker resumed after database recovery."
+                        )
+                        self._database_outage_logged = False
             finally:
                 self._queue.task_done()
 

@@ -285,6 +285,15 @@ forum/chat video-scanner state, and the configured prediction state. An
 unconfigured scanner is reported as optional unless scanning is explicitly
 required.
 
+Database connectivity failures are treated as dependency outages, not generic
+application crashes. PostgreSQL connections use `pool_pre_ping` and a bounded
+`DB_CONNECT_TIMEOUT_SECONDS` value, defaulting to 2 seconds in Compose, so a
+stopped local database fails quickly enough for health checks and user-facing
+routes to return a controlled HTTP 503 with `Retry-After: 5`. Expected outage
+paths in the background email/notification workers log one warning for the
+outage and one recovery message, while unexpected exceptions still keep full
+diagnostics.
+
 ## Real homepage market data
 
 The landing page requests one allowlisted Yahoo Finance batch for AAPL,
@@ -902,7 +911,9 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
 - The classifier upload API accepts only a multipart file field named `file`
   whose declared MIME and decoded bytes are PNG or JPEG. Empty uploads, missing
   or wrong field names, text bytes, unsupported declared MIME types, and GIF
-  bytes disguised as PNG/JPEG are rejected before any score is returned.
+  bytes disguised as PNG/JPEG are rejected before any score is returned. Images
+  are also capped at 40,000,000 pixels and 8,192 pixels on either side, so tiny
+  files that declare huge dimensions fail closed before scoring.
 - Production images are identified by a full Git commit SHA. Do not deploy the
   mutable `main` tag manually; it exists only as a convenient registry pointer.
 - Keep the GitHub `production` environment approval and pinned SSH host key in

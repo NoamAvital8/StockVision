@@ -5,6 +5,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/workspace \
     STOCKVISION_PROJECT_ROOT=/workspace \
     STOCKDATA_DIR=/workspace/stockdata \
+    YFINANCE_CACHE_DIR=/app/yfinance-cache \
     PIP_DEFAULT_TIMEOUT=300 \
     PIP_RETRIES=10 \
     PIP_RESUME_RETRIES=20
@@ -24,7 +25,7 @@ ARG APP_GID=10001
 RUN groupadd --system --gid "${APP_GID}" stockvision \
     && useradd --system --uid "${APP_UID}" --gid stockvision \
         --create-home stockvision \
-    && mkdir -p /app/instance /app/prediction-state /workspace/stockdata \
+    && mkdir -p /app/instance /app/prediction-state /app/yfinance-cache /workspace/stockdata \
     && chown -R stockvision:stockvision /app /workspace
 
 COPY --chown=stockvision:stockvision stockvision_landing/web/main.py ./main.py

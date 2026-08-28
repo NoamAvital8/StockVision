@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from flask import Flask
 from flask.testing import FlaskClient
+from sqlalchemy.exc import OperationalError
 
 from .helpers import create_user, login_as
 
@@ -101,3 +102,43 @@ def test_json_client_receives_a_structured_429_envelope(app: Flask) -> None:
     assert "Retry-After" in limited.headers
     payload = limited.get_json()
     assert payload["error"] == "too_many_requests"
+
+
+def test_database_connectivity_error_returns_controlled_json_503(
+    app: Flask,
+) -> None:
+    """A request-time database outage does not leak SQLAlchemy internals."""
+
+    @app.get("/_test/database-down-json")
+    def database_down_json():
+        raise OperationalError("SELECT 1", {}, RuntimeError("database down"))
+
+    response = app.test_client().get(
+        "/_test/database-down-json",
+        headers={"Accept": "application/json"},
+    )
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "5"
+    assert response.get_json() == {
+        "error": "service_unavailable",
+        "message": "A required database dependency is unavailable.",
+    }
+
+
+def test_database_connectivity_error_returns_controlled_html_503(
+    app: Flask,
+) -> None:
+    """Browser clients get the shared Hebrew outage page."""
+
+    @app.get("/_test/database-down-html")
+    def database_down_html():
+        raise OperationalError("SELECT 1", {}, RuntimeError("database down"))
+
+    response = app.test_client().get("/_test/database-down-html")
+    html = response.get_data(as_text=True)
+
+    assert response.status_code == 503
+    assert response.headers["Retry-After"] == "5"
+    assert "השירות אינו זמין" in html
+    assert "OperationalError" not in html

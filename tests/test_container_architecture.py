@@ -75,6 +75,7 @@ def test_compose_declares_three_service_roles_and_one_published_port():
     assert "TURNSTILE_TEST_MODE: ${TURNSTILE_TEST_MODE:-0}" in compose
     assert "TURNSTILE_SITE_KEY: ${TURNSTILE_SITE_KEY:-}" in compose
     assert "TURNSTILE_SECRET_KEY: ${TURNSTILE_SECRET_KEY:-}" in compose
+    assert "DB_CONNECT_TIMEOUT_SECONDS: ${DB_CONNECT_TIMEOUT_SECONDS:-2}" in compose
     assert "HOME_MARKET_DATA_ENABLED: ${HOME_MARKET_DATA_ENABLED:-1}" in compose
     assert "MARKET_NEWS_ENABLED: ${MARKET_NEWS_ENABLED:-1}" in compose
     assert (
@@ -94,6 +95,7 @@ def test_compose_declares_three_service_roles_and_one_published_port():
         "${FORUM_VIDEO_VIRUS_SCAN_REQUIRED:-0}" in compose
     )
     assert "STOCKVISION_SERVICE_ROLE: prediction" in compose
+    assert "YFINANCE_CACHE_DIR: /app/yfinance-cache" in compose
     assert "internal: true" in compose
 
 

@@ -11,6 +11,7 @@ from typing import Any
 
 from flask import Flask
 from sqlalchemy import and_, or_
+from sqlalchemy.exc import SQLAlchemyError
 
 from .. import db
 from ..models import NotificationDelivery, PushSubscription, utc_now
@@ -49,6 +50,7 @@ class NotificationDispatcher:
         self._lifecycle_lock = Lock()
         self._thread: Thread | None = None
         self._cleanup_registered = False
+        self._database_outage_logged = False
 
     @property
     def is_running(self) -> bool:
@@ -89,9 +91,26 @@ class NotificationDispatcher:
         while not self._stop_event.is_set():
             try:
                 processed = self.run_one()
+            except SQLAlchemyError as exc:
+                with self._app.app_context():
+                    db.session.rollback()
+                if not self._database_outage_logged:
+                    self._app.logger.warning(
+                        "Notification dispatcher paused while the database "
+                        "is unavailable: %s",
+                        exc.__class__.__name__,
+                    )
+                    self._database_outage_logged = True
+                processed = False
             except Exception:
                 self._app.logger.exception("Unexpected notification dispatcher failure")
                 processed = False
+            else:
+                if self._database_outage_logged:
+                    self._app.logger.info(
+                        "Notification dispatcher resumed after database recovery."
+                    )
+                    self._database_outage_logged = False
             if not processed:
                 self._stop_event.wait(self._poll_seconds)
 

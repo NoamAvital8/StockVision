@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from website import db
 from website.models import NotificationDelivery, PushSubscription, utc_now
 from website.services import notification_service
@@ -138,3 +140,27 @@ def test_stale_processing_claim_is_recovered(app, monkeypatch) -> None:
     assert dispatcher.run_one()
     with app.app_context():
         assert NotificationDelivery.query.one().status == "delivered"
+
+
+def test_dispatcher_logs_database_outage_once_and_recovery(app, caplog, monkeypatch) -> None:
+    """Expected DB outages avoid repeated tracebacks and announce recovery."""
+    dispatcher = NotificationDispatcher(app, poll_seconds=0.01)
+    attempts = 0
+
+    def run_one() -> bool:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= 2:
+            raise SQLAlchemyError("database down")
+        dispatcher._stop_event.set()
+        return False
+
+    monkeypatch.setattr(dispatcher, "run_one", run_one)
+
+    with caplog.at_level("INFO"):
+        dispatcher._worker_loop()
+
+    messages = [record.getMessage() for record in caplog.records]
+    assert sum("Notification dispatcher paused" in message for message in messages) == 1
+    assert any("Notification dispatcher resumed" in message for message in messages)
+    assert not any("Unexpected notification dispatcher failure" in message for message in messages)

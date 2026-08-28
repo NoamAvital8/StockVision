@@ -4,6 +4,34 @@ Date: 27 August 2026
 
 Baseline: verified `main` release candidate before commit and push
 
+## Remediation Verification Results
+
+Focused remediation checks were run on 28 August 2026:
+
+```text
+python -m pytest -q tests/test_classifier_api.py tests/test_error_handling.py tests/test_health_endpoints.py tests/test_notification_dispatcher.py tests/test_container_architecture.py
+49 passed in 10.71s
+```
+
+The local Docker/PostgreSQL stack was rebuilt with
+`docker compose up --build -d --wait` and all three containers reached healthy
+state. Live HTTP checks confirmed `/status` returned 200 while PostgreSQL was
+available, a normal PNG classifier upload returned 200, and the prior abusive
+9000x9000, 10000x10000, 50000x1 and 1x50000 PNG classifier uploads now return
+HTTP 413. Stopping PostgreSQL produced a controlled `/status` HTTP 503 and the
+stack recovered to `/status` HTTP 200 after the database restarted.
+
+The first `/status` probe after stopping PostgreSQL still took about 3.3
+seconds in Docker because the stopped service name is resolved by Docker's
+internal DNS before the Postgres client timeout can apply. The checked-in
+`DB_CONNECT_TIMEOUT_SECONDS=2` setting prevents longer TCP connection hangs,
+but it does not remove Docker's resolver floor for a stopped service name.
+
+Fresh prediction-worker logs no longer show the yfinance TzCache directory
+warning after the writable `/app/yfinance-cache` configuration. The remaining
+worker startup warning is the pre-existing `SECRET_KEY` warning for the
+prediction role.
+
 ## Automated Verification Results
 
 The complete local suite was run after the final source changes. The focused
@@ -95,11 +123,12 @@ recorded separately and does not stand in for the current chat checks.
 | Israel-local presentation | UTC-at-rest conversion plus Israel-local HTML, ISO and chart-label rendering across support, notifications, forum and stock pages, including daylight-saving boundaries | Pass |
 | Real homepage market data | Single coalesced Yahoo batch, allow-listed instruments, date-only trading labels, real indicators/latest-day volume, age-validated model score, source-age checks, TTL cache, partial/unavailable/stale states, and assertions that legacy mock constants never render | Pass |
 | Responsive home/support UI | Visitor-only registration CTA, centered signed-out home tab with right-side login/register actions, signed-in hamburger navigation without the how-it-works tab and with a red account-deletion entry, prominent unique-features heading, dynamic market cards, standalone-title news-only `חדשות` page, mobile viewport/breakpoints, and layout tests | Pass |
-| TA image-classifier API | Exact checklist coverage for valid PNG response shape/score range, success/failure counters, text disguised as upload, empty file, wrong file field, invalid declared MIME, and real GIF bytes disguised as PNG | Pass (focused regression) |
+| TA image-classifier API | Exact checklist coverage for valid PNG/JPEG response shape/score range, success/failure counters, text disguised as upload, empty file, wrong file field, invalid declared MIME, real GIF bytes disguised as PNG, malformed images, and excessive pixel/side-length geometry including 9000x9000, 10000x10000, 50000x1 and 1x50000 PNG files | Pass (focused regression) |
 | Legacy database upgrade | Old notification constraints retain the newest direction; support/forum ownership becomes nullable/SET NULL; reaction tables gain surrogate IDs and nullable owners without losing counts; forum posts and comments gain optional image/video columns plus single-media invariants; chat adds canonical participant pairs, bounded messages, unread indexes, a send ledger and cascading private ownership | Pass locally; current schema also bootstrapped successfully on PostgreSQL Compose |
 | IP and identity rate limiting | Authentication uses IP plus normalized HMAC-pseudonymized email/username keys; authenticated forum/chat state changes use user plus IP scopes; base chat sends use 30/minute and 100/hour per user plus 150/minute and 500/hour per IP, attachments add 10/hour per user and 50/hour per IP, and polling has separate higher read budgets; tests cover address rotation, multiple users behind one address and non-disclosure of raw PII | Pass (focused regression) |
 | Trusted proxy policy | Zero trusted hops ignores spoofed `X-Forwarded-For`; configured one/two-hop paths select the expected address; invalid values fail startup instead of silently trusting headers | Pass |
-| Three-service boundary | Compose/parser tests assert web, prediction worker, PostgreSQL, one port and one snapshot writer; PyAV remains web-only and optional external ClamAV does not add a fourth required image | Pass |
+| Database outage handling | PostgreSQL connections use bounded connect timeout and pre-ping; request-time database connectivity loss returns controlled HTTP 503 JSON/HTML with `Retry-After`; notification dispatcher logs one expected outage warning and one recovery message instead of repeated tracebacks | Pass (focused regression; live Docker/PostgreSQL recheck returned controlled `/status` 503 and recovered to 200) |
+| Three-service boundary | Compose/parser tests assert web, prediction worker, PostgreSQL, DB timeout environment, yfinance cache location, one port and one snapshot writer; PyAV remains web-only and optional external ClamAV does not add a fourth required image | Pass |
 | Existing auth/email/admin/watchlist/prediction behavior | Complete local regression suite plus affected focused runs | Pass |
 
 ## Operational Smoke Evidence

@@ -2,6 +2,7 @@ name: stockvision
 
 x-database-environment: &database-environment
   DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-stockvision}:${POSTGRES_PASSWORD:-stockvision-local-only}@database:5432/${POSTGRES_DB:-stockvision}
+  DB_CONNECT_TIMEOUT_SECONDS: ${DB_CONNECT_TIMEOUT_SECONDS:-2}
 
 x-service-security: &service-security
   init: true
@@ -85,6 +86,7 @@ services:
       SMTP_TIMEOUT_SECONDS: ${SMTP_TIMEOUT_SECONDS:-20}
       STOCKDATA_DIR: /workspace/stockdata
       STOCKVISION_PROJECT_ROOT: /workspace
+      YFINANCE_CACHE_DIR: /app/yfinance-cache
       LIVE_PREDICTIONS_ENABLED: "0"
       LIVE_PREDICTION_STATE_PATH: /app/prediction-state/live_predictions.json
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
@@ -129,6 +131,7 @@ services:
       LIVE_PREDICTION_TORCH_THREADS: ${LIVE_PREDICTION_TORCH_THREADS:-6}
       LIVE_PREDICTION_YAHOO_THREADS: ${LIVE_PREDICTION_YAHOO_THREADS:-8}
       LIVE_PREDICTION_YAHOO_CHUNK_SIZE: ${LIVE_PREDICTION_YAHOO_CHUNK_SIZE:-50}
+      YFINANCE_CACHE_DIR: /app/yfinance-cache
     volumes:
       - type: volume
         source: prediction-state

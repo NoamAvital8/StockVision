@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 
 import click
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, jsonify, make_response, render_template, request
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_login import LoginManager, current_user
@@ -15,6 +15,7 @@ from flask_wtf.csrf import CSRFProtect
 from dotenv import load_dotenv
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import OperationalError
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.exceptions import HTTPException
 
@@ -133,6 +134,40 @@ def _validated_trusted_proxy_hops(value: object) -> int:
     if hops < 0 or hops > 10:
         raise ValueError("TRUSTED_PROXY_HOPS must be an integer from 0 to 10.")
     return hops
+
+
+def _validated_database_connect_timeout(value: object) -> int:
+    """Return a bounded Postgres connection timeout in seconds."""
+    if isinstance(value, bool):
+        raise ValueError("DB_CONNECT_TIMEOUT_SECONDS must be an integer from 1 to 30.")
+    if isinstance(value, int):
+        timeout = value
+    elif isinstance(value, str):
+        normalized = value.strip()
+        if not normalized.isascii() or not normalized.isdecimal():
+            raise ValueError(
+                "DB_CONNECT_TIMEOUT_SECONDS must be an integer from 1 to 30."
+            )
+        timeout = int(normalized)
+    else:
+        raise ValueError("DB_CONNECT_TIMEOUT_SECONDS must be an integer from 1 to 30.")
+    if timeout < 1 or timeout > 30:
+        raise ValueError("DB_CONNECT_TIMEOUT_SECONDS must be an integer from 1 to 30.")
+    return timeout
+
+
+def _configure_yfinance_cache(app: Flask) -> None:
+    """Point yfinance at an application-owned writable cache directory."""
+    cache_dir = str(app.config.get("YFINANCE_CACHE_DIR", "")).strip()
+    if not cache_dir:
+        return
+    cache_path = Path(cache_dir).expanduser().resolve()
+    cache_path.mkdir(parents=True, exist_ok=True)
+    try:
+        import yfinance as yf
+    except ImportError:
+        return
+    yf.set_tz_cache_location(str(cache_path))
 
 
 def create_app(test_config: dict[str, object] | None = None) -> Flask:
@@ -318,6 +353,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         os.environ.get("BUG_REPORT_EMAIL_TO", "").strip()
         or app.config["SMTP_USERNAME"]
     )
+    app.config["YFINANCE_CACHE_DIR"] = os.environ.get(
+        "YFINANCE_CACHE_DIR",
+        "",
+    ).strip()
     app.config["VAPID_PUBLIC_KEY"] = os.environ.get(
         "VAPID_PUBLIC_KEY",
         "",
@@ -362,6 +401,20 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             )
         if not test_config or "FORUM_COLD_SEED_ENABLED" not in test_config:
             app.config["FORUM_COLD_SEED_ENABLED"] = False
+
+    engine_options = dict(app.config.get("SQLALCHEMY_ENGINE_OPTIONS") or {})
+    engine_options.setdefault("pool_pre_ping", True)
+    if str(app.config["SQLALCHEMY_DATABASE_URI"]).startswith("postgresql"):
+        connect_args = dict(engine_options.get("connect_args") or {})
+        connect_args.setdefault(
+            "connect_timeout",
+            _validated_database_connect_timeout(
+                os.environ.get("DB_CONNECT_TIMEOUT_SECONDS", "2")
+            ),
+        )
+        engine_options["connect_args"] = connect_args
+    app.config["SQLALCHEMY_ENGINE_OPTIONS"] = engine_options
+    _configure_yfinance_cache(app)
 
     trusted_proxy_hops = _validated_trusted_proxy_hops(
         app.config["TRUSTED_PROXY_HOPS"]
@@ -621,6 +674,38 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             }
         )
         response.status_code = error.code or 500
+        return response
+
+    @app.errorhandler(OperationalError)
+    def handle_database_connectivity_error(error: OperationalError) -> Response:
+        """Return a controlled outage response for transient DB connectivity loss."""
+        db.session.rollback()
+        app.logger.warning(
+            "Database connectivity failed during %s %s: %s",
+            request.method,
+            request.path,
+            error.__class__.__name__,
+        )
+        if _client_prefers_json_error():
+            response = jsonify(
+                {
+                    "error": "service_unavailable",
+                    "message": "A required database dependency is unavailable.",
+                }
+            )
+            response.status_code = 503
+            response.headers["Retry-After"] = "5"
+            return response
+        response = make_response(
+            render_template(
+                "error.html",
+                status_code=503,
+                error_title="השירות אינו זמין",
+                error_message="השירות אינו זמין כרגע. נסו שוב מאוחר יותר.",
+            ),
+            503,
+        )
+        response.headers["Retry-After"] = "5"
         return response
 
     @app.context_processor

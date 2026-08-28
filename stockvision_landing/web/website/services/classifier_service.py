@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import warnings
 from dataclasses import dataclass
 
 from PIL import Image, UnidentifiedImageError
@@ -14,6 +15,8 @@ ALLOWED_MIME_TYPES = {
     "image/jpeg": "JPEG",
     "image/png": "PNG",
 }
+MAX_CLASSIFIER_IMAGE_PIXELS = 40_000_000
+MAX_CLASSIFIER_IMAGE_DIMENSION = 8_192
 
 
 class ClassifierUploadError(ValueError):
@@ -92,10 +95,34 @@ def classify_upload(file_storage: FileStorage | None) -> dict[str, object]:
 def _decoded_image_format(raw_bytes: bytes) -> str:
     """Return Pillow's verified image format for bounded in-memory bytes."""
     try:
-        with Image.open(io.BytesIO(raw_bytes)) as image:
-            image.verify()
-            decoded_format = image.format
-    except (UnidentifiedImageError, OSError) as exc:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(raw_bytes)) as image:
+                width, height = image.size
+                if (
+                    width <= 0
+                    or height <= 0
+                    or width > MAX_CLASSIFIER_IMAGE_DIMENSION
+                    or height > MAX_CLASSIFIER_IMAGE_DIMENSION
+                    or width * height > MAX_CLASSIFIER_IMAGE_PIXELS
+                ):
+                    raise ClassifierUploadError(
+                        "Uploaded image dimensions are too large.",
+                        status_code=413,
+                    )
+                image.verify()
+                decoded_format = image.format
+    except ClassifierUploadError:
+        raise
+    except (Image.DecompressionBombError, Image.DecompressionBombWarning) as exc:
+        raise ClassifierUploadError(
+            "Uploaded image dimensions are too large.",
+            status_code=413,
+        ) from exc
+    except (
+        UnidentifiedImageError,
+        OSError,
+    ) as exc:
         raise ClassifierUploadError(
             "Uploaded file is not a valid PNG or JPEG image.",
             status_code=422,
