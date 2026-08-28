@@ -211,9 +211,10 @@ def test_price_crossing_creates_one_durable_event_and_consumes_rule(app) -> None
     first = datetime(2026, 8, 19, 14, 0)
 
     with app.app_context():
-        service.create_stock_notification(
+        rule = service.create_stock_notification(
             user.id, "AAPL", "100", "price_above", "email"
         )
+        rule_id = rule.id
         assert service.evaluate_price_crossings("AAPL", "99", first) == []
 
         events = service.evaluate_price_crossings(
@@ -222,6 +223,8 @@ def test_price_crossing_creates_one_durable_event_and_consumes_rule(app) -> None
         assert len(events) == 1
         assert events[0].event_type == service.PRICE_CROSSED_EVENT
         assert events[0].payload["previous_price"] == "99.0000"
+        assert events[0].payload["rule_id"] == rule_id
+        assert db.session.get(StockNotification, rule_id) is None
         assert StockNotification.query.filter_by(user_id=user.id).count() == 0
         delivery = NotificationDelivery.query.one()
         assert delivery.channel == "email"

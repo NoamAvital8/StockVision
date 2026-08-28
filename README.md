@@ -23,7 +23,11 @@ and troubleshooting, see [the full application README](stockvision_landing/READM
 
 ## Test
 
+Tests require Python 3.11. From a fresh clone, install the versioned test
+dependencies once and then run the deterministic suite:
+
 ```powershell
+python -m pip install -r .\stockvision_landing\web\requirements.txt
 python -m pytest -q
 ```
 

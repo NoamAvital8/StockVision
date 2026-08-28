@@ -21,7 +21,7 @@ The project is for research and learning. Its output is not investment advice.
   account-identity/user rate limits on authentication, forum, and chat routes.
 - Searchable administrator-managed US stock catalog and detailed stock pages.
 - Personal watchlists used specifically for BUY-signal notifications.
-- Up to 10 active price rules per user on any active supported stock.
+- Up to 10 active one-shot price rules per user on any active supported stock.
 - At most one `above` and one `below` rule for the same user and stock.
 - Email or installed-web-app delivery for price rules; browser delivery is only
   offered after a valid push subscription exists.
@@ -369,6 +369,12 @@ Evaluation uses crossings, not repeated level checks: an `above` event occurs
 when the prior observed price was at/below the target and the new price is
 above it; `below` is the inverse. Events and deliveries have stable idempotency
 keys, so repeated worker publications do not produce duplicate sends.
+
+Price rules are one-shot. When a real crossing occurs, the same database
+transaction creates the durable notification event and delivery-outbox rows,
+then deletes the active price-rule row. Notification history and pending or
+retrying delivery state remain, but the rule disappears from `/notifications`
+and cannot fire again. The user must create a new rule for a later crossing.
 
 `/notifications` is labelled "ההתראות והפניות שלי" and lists every active rule
 a user has across every stock plus only that user's persistent support-request

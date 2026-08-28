@@ -560,7 +560,13 @@ def evaluate_price_crossings(
     *,
     commit: bool = True,
 ) -> list[NotificationEvent]:
-    """Evaluate a newly completed price observation exactly once per rule."""
+    """Evaluate a completed price observation and consume crossed rules.
+
+    Each price rule is one-shot. A real threshold crossing creates its durable
+    notification event and delivery rows, then deletes the active
+    ``StockNotification`` in the same transaction. The event remains as the
+    audit/delivery record, while another alert requires a new active rule.
+    """
 
     normalized_symbol = _normalize_symbol(symbol)
     price = _normalize_price(current_price)
