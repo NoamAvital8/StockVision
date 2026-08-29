@@ -82,7 +82,15 @@ Add these environment variables:
 |---|---|
 | `HETZNER_VM_SSH_PORT` | SSH port; defaults to `22` when omitted |
 | `PRODUCTION_URL` | Public HTTPS URL shown on the deployment |
+
+Add this repository variable (not an environment variable):
+
+| Variable | Value |
+|---|---|
 | `HETZNER_VM_DEPLOY_ENABLED` | Leave absent/`false` until preparation is complete, then set `true` |
+
+GitHub evaluates the deployment job's `if` condition before loading variables
+from the selected environment, so the enable switch must be repository-scoped.
 
 The workflow deliberately does not run `ssh-keyscan`; deployment stops if the
 pinned host key does not match. Runtime application secrets stay only in the

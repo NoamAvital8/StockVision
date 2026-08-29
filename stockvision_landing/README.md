@@ -890,7 +890,8 @@ GitHub Actions runs on pushes and pull requests. The pipeline:
 
 For `main`, the same workflow contains a gated Hetzner VM deployment job that
 depends on both jobs above. It is skipped unless the protected `production`
-environment variable `HETZNER_VM_DEPLOY_ENABLED` is exactly `true`. Once enabled,
+environment is selected and the repository variable
+`HETZNER_VM_DEPLOY_ENABLED` is exactly `true`. Once enabled,
 it publishes commit-SHA web and prediction images to GHCR, deploys the
 content-addressed image digests returned by the registry, transfers
 the image-only three-service deployment bundle over pinned-host-key SSH, takes
