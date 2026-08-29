@@ -1,4 +1,4 @@
-# Azure VM continuous deployment
+# Hetzner VM continuous deployment
 
 This directory is the production deployment bundle used by GitHub Actions.
 The application keeps the required three-service architecture: the two custom
@@ -6,21 +6,21 @@ images are published to GitHub Container Registry, and the VM runs those images
 with the official PostgreSQL image. Caddy runs on the VM host, not as a fourth
 application container.
 
-The deployment job is disabled until `AZURE_VM_DEPLOY_ENABLED` is explicitly
+The deployment job is disabled until `HETZNER_VM_DEPLOY_ENABLED` is explicitly
 set to `true`. It then runs only for `main`, only after the complete pytest and
 container-architecture jobs pass, and under the protected GitHub `production`
 environment.
 
-## 1. Prepare Azure
+## 1. Prepare Hetzner
 
-Create a supported Linux VM with a static public IP and DNS name. In the Azure
-Network Security Group allow:
+Create a supported Linux VM with a static public IP and DNS name. In the Hetzner
+Cloud Firewall allow:
 
-- TCP 22 only from the administrators' trusted addresses;
+- TCP 22 for key-only administrator and GitHub-hosted-runner SSH;
 - TCP 80 and 443 from the Internet; and
 - no inbound rule for 5000, 5432, or the prediction worker.
 
-Use an encrypted managed OS/data disk and configure Azure backup separately.
+Enable Hetzner backups or configure another tested off-VM backup destination.
 The automatic pre-deploy database dumps are useful rollback evidence, but they
 are on the same VM and are not an off-host backup.
 
@@ -40,13 +40,10 @@ sudo install -d -m 0750 -o stockvision -g stockvision \
 Membership in the Docker group is root-equivalent. Protect the account's SSH
 key, disable password login, and do not reuse the key for ordinary users.
 
-If GHCR packages are private, authenticate once on the VM with a fine-grained,
-read-only package token supplied through standard input. Do not place it in a
-command, repository file, or `.env`:
-
-```bash
-docker login ghcr.io --username GITHUB_USER --password-stdin
-```
+Private GHCR access uses the workflow run's short-lived `GITHUB_TOKEN`. The
+workflow supplies it to `docker login` through SSH standard input immediately
+before pulling the approved digests and logs out after the deployment. No
+long-lived registry token is stored in the VM configuration.
 
 Copy `production.env.example` to `/opt/stockvision/shared/.env`, replace every
 placeholder, and secure it:
@@ -74,18 +71,18 @@ Add these environment secrets:
 
 | Secret | Value |
 |---|---|
-| `AZURE_VM_HOST` | DNS name or static public IP |
-| `AZURE_VM_USER` | Dedicated deployment account, for example `stockvision` |
-| `AZURE_VM_SSH_PRIVATE_KEY` | Private key for that account |
-| `AZURE_VM_KNOWN_HOSTS` | Pinned OpenSSH host-key line collected through a separately verified channel |
+| `HETZNER_VM_HOST` | DNS name or static public IP |
+| `HETZNER_VM_USER` | Dedicated deployment account, for example `stockvision` |
+| `HETZNER_VM_SSH_PRIVATE_KEY` | Private key for that account |
+| `HETZNER_VM_KNOWN_HOSTS` | Pinned OpenSSH host-key line collected through a separately verified channel |
 
 Add these environment variables:
 
 | Variable | Value |
 |---|---|
-| `AZURE_VM_SSH_PORT` | SSH port; defaults to `22` when omitted |
+| `HETZNER_VM_SSH_PORT` | SSH port; defaults to `22` when omitted |
 | `PRODUCTION_URL` | Public HTTPS URL shown on the deployment |
-| `AZURE_VM_DEPLOY_ENABLED` | Leave absent/`false` until preparation is complete, then set `true` |
+| `HETZNER_VM_DEPLOY_ENABLED` | Leave absent/`false` until preparation is complete, then set `true` |
 
 The workflow deliberately does not run `ssh-keyscan`; deployment stops if the
 pinned host key does not match. Runtime application secrets stay only in the
@@ -125,7 +122,7 @@ To inspect the VM after a deployment:
 docker compose \
   --project-name stockvision \
   --env-file /opt/stockvision/shared/.env \
-  --file /opt/stockvision/releases/COMMIT_SHA/docker-compose.azure.yml \
+  --file /opt/stockvision/releases/COMMIT_SHA/docker-compose.hetzner.yml \
   ps
 curl --fail https://stockvision.example.com/status
 ```
@@ -136,7 +133,7 @@ trail should be preferred whenever GitHub Actions remains available.
 
 ## 4. Production acceptance gates
 
-Before setting `AZURE_VM_DEPLOY_ENABLED=true`, complete a real Azure drill for:
+Before setting `HETZNER_VM_DEPLOY_ENABLED=true`, complete a real Hetzner drill for:
 
 - external HTTPS, Caddy restart, exact trusted-proxy client-IP behavior, and
   Turnstile hostname validation;

@@ -178,9 +178,9 @@ the pinned media libraries are shared by posts, comments and private chat.
 ClamAV protocol tests use a controlled mock daemon and do not add a fourth
 image. Teardown runs even after failure.
 
-The workflow now also defines a protected `main`-only Azure VM CD job that
+The workflow now also defines a protected `main`-only Hetzner VM CD job that
 depends on both test and container jobs and remains skipped until
-`AZURE_VM_DEPLOY_ENABLED=true`. It rebuilds the exact tested revision into two
+`HETZNER_VM_DEPLOY_ENABLED=true`. It rebuilds the exact tested revision into two
 GHCR images, deploys their content-addressed registry digests, uses a pinned
 SSH host key, and runs the image-only
 three-service production bundle. The VM script serializes deployments, verifies
@@ -189,7 +189,7 @@ waits for service health, verifies `/status` readiness, records the SHA only on
 success, preserves every named volume, and restores the previous recorded
 application digests on an unhealthy update. `tests/test_continuous_deployment.py`
 and the CI production-Compose parsing step cover those repository-level
-invariants. No Azure execution is claimed until the protected environment and
+invariants. No Hetzner execution is claimed until the protected environment and
 VM are configured and the gate is deliberately enabled.
 
 No CI run is claimed for this local release candidate. The pushed commit must
@@ -213,7 +213,7 @@ pass the workflow before release.
   privacy.
 - PostgreSQL backup restoration and database failover drills.
 - Central monitoring/alert delivery and notification-backlog/provider-outage drills.
-- Real-Azure acceptance of the checked-in gated deployment, trusted TLS,
+- Real-Hetzner acceptance of the checked-in gated deployment, trusted TLS,
   deliberately failed release and known-good rollback drill.
 - Credential rotation and repository/image/history secret scan before exposure.
 

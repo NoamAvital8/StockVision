@@ -160,9 +160,9 @@ RISKS = [
     },
     {
         "id": "R22", "category": "Deployment", "scenario": "An untested release, absent monitoring, or failed deployment leaves a public environment broken without fast rollback.",
-        "initial": (4, 5), "controls": "CI on push/PR; full tests; three-image build/start/persistence checks; protected main-only Azure VM job; content-addressed GHCR image digests associated with the commit SHA; pinned SSH host key; serialized deploy; pre-deploy PostgreSQL dump; Compose and /status readiness; automatic prior-image rollback; named volumes retained.",
+        "initial": (4, 5), "controls": "CI on push/PR; full tests; three-image build/start/persistence checks; protected main-only Hetzner VM job; content-addressed GHCR image digests associated with the commit SHA; pinned SSH host key; serialized deploy; pre-deploy PostgreSQL dump; Compose and /status readiness; automatic prior-image rollback; named volumes retained.",
         "detect": "CI/CD status, deployment health/readiness and logs; centralized production alerts are not yet configured.", "recover": "Block release on failed CI; automatically redeploy the recorded known-good application images; restore DB only after a reviewed migration incident; conduct incident review.",
-        "residual": (3, 5), "owner": "DevOps / Project lead", "evidence": "CD/static/production-Compose tests; real Azure TLS, rollback and monitoring drills open",
+        "residual": (3, 5), "owner": "DevOps / Project lead", "evidence": "CD/static/production-Compose tests; real Hetzner TLS, rollback and monitoring drills open",
     },
     {
         "id": "R23", "category": "Malware", "scenario": "A syntactically valid forum or private-chat video contains known or unknown malicious content even though the application never intentionally executes it.",
@@ -546,11 +546,11 @@ def create_report() -> Path:
     add_callout(
         doc,
         "Decision",
-        "The implemented controls are appropriate for a local/course deployment and materially reduce notification, forum, private-chat, media, isolation and release risks. Public production release is not approved until every residual HIGH risk has an owner, date and verified treatment—especially backup/restore, secret rotation, shared rate limiting and proxy validation, native dependency scanning, malware controls, model monitoring, production observability and a real Azure rollback drill.",
+        "The implemented controls are appropriate for a local/course deployment and materially reduce notification, forum, private-chat, media, isolation and release risks. Public production release is not approved until every residual HIGH risk has an owner, date and verified treatment—especially backup/restore, secret rotation, shared rate limiting and proxy validation, native dependency scanning, malware controls, model monitoring, production observability and a real Hetzner rollback drill.",
         PALE_GOLD,
     )
     add_body(doc, "The architecture separates client-facing HTTP, live prediction work and persistent data into three images. Only the web service publishes a port. Stateful operations use PostgreSQL transactions. Private chat uses participant authorization, bounded polling, PostgreSQL row locking, client-UUID idempotency and a durable send ledger; Push notification work uses the same event/outbox model so provider failure is recoverable rather than coupled to message persistence.")
-    add_body(doc, "The most important remaining risks are operational: there is one PostgreSQL instance; rate-limit state is process-scoped; private-chat retention/capacity and polling behavior need production measurement; the PyAV/FFmpeg media parser and optional antivirus service require patching and monitoring; database and forum/chat-media backup/restore are not yet exercised; testing credentials must be rotated before exposure; the gated Azure workflow is implemented but not yet exercised on a real VM; and model drift is not centrally monitored.")
+    add_body(doc, "The most important remaining risks are operational: there is one PostgreSQL instance; rate-limit state is process-scoped; private-chat retention/capacity and polling behavior need production measurement; the PyAV/FFmpeg media parser and optional antivirus service require patching and monitoring; database and forum/chat-media backup/restore are not yet exercised; testing credentials must be rotated before exposure; the gated Hetzner workflow is implemented but not yet exercised on a real VM; and model drift is not centrally monitored.")
 
     initial_high = sum(1 for risk in RISKS if rating(risk["initial"][0] * risk["initial"][1])[0] == "HIGH")
     residual_high = sum(1 for risk in RISKS if rating(risk["residual"][0] * risk["residual"][1])[0] == "HIGH")
@@ -584,7 +584,7 @@ def create_report() -> Path:
         "Validate the exact reverse-proxy hop count and forwarded-header boundary in the target environment; retain the secure zero-hop default otherwise.",
         "For public video upload, operate a private monitored ClamAV service in required mode, update signatures, monitor the upload volume and keep PyAV/FFmpeg patched.",
         "Add centralized metrics/alerts for availability, snapshot age, outbox age/failures, security anomalies and resource capacity.",
-        "Configure and exercise the checked-in gated Azure workflow with trusted TLS, environment approval, image/dependency scanning, alerts and a deliberately failed known-good rollback drill.",
+        "Configure and exercise the checked-in gated Hetzner workflow with trusted TLS, environment approval, image/dependency scanning, alerts and a deliberately failed known-good rollback drill.",
         "Validate Web Push on supported phone/browser combinations and monitor prediction/data drift before relying on signals.",
         "Approve a private-chat retention/privacy policy and run concurrent-send, polling, database and media-capacity soak tests with centralized alerts.",
     ):
@@ -708,7 +708,7 @@ def create_report() -> Path:
         ("SMTP / Push", "Request succeeds only after event is committed; delivery may be delayed", "Outbox records pending/retrying/failed state", "Provider/config fix; retry; re-subscribe endpoint", "No duplicate logical event; dispatcher tests"),
         ("Market provider", "Last real data is labeled stale, or unavailable before first success", "No fabricated homepage number or partial prediction snapshot", "Retry later/change provider config; model remains isolated", "Cache/failure tests; age alert planned"),
         ("Forum/chat media scanner", "When configured or required, readiness fails and new videos are rejected", "Quarantine is not published; existing referenced media remains", "Restore private ClamAV/signatures or disable video until the policy is satisfied", "Fail-closed scanner and media tests"),
-        ("Deployment", "New release is health-gated; prior image is redeployed on failure", "Pre-deploy DB dump and named volumes are retained", "Automatic prior-image rollback; restore data only after reviewed migration impact", "Repository checks pass; real Azure rollback drill open"),
+        ("Deployment", "New release is health-gated; prior image is redeployed on failure", "Pre-deploy DB dump and named volumes are retained", "Automatic prior-image rollback; restore data only after reviewed migration impact", "Repository checks pass; real Hetzner rollback drill open"),
     ]
     for values in recovery_rows:
         row = recovery.add_row()
@@ -828,7 +828,7 @@ def create_report() -> Path:
         ("Homepage market data", "Coalesced allowlisted batch, date-only bars, source/model age, latest volume, cache, indicators and provider failure", "Only real/current-or-labeled-stale values or explicit unavailable state", "Provider SLA and shared cache remain production choices"),
         ("VAPID configuration", "Public/private key compatibility in container", "Key pair validates; manifest/service worker routes respond", "Real phone matrix over trusted HTTPS remains open"),
         ("PostgreSQL persistence", "Data survives database-container replacement", "CI scenario defined; isolated stack uses named volume", "Complete scheduled backup-restore drill before production"),
-        ("Azure VM CD control", "Protected main-only gate, content-addressed GHCR image digests, pinned SSH host key, serialized deploy, pre-deploy dump, readiness and automatic image rollback", "Static CD tests and production Compose parsing pass; workflow remains disabled without explicit environment configuration", "Exercise TLS, alerts, backup restore and deliberately failed rollback on the real VM"),
+        ("Hetzner VM CD control", "Protected main-only gate, content-addressed GHCR image digests, pinned SSH host key, serialized deploy, pre-deploy dump, readiness and automatic image rollback", "Static CD tests and production Compose parsing pass; workflow remains disabled without explicit environment configuration", "Exercise TLS, alerts, backup restore and deliberately failed rollback on the real VM"),
     ]
     for values in verification_rows:
         row = verification.add_row()
@@ -844,7 +844,7 @@ def create_report() -> Path:
         ("P0", "R11", "Rotate test credentials; scan Git history/images/logs; move deployment secrets to managed storage.", "Security / DevOps", "Zero valid leaked values; rotation record; scan passes", "Before any public exposure"),
         ("P0", "R01, R15, R16", "Managed/replicated PostgreSQL, encrypted off-host backups and timed restore/migration drill.", "DBA / DevOps", "Approved RPO/RTO; successful restore and rollback", "Before production data"),
         ("P0", "R07, R09", "Shared limiter, exact trusted-proxy-hop policy and cost/abuse alerts; run expected/peak/spam load profiles.", "DevOps / Security", "Correct client identity, cross-replica limits and acceptable SLO/cost", "Before horizontal scale"),
-        ("P0", "R22", "Enable and exercise the checked-in gated Azure workflow over trusted TLS with central metrics/log alerts.", "DevOps", "Protected approval, alert delivery and known-good rollback drill on the real VM", "Before public release"),
+        ("P0", "R22", "Enable and exercise the checked-in gated Hetzner workflow over trusted TLS with central metrics/log alerts.", "DevOps", "Protected approval, alert delivery and known-good rollback drill on the real VM", "Before public release"),
         ("P0", "R10, R14, R23", "Patch and scan PyAV/FFmpeg; require a private monitored ClamAV service for public video; exercise parser/scanner failures and a video-disable response.", "Security / DevOps / Backend", "No unaccepted critical finding; current signatures; fail-closed and disable drill", "Before public video upload"),
         ("P1", "R14", "Lock dependencies; produce an SBOM and run CVE/base-image scans under a documented update policy.", "Security / DevOps", "No unaccepted critical finding", "Before release candidate"),
         ("P1", "R03, R05, R17, R18", "Backlog/snapshot alerts and phone push/provider outage acceptance.", "Backend / DevOps", "Mobile matrix; retry/backlog and stale-state drills", "Before relying on notifications"),
@@ -888,7 +888,7 @@ def create_report() -> Path:
         ("Scalability / abuse", "Baseline load, multiprocess startup, chat/forum user/IP throttles, attachment limits, durable creation caps, bounded polling/pages and request-size cap", "Shared limiter and production chat polling/database/media-capacity test"),
         ("Container isolation", "Compose policy verifier, architecture tests, non-root checks", "Cloud network/firewall external validation"),
         ("Data persistence", "Seed/privacy, retained anonymous public activity, private-chat delete cascade, reaction migration, transaction rollback, forum/chat media reconciliation and container replacement", "Encrypted off-host database/media backup and timed restore with chat unread/outbox reconciliation"),
-        ("CI / deployment", "Full tests, three-image build/start/persistence and protected digest-pinned Azure CD with backup/readiness/automatic image rollback", "Real-VM TLS, backup restore, rollback and monitoring drill"),
+        ("CI / deployment", "Full tests, three-image build/start/persistence and protected digest-pinned Hetzner CD with backup/readiness/automatic image rollback", "Real-VM TLS, backup restore, rollback and monitoring drill"),
         ("Model risk", "Artifact/model-load and prediction feature/service tests", "Data quality, drift and realized-performance monitoring"),
     ]
     for values in appendix_rows:

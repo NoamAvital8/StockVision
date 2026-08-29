@@ -245,7 +245,7 @@ browser/profile and Bob in another, open `צ׳אט`, search for the other userna
 and send a message. Startup is idempotent and never resets an existing demo
 password. A weak/missing password, partial account set, or username/email
 collision fails closed. Local Compose enables these demo accounts by default;
-the Azure production definition remains disabled by default.
+the Hetzner production definition remains disabled by default.
 
 The UI includes the standard mobile viewport declaration and responsive
 breakpoints for wide desktop, tablet, and narrow phone layouts. Navigation,
@@ -360,7 +360,7 @@ copied or generated.
 Separately, `CHAT_DEMO_SEED_ENABLED=1` may create the two verified accounts
 documented above for an intentional local/private chat check. Local Compose
 supplies the documented demo-only password and never creates a conversation or
-message by itself. Azure remains disabled by default; do not reuse these public
+message by itself. Hetzner remains disabled by default; do not reuse these public
 demo credentials for production deployment.
 
 Startup includes the currently required notification schema upgrade. It adds
@@ -888,9 +888,9 @@ GitHub Actions runs on pushes and pull requests. The pipeline:
    and PostgreSQL persistence after a database-container replacement; and
 8. tears the test stack down even after a failure.
 
-For `main`, the same workflow contains a gated Azure VM deployment job that
+For `main`, the same workflow contains a gated Hetzner VM deployment job that
 depends on both jobs above. It is skipped unless the protected `production`
-environment variable `AZURE_VM_DEPLOY_ENABLED` is exactly `true`. Once enabled,
+environment variable `HETZNER_VM_DEPLOY_ENABLED` is exactly `true`. Once enabled,
 it publishes commit-SHA web and prediction images to GHCR, deploys the
 content-addressed image digests returned by the registry, transfers
 the image-only three-service deployment bundle over pinned-host-key SSH, takes
@@ -905,10 +905,10 @@ They remain in a mode-600 file on the VM. Host-level Caddy supplies trusted TLS
 without adding a fourth application image, while Docker publishes the web port
 only on `127.0.0.1` and keeps PostgreSQL and the prediction worker private.
 
-The complete VM preparation, GitHub environment/secrets, Azure Network
+The complete VM preparation, GitHub environment/secrets, Hetzner Network
 Security Group, TLS, deployment, rollback and production-acceptance procedure is
-in [`deploy/azure/README.md`](deploy/azure/README.md). The deployment gate must
-remain disabled until that checklist is completed on the real Azure VM.
+in [`deploy/hetzner/README.md`](deploy/hetzner/README.md). The deployment gate must
+remain disabled until that checklist is completed on the real Hetzner VM.
 
 ## Error responses
 
@@ -975,7 +975,7 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
   quotas from measured use before public scale-out.
 - Keep Turnstile enabled on the public registration route and restrict the
   widget to the deployment hostname in both Cloudflare and `.env`.
-- Before placing the app behind Azure or another reverse proxy, configure and
+- Before placing the app behind Hetzner or another reverse proxy, configure and
   test the exact `TRUSTED_PROXY_HOPS` value and force every request through
   proxies that replace forwarded headers. The default is zero and ignores
   arbitrary `X-Forwarded-For`; without a correct trusted-proxy setup, client-IP

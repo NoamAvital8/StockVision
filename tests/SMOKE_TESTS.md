@@ -31,10 +31,10 @@ deliberately not a fourth Compose image: when no private scanner is configured, 
 reports the video-antivirus component as optional and ready. Required-scanner
 failure behavior is covered by `tests/test_health_endpoints.py`.
 
-The Azure deployment bundle has a separate pre-deployment smoke boundary. CI
+The Hetzner deployment bundle has a separate pre-deployment smoke boundary. CI
 parses its image-only Compose model with production security defaults and the
 CD script accepts a release only after all containers are healthy and `/status`
 reports `status=OK` and `ready=true`. The workflow restores the prior recorded
 content-addressed application-image digests on a failed update. This checked-in verification does not
 replace the required TLS, backup/restore, rollback and alert drill on the real
-Azure VM before the deployment gate is enabled.
+Hetzner VM before the deployment gate is enabled.

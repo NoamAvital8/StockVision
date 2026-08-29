@@ -44,7 +44,7 @@ FORUM_SECURITY_HEADING = (
     "and retained activity"
 )
 CHAT_UPDATE_HEADING = "C.7 Private direct chat, live feedback, and abuse controls"
-CD_UPDATE_HEADING = "C.8 Azure VM continuous deployment"
+CD_UPDATE_HEADING = "C.8 Hetzner VM continuous deployment"
 LEGACY_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/forum-code"
 )
@@ -62,7 +62,7 @@ CURRENT_LIMITATIONS_INTRO = (
     "The limitations below are deliberate boundaries of the course-project "
     "scope, not unresolved product defects. The forum, support and personal-area "
     "requirements are implemented and tested; only final activation and "
-    "acceptance of continuous deployment on the course Azure VM remains pending."
+    "acceptance of continuous deployment on the course Hetzner VM remains pending."
 )
 LEGACY_CHAT_GAP_CONCLUSION = (
     "The current baseline is appropriate for instructor review and local "
@@ -81,7 +81,7 @@ INTERMEDIATE_CHAT_GAP_CONCLUSION = (
     "cold seeding and a dedicated support-report page are implemented and "
     "covered by automated tests. Reaction identities are intentionally not "
     "disclosed because the product requirement is aggregate counts only. The "
-    "remaining delivery task is activating and accepting the checked-in Azure "
+    "remaining delivery task is activating and accepting the checked-in Hetzner "
     "continuous-deployment workflow with the final hostname, TLS and production "
     "secrets on the course VM."
 )
@@ -94,7 +94,7 @@ CURRENT_CHAT_GAP_CONCLUSION = (
     "covered by automated tests. Current usernames "
     "are shown only to the content owner, while deleted reactors use the exact "
     "anonymous label משתמש שנמחק. The "
-    "remaining delivery task is activating and accepting the checked-in Azure "
+    "remaining delivery task is activating and accepting the checked-in Hetzner "
     "continuous-deployment workflow with the final hostname, TLS and production "
     "secrets on the course VM."
 )
@@ -834,7 +834,7 @@ def has_chat_update(document: DocumentType) -> bool:
 
 
 def has_cd_update(document: DocumentType) -> bool:
-    """Return whether the Azure continuous-deployment section exists."""
+    """Return whether the Hetzner continuous-deployment section exists."""
     matches = [
         paragraph
         for paragraph in document.paragraphs
@@ -1013,7 +1013,7 @@ def add_update_appendix(
         "Private chat stores message bodies and optional media as private account state. Participant-only history/media routes, generic body-free Push payloads and sanitized persistence logging reduce disclosure risk; encrypted production storage/backups, retention policy and access monitoring remain required.",
         "Chat send concurrency is serialized at the sender/participant boundary with PostgreSQL row locks, a canonical unique conversation pair, a client UUID and a durable 200-successful-messages/rolling-24-hour ledger. Visible-only non-overlapping polling and bounded history pages contain request and query growth, while a shared limiter and measured soak/capacity evidence remain production treatments.",
         "Before a reverse proxy is introduced, deployment must define and test the exact trusted proxy-hop count. The application does not blindly trust forwarded headers; otherwise rate limits and Turnstile remote-IP context may see the proxy instead of the visitor.",
-        "The checked-in main-only Azure VM deployment is protected by the production environment, depends on all CI jobs, publishes commit-SHA GHCR images, deploys their content-addressed registry digests, pins the SSH host key, keeps runtime secrets on the VM, takes a pre-deploy PostgreSQL dump, verifies health/readiness and automatically restores the prior application-image digests. Real-Azure TLS, alert, off-host restore and deliberately failed rollback evidence remain production gates.",
+        "The checked-in main-only Hetzner VM deployment is protected by the production environment, depends on all CI jobs, publishes commit-SHA GHCR images, deploys their content-addressed registry digests, pins the SSH host key, keeps runtime secrets on the VM, takes a pre-deploy PostgreSQL dump, verifies health/readiness and automatically restores the prior application-image digests. Real-Hetzner TLS, alert, off-host restore and deliberately failed rollback evidence remain production gates.",
         "Homepage provider failure cannot fabricate a price or index. The page uses the last bounded real snapshot with a stale label, or an explicit unavailable state before any successful fetch.",
         "Secrets remain environment-sourced and the real .env is ignored. Passwords are one-way hashed; verification/reset tokens store digests. Emails, usernames, forum/support text and administrator notes are business data protected by authorization rather than hashes and require encrypted production storage/backups.",
         "StockVision uses local predictive machine-learning artifacts, not a hosted generative-AI service. There is no prompt-token maximum or per-token AI charge; compute, memory/storage, market-data, SMTP, Push and hosting quotas are the cost surfaces."
@@ -1029,7 +1029,7 @@ def add_update_appendix(
         "An optional private ClamAV daemon can perform a known-signature scan. Once configured, or when scanning is required, scanner failure rejects the upload; this reduces known-malware risk and does not certify that a file is virus-free.",
         "CI disables external homepage/CAPTCHA calls, runs mocked positive and fail-closed verification tests, exercises forum and private-chat media validation, privacy, retention, limits and moderation, verifies required chat tables/constraints and anonymous route behavior in PostgreSQL, and checks the three-service architecture.",
         "For main only, the protected CD job remains disabled until explicitly configured, then publishes two application images, deploys their content-addressed GHCR digests and invokes the pinned-SSH, backup, readiness and automatic image-rollback bundle after every required test/build job succeeds.",
-        "README, .env.example, Azure runbook, dependency manifests, test plan and verification report document the controls and their remaining scale/operations limitations."
+        "README, .env.example, Hetzner runbook, dependency manifests, test plan and verification report document the controls and their remaining scale/operations limitations."
     ):
         document.add_paragraph(point, style="List Bullet")
 
@@ -1454,12 +1454,12 @@ def add_cd_update(
     document: DocumentType,
     result_text: str,
 ) -> None:
-    """Append the implemented Azure VM continuous-deployment control."""
+    """Append the implemented Hetzner VM continuous-deployment control."""
     document.add_heading(CD_UPDATE_HEADING, level=2)
     document.add_paragraph(
         "GitHub Actions contains a protected main-only production job that depends "
         "on the full pytest and three-service architecture jobs. It is skipped "
-        "unless AZURE_VM_DEPLOY_ENABLED is true. After approval it builds separate "
+        "unless HETZNER_VM_DEPLOY_ENABLED is true. After approval it builds separate "
         "web and prediction images, publishes commit-SHA tags, deploys the GHCR "
         "content digests and transfers only the deployment bundle over pinned-host-"
         "key SSH. Pull requests cannot deploy and main runs are not cancelled."
@@ -1478,14 +1478,14 @@ def add_cd_update(
         "application digests. Image rollback does not restore database contents; "
         "data restore remains a reviewed incident action, and the first release has "
         "no prior state. Trusted TLS, off-host restore, central alerts and a failed "
-        "known-good rollback must still be exercised on the real Azure VM."
+        "known-good rollback must still be exercised on the real Hetzner VM."
     )
     evidence = document.add_paragraph()
     evidence.add_run("Verified repository evidence. ").bold = True
     evidence.add_run(
         f"python -m pytest -q completed with {result_text}. CD tests and production "
         "Compose parsing verify the gate, digest pinning, SSH host-key pinning, "
-        "private boundary, backup, readiness and rollback. No Azure run is claimed."
+        "private boundary, backup, readiness and rollback. No Hetzner run is claimed."
     )
 
     document.add_heading("C.9 Final guideline-compliance summary", level=2)
@@ -1522,9 +1522,9 @@ def add_cd_update(
             "The repository-root README and compose.yaml make docker compose up --build the documented entry point and delegate to the versioned three-service definition.",
         ),
         (
-            "Azure URL and automatic deployment",
+            "Hetzner URL and automatic deployment",
             "Pending environment activation",
-            "The gated main-only workflow, backup, readiness and rollback logic are checked in. Final acceptance requires the course Azure VM hostname, secrets and one successful public HTTPS deployment.",
+            "The gated main-only workflow, backup, readiness and rollback logic are checked in. Final acceptance requires the course Hetzner VM hostname, secrets and one successful public HTTPS deployment.",
         ),
     )
     table = document.add_table(rows=1, cols=3)
@@ -1648,7 +1648,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
             "Prediction classifier API validation and failure handling"
         ),
         "test_continuous_deployment.py": (
-            "Gated Azure VM deployment, backup, readiness and rollback"
+            "Gated Hetzner VM deployment, backup, readiness and rollback"
         ),
         "test_forum_video_service.py": (
             "Strict video validation, scanner isolation and cleanup"
@@ -1917,12 +1917,12 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     )
     current_cd_replacements = (
         (
-            "and an automated Azure deployment/rollback path.",
-            "and real-environment acceptance of the implemented gated Azure deployment/rollback path.",
+            "and an automated Hetzner deployment/rollback path.",
+            "and real-environment acceptance of the implemented gated Hetzner deployment/rollback path.",
         ),
         (
-            "Docker and CI on push/PR; no public Azure deployment or automatic CD",
-            "Docker and CI on push/PR; protected main-only Azure VM CD is implemented but not yet exercised",
+            "Docker and CI on push/PR; no public Hetzner deployment or automatic CD",
+            "Docker and CI on push/PR; protected main-only Hetzner VM CD is implemented but not yet exercised",
         ),
         (
             "Posts, nested comments, likes/dislikes, post image, notifications, deletion",
@@ -1934,7 +1934,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         ),
         (
             "No public load balancer, multi-host redundancy or automatic known-good rollback is implemented.",
-            "No public load balancer or multi-host redundancy is implemented; automatic single-VM application-image rollback is checked in but not yet exercised on Azure.",
+            "No public load balancer or multi-host redundancy is implemented; automatic single-VM application-image rollback is checked in but not yet exercised on Hetzner.",
         ),
         (
             "Production migrations need a single deployment job, backup, rehearsal and rollback/runbook.",
@@ -1942,15 +1942,15 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         ),
         (
             "CI on push/PR, full PostgreSQL tests, three-image build/start/persistence checks, health endpoints and documented local restart.",
-            "CI on push/PR, full PostgreSQL tests, three-image checks and protected main-only Azure CD with content-addressed GHCR image digests, pinned SSH, pre-deploy backup, readiness and automatic prior-image rollback.",
+            "CI on push/PR, full PostgreSQL tests, three-image checks and protected main-only Hetzner CD with content-addressed GHCR image digests, pinned SSH, pre-deploy backup, readiness and automatic prior-image rollback.",
         ),
         (
-            "Block failed builds and redeploy known-good images. Azure deployment, trusted TLS, centralized alerts and automated rollback are not yet implemented.",
+            "Block failed builds and redeploy known-good images. Hetzner deployment, trusted TLS, centralized alerts and automated rollback are not yet implemented.",
             "Block failed builds and automatically redeploy the recorded known-good application images. Real-VM trusted TLS, centralized alerts, off-host restore and the rollback drill remain open.",
         ),
         (
-            "Trusted TLS, centralized metrics/log alerts and gated Azure deploy/known-good rollback workflow.",
-            "Enable and exercise the checked-in gated Azure workflow over trusted TLS with central metrics/log alerts and a deliberately failed rollback drill.",
+            "Trusted TLS, centralized metrics/log alerts and gated Hetzner deploy/known-good rollback workflow.",
+            "Enable and exercise the checked-in gated Hetzner workflow over trusted TLS with central metrics/log alerts and a deliberately failed rollback drill.",
         ),
         (
             "CI validates tests/images/startup; it does not automatically deploy a successful commit.",
@@ -2155,8 +2155,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
             "Optional safe cold seeding creates disabled public demonstration profiles plus sample posts, comments and reactions only for an empty forum; a marker prevents recreation after deletion. A separate default-off chat-demo seed requires an operator-selected strong password and creates two verified login accounts for a local/private message check.",
         ),
         (
-            "No public Azure server/domain, TLS termination or cloud firewall validation.",
-            "Pending delivery task: activate the checked-in workflow on the course Azure VM with the final hostname, trusted TLS and firewall settings.",
+            "No public Hetzner server/domain, TLS termination or cloud firewall validation.",
+            "Pending delivery task: activate the checked-in workflow on the course Hetzner VM with the final hostname, trusted TLS and firewall settings.",
         ),
         (
             "Turnstile, IP throttling and email verification are implemented; automatic cleanup/retention policy for stale unverified accounts is not.",
@@ -2164,7 +2164,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         ),
         (
             "Shared limiter, HA database, encrypted off-host restore drill, centralized monitoring, CVE/secret scan and model-drift program remain open.",
-            "The course deployment targets one Azure VM and one PostgreSQL service. Multi-region HA and enterprise operations are outside this project scope; backup, health checks and rollback are included.",
+            "The course deployment targets one Hetzner VM and one PostgreSQL service. Multi-region HA and enterprise operations are outside this project scope; backup, health checks and rollback are included.",
         ),
     )
     for versions in legacy_chat_corrections:

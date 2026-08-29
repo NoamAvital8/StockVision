@@ -18,7 +18,7 @@ first-run command works from this directory.
 
 3. Open `http://127.0.0.1:5000`.
 
-For configuration, Azure deployment, security controls, feature documentation,
+For configuration, Hetzner deployment, security controls, feature documentation,
 and troubleshooting, see [the full application README](stockvision_landing/README.md).
 
 ## Test

@@ -109,7 +109,7 @@ jobs:
       - name: Verify Compose service and network boundaries
         run: python3 stockvision_landing/scripts/verify_compose_architecture.py
 
-      - name: Verify Azure production Compose boundaries
+      - name: Verify Hetzner production Compose boundaries
         env:
           STOCKVISION_WEB_IMAGE_REF: ghcr.io/example/stockvision-web@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
           STOCKVISION_PREDICTION_IMAGE_REF: ghcr.io/example/stockvision-prediction-worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -118,7 +118,7 @@ jobs:
           TRUSTED_PROXY_HOPS: "1"
         run: >-
           python3 stockvision_landing/scripts/verify_compose_architecture.py
-          stockvision_landing/deploy/azure/docker-compose.azure.yml
+          stockvision_landing/deploy/hetzner/docker-compose.hetzner.yml
           --production
 
       - name: Build web and prediction images
@@ -304,14 +304,14 @@ jobs:
         run: docker compose down --volumes --remove-orphans
 
   deploy-production:
-    name: Deploy tested release to Azure VM
+    name: Deploy tested release to Hetzner VM
     needs:
       - tests
       - container-architecture
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      vars.AZURE_VM_DEPLOY_ENABLED == 'true'
+      vars.HETZNER_VM_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     environment:
@@ -382,30 +382,34 @@ jobs:
       - name: Configure pinned SSH identity
         shell: bash
         env:
-          SSH_PRIVATE_KEY: ${{ secrets.AZURE_VM_SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.AZURE_VM_KNOWN_HOSTS }}
+          SSH_PRIVATE_KEY: ${{ secrets.HETZNER_VM_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.HETZNER_VM_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
           [[ -n "$SSH_PRIVATE_KEY" ]]
           [[ -n "$SSH_KNOWN_HOSTS" ]]
           install -d -m 700 "$HOME/.ssh"
-          install -m 600 /dev/null "$HOME/.ssh/azure_vm"
-          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/azure_vm"
+          install -m 600 /dev/null "$HOME/.ssh/hetzner_vm"
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$HOME/.ssh/hetzner_vm"
           install -m 600 /dev/null "$HOME/.ssh/known_hosts"
           printf '%s\n' "$SSH_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
 
       - name: Deploy exact tested images
         shell: bash
         env:
-          DEPLOY_HOST: ${{ secrets.AZURE_VM_HOST }}
-          DEPLOY_USER: ${{ secrets.AZURE_VM_USER }}
-          DEPLOY_PORT: ${{ vars.AZURE_VM_SSH_PORT }}
+          DEPLOY_HOST: ${{ secrets.HETZNER_VM_HOST }}
+          DEPLOY_USER: ${{ secrets.HETZNER_VM_USER }}
+          DEPLOY_PORT: ${{ vars.HETZNER_VM_SSH_PORT }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           WEB_IMAGE_REF: ${{ steps.images.outputs.web }}@${{ steps.build-web.outputs.digest }}
           PREDICTION_IMAGE_REF: ${{ steps.images.outputs.prediction }}@${{ steps.build-prediction.outputs.digest }}
         run: |
           set -euo pipefail
           [[ -n "$DEPLOY_HOST" ]]
           [[ -n "$DEPLOY_USER" ]]
+          [[ -n "$GHCR_USER" ]]
+          [[ -n "$GHCR_TOKEN" ]]
           [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$WEB_IMAGE_REF" =~ ^ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$ ]]
           [[ "$PREDICTION_IMAGE_REF" =~ ^ghcr\.io/[a-z0-9][a-z0-9._/-]*@sha256:[0-9a-f]{64}$ ]]
@@ -413,10 +417,10 @@ jobs:
           [[ "$port" =~ ^[0-9]{1,5}$ ]]
 
           archive="$RUNNER_TEMP/stockvision-deploy-${GITHUB_SHA}.tgz"
-          tar -C stockvision_landing/deploy/azure -czf "$archive" .
+          tar -C stockvision_landing/deploy/hetzner -czf "$archive" .
 
           ssh_options=(
-            -i "$HOME/.ssh/azure_vm"
+            -i "$HOME/.ssh/hetzner_vm"
             -o BatchMode=yes
             -o IdentitiesOnly=yes
             -o StrictHostKeyChecking=yes
@@ -427,10 +431,23 @@ jobs:
           release_dir="/opt/stockvision/releases/${GITHUB_SHA}"
           incoming="/opt/stockvision/incoming/${GITHUB_SHA}.tgz"
 
+          registry_logged_in=0
+          logout_registry() {
+            if [[ "$registry_logged_in" == "1" ]]; then
+              ssh "${ssh_options[@]}" "$remote" \
+                "docker logout ghcr.io >/dev/null 2>&1 || true" || true
+            fi
+          }
+          trap logout_registry EXIT
+
+          printf '%s' "$GHCR_TOKEN" | ssh "${ssh_options[@]}" "$remote" \
+            "docker login ghcr.io --username '$GHCR_USER' --password-stdin"
+          registry_logged_in=1
+
           ssh "${ssh_options[@]}" "$remote" \
             "mkdir -p '$release_dir' /opt/stockvision/incoming"
           scp \
-            -i "$HOME/.ssh/azure_vm" \
+            -i "$HOME/.ssh/hetzner_vm" \
             -o BatchMode=yes \
             -o IdentitiesOnly=yes \
             -o StrictHostKeyChecking=yes \
@@ -446,4 +463,4 @@ jobs:
       - name: Remove runner SSH material
         if: always()
         shell: bash
-        run: rm -f "$HOME/.ssh/azure_vm" "$HOME/.ssh/known_hosts"
+        run: rm -f "$HOME/.ssh/hetzner_vm" "$HOME/.ssh/known_hosts"

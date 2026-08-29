@@ -87,10 +87,10 @@ pytest fixtures:
 For `main`, a separate gated job then publishes the exact commit-tagged web and
 prediction images and deploys their content-addressed digests in the image-only
 production Compose bundle to the
-protected Azure VM environment. Static tests and CI Compose parsing verify the
+protected Hetzner VM environment. Static tests and CI Compose parsing verify the
 gate, dependency chain, host-key pinning, three-service boundary, backup,
 readiness and rollback commands. The job is skipped until the production
-environment variable `AZURE_VM_DEPLOY_ENABLED=true` is deliberately configured.
+environment variable `HETZNER_VM_DEPLOY_ENABLED=true` is deliberately configured.
 
 ## Production-only tests still required before public deployment
 
@@ -108,6 +108,6 @@ environment variable `AZURE_VM_DEPLOY_ENABLED=true` is deliberately configured.
   limiter behavior, notification backlog and private-media capacity.
 - Two-device chat/Web Push acceptance over trusted HTTPS, including offline
   history recovery, duplicate/retry suppression and lock-screen privacy review.
-- Acceptance of the checked-in CD workflow on the real Azure VM: trusted TLS,
+- Acceptance of the checked-in CD workflow on the real Hetzner VM: trusted TLS,
   deliberately failed release, known-good rollback, environment approval,
   monitoring and alert-routing exercises.
