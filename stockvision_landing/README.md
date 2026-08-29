@@ -429,8 +429,9 @@ just that stock's existing rules.
 ### Delivery choice
 
 - Email is available when SMTP is configured.
-- Web-app delivery is available only to an installed/standalone app with a
-  valid Web Push subscription.
+- Web-app delivery is available in a supported secure browser after the user
+  grants notification permission and registers a valid Web Push subscription;
+  installing the site as a standalone app is optional.
 - Forum, BUY, and fixed-bug-report notifications prefer Web Push for subscribed
   users and fall back to email when no active subscription exists.
 - Private-chat notifications use the authenticated unread poll for every active

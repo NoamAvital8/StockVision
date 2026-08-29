@@ -109,6 +109,23 @@ def test_notifications_overview_lists_rules_across_every_stock(
         )
 
 
+def test_notifications_overview_exposes_push_setup_before_subscription(
+    notification_app,
+    notification_client,
+) -> None:
+    """Users can opt into Web Push without first opening a stock rule page."""
+    create_user(notification_app, "OverviewPushSetup")
+    login_as(notification_client, "OverviewPushSetup")
+
+    response = notification_client.get("/notifications")
+    html = response.get_data(as_text=True)
+
+    assert response.status_code == 200
+    assert "data-enable-web-push" in html
+    assert "data-vapid-public-key" in html
+    assert "notification_push.js" in html
+
+
 def test_form_allows_active_stock_outside_watchlist_and_uses_hebrew_price_labels(
     notification_app,
     notification_client,

@@ -77,6 +77,17 @@ def test_global_unread_toast_never_renders_private_message_content() -> None:
     ) in script
 
 
+def test_web_push_can_be_enabled_in_any_supported_secure_browser() -> None:
+    """Push setup must not be hidden merely because a browser is not standalone."""
+    script = _script("notification_push.js")
+
+    assert '"PushManager" in window' in script
+    assert '"Notification" in window' in script
+    assert "isStandalone" not in script
+    assert "display-mode" not in script
+    assert "installed web app" not in script
+
+
 def test_sidebar_unread_markers_keep_a_numeric_count_beyond_99_plus() -> None:
     """A hidden zero marker can appear later without parsing presentation text."""
     script = _script("chat.js")

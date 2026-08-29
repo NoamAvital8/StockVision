@@ -7,18 +7,14 @@
     return;
   }
 
-  const isStandalone = window.matchMedia("(display-mode: standalone)").matches
-    || window.navigator.standalone === true;
   const supported = "serviceWorker" in navigator
     && "PushManager" in window
     && "Notification" in window;
 
-  if (!isStandalone || !supported) {
+  if (!supported) {
     button.hidden = true;
     if (status) {
-      status.textContent = isStandalone
-        ? "המכשיר אינו תומך בהתראות Web App."
-        : "יש לפתוח את האתר כאפליקציה מותקנת כדי להפעיל התראות Web App.";
+      status.textContent = "הדפדפן אינו תומך בהתראות Web App.";
     }
     return;
   }

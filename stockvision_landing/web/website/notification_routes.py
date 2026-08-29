@@ -160,6 +160,17 @@ def notifications_overview() -> str:
         bug_report_count=bug_report_count,
         bug_page=bug_page,
         bug_page_count=bug_page_count,
+        web_push_available=(
+            _web_push_configuration_ready()
+            and notification_service.user_has_active_push_subscription(
+                current_user.id
+            )
+        ),
+        vapid_public_key=(
+            str(current_app.config.get("VAPID_PUBLIC_KEY", "")).strip()
+            if _web_push_configuration_ready()
+            else ""
+        ),
     )
 
 

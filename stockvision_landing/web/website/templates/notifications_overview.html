@@ -18,6 +18,24 @@
       {{ notification_count|default(0) }} מתוך {{ notification_limit|default(10) }} התראות פעילות.
     </p>
 
+    {% if not web_push_available|default(false) and vapid_public_key|default('') %}
+    <p class="notification-form-help">
+      הפעילו התראות Web App בדפדפן כדי לקבל הודעות פרטיות, התראות BUY ועדכוני טיפול בפניות.
+    </p>
+    <button
+      class="nav-button nav-button-ghost"
+      type="button"
+      data-enable-web-push
+      data-vapid-public-key="{{ vapid_public_key }}"
+      data-subscription-url="/api/notifications/push-subscriptions"
+      data-service-worker-url="/service-worker.js"
+    >
+      הפעל התראות Web App
+    </button>
+    <p class="notification-form-help" data-web-push-status aria-live="polite"></p>
+    <script src="{{ url_for('static', filename='js/notification_push.js') }}" defer></script>
+    {% endif %}
+
     {% if rules %}
     <div class="watchlist-grid">
       {% for rule in rules %}
