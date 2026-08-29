@@ -336,6 +336,12 @@ def test_root_scoped_service_worker_is_served_with_safe_headers(
     assert response.headers["Service-Worker-Allowed"] == "/"
     assert response.headers["Cache-Control"] == "no-cache"
     assert b"showNotification" in response.data
+    assert b'icon: "/static/images/app-icon-192.png"' in response.data
+    assert b'badge: "/static/images/notification-badge-96.png"' in response.data
+
+    badge = notification_client.get("/static/images/notification-badge-96.png")
+    assert badge.status_code == 200
+    assert badge.mimetype == "image/png"
 
     manifest = notification_client.get("/manifest.webmanifest")
     assert manifest.status_code == 200

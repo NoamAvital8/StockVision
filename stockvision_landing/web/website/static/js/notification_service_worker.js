@@ -8,6 +8,8 @@ self.addEventListener("push", function (event) {
   const title = payload.title || "StockVision";
   event.waitUntil(self.registration.showNotification(title, {
     body: payload.body || "יש לך התראה חדשה.",
+    icon: "/static/images/app-icon-192.png",
+    badge: "/static/images/notification-badge-96.png",
     data: {url: payload.url || "/"},
     tag: payload.event_id ? `stockvision-${payload.event_id}` : undefined,
   }));
