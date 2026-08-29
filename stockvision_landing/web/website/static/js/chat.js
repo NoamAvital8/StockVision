@@ -806,8 +806,36 @@
     }
   }
 
+  function submitOnDesktopEnter(event) {
+    if (
+      event.key !== "Enter"
+      || event.shiftKey
+      || event.isComposing
+      || event.keyCode === 229
+    ) {
+      return;
+    }
+    if (
+      typeof window.matchMedia === "function"
+      && !window.matchMedia("(hover: hover) and (pointer: fine)").matches
+    ) {
+      return;
+    }
+
+    event.preventDefault();
+    if (sendButton.disabled) {
+      return;
+    }
+    if (typeof form.requestSubmit === "function") {
+      form.requestSubmit(sendButton);
+    } else {
+      sendButton.click();
+    }
+  }
+
   if (bodyInput) {
     bodyInput.addEventListener("input", updateCharacterCount);
+    bodyInput.addEventListener("keydown", submitOnDesktopEnter);
   }
   if (imageInput) {
     imageInput.addEventListener("change", function () {

@@ -124,6 +124,7 @@ def test_notifications_overview_exposes_push_setup_before_subscription(
     assert "data-enable-web-push" in html
     assert "data-vapid-public-key" in html
     assert "notification_push.js" in html
+    assert "service_worker_registration.js" in html
 
 
 def test_form_allows_active_stock_outside_watchlist_and_uses_hebrew_price_labels(
@@ -336,12 +337,22 @@ def test_root_scoped_service_worker_is_served_with_safe_headers(
     assert response.headers["Service-Worker-Allowed"] == "/"
     assert response.headers["Cache-Control"] == "no-cache"
     assert b"showNotification" in response.data
+    assert b'self.skipWaiting()' in response.data
+    assert b'self.clients.claim()' in response.data
     assert b'icon: "/static/images/app-icon-192.png"' in response.data
     assert b'badge: "/static/images/notification-badge-96.png"' in response.data
 
     badge = notification_client.get("/static/images/notification-badge-96.png")
     assert badge.status_code == 200
     assert badge.mimetype == "image/png"
+
+    registration = notification_client.get(
+        "/static/js/service_worker_registration.js"
+    )
+    assert registration.status_code == 200
+    assert b'navigator.serviceWorker.register' in registration.data
+    assert b'updateViaCache: "none"' in registration.data
+    assert b"registration.update()" in registration.data
 
     manifest = notification_client.get("/manifest.webmanifest")
     assert manifest.status_code == 200

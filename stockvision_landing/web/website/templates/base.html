@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/forum.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/chat.css') }}">
+    <script src="{{ url_for('static', filename='js/service_worker_registration.js') }}" defer></script>
     {% block head_extra %}{% endblock %}
   </head>
   <body class="{{ body_class|default('') }}">

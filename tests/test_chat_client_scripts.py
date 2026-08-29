@@ -56,6 +56,31 @@ def test_chat_retry_and_contact_search_are_idempotent_and_bounded() -> None:
     assert "contactSearchController.abort()" in script
 
 
+def test_desktop_enter_sends_and_shift_enter_keeps_a_newline() -> None:
+    """Desktop Enter reuses form submission without breaking multiline or IME input."""
+    script = _script("chat.js")
+    template = (
+        PROJECT_ROOT
+        / "stockvision_landing"
+        / "web"
+        / "website"
+        / "templates"
+        / "chat"
+        / "index.html"
+    ).read_text(encoding="utf-8")
+
+    assert 'bodyInput.addEventListener("keydown", submitOnDesktopEnter)' in script
+    assert 'event.key !== "Enter"' in script
+    assert "event.shiftKey" in script
+    assert "event.isComposing" in script
+    assert "event.keyCode === 229" in script
+    assert 'window.matchMedia("(hover: hover) and (pointer: fine)")' in script
+    assert "event.preventDefault()" in script
+    assert "form.requestSubmit(sendButton)" in script
+    assert "sendButton.click()" in script
+    assert "Enter לשליחה · Shift+Enter לשורה חדשה" in template
+
+
 def test_global_unread_toast_never_renders_private_message_content() -> None:
     """Unrelated pages show only a generic new-private-message notice."""
     script = _script("chat_notifications.js")
