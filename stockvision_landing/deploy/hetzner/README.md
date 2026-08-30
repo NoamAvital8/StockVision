@@ -161,7 +161,7 @@ Keep these recurring acceptance and hardening checks:
   rate limits, certificate expiry, backup failure, and worker-age alerts; and
 - secret/image/history scanning and rotation of every testing credential.
 
-The checked-in CD control makes deployment reproducible. Off-host restore,
-central alert delivery, mobile Push/provider acceptance and a deliberately
-unhealthy release rollback drill remain explicit hardening work; they are not
-represented as completed by the initial live acceptance.
+The checked-in CD control makes deployment reproducible. This runbook does not claim
+that off-host restore, central alert delivery, mobile Push/provider
+acceptance or a deliberately unhealthy release rollback drill are complete;
+they remain explicit hardening work outside the initial live acceptance.
