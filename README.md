@@ -34,3 +34,8 @@ python -m pytest -q
 The feature-to-test map is in [tests/TEST_PLAN.md](tests/TEST_PLAN.md), and the
 latest verification record is in
 [stockvision_landing/docs/TEST_REPORT.md](stockvision_landing/docs/TEST_REPORT.md).
+
+## Final report
+
+The submission report is saved as
+[stockvision_landing/docs/StockVision_Final_Project_Report.pdf](stockvision_landing/docs/StockVision_Final_Project_Report.pdf).
