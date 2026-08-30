@@ -39,7 +39,7 @@
         <p class="section-kicker">Symbol Requests</p>
         <h2>לא מצאת את הסימול שחיפשת?</h2>
         {% if current_user.is_authenticated and not current_user.is_admin %}
-        <p class="muted-copy">שלח בקשה למנהלים. כל בקשה נספרת פעם אחת לכל משתמש.</p>
+        <p class="muted-copy">שלח בקשה למנהלים.</p>
         {% elif not current_user.is_authenticated %}
         <p class="muted-copy">התחבר כדי לבקש מהמנהלים להוסיף סימול חדש.</p>
         {% endif %}

@@ -82,7 +82,6 @@
               aria-label="עוצמת אות יחסית {{ prediction.confidence_display }}"
             >
               <b>{{ prediction.confidence_display }}</b>
-              <span>{% if prediction.is_stale %}מודל שמור{% else %}מודל עדכני{% endif %}</span>
             </div>
             {% if prediction.is_stale %}<small class="market-stale-label">התוצאה ישנה מהצפוי</small>{% endif %}
             {% if prediction.generated_at and prediction.generated_at_display %}
@@ -96,7 +95,7 @@
 
         <div class="chart-panel">
           <div class="chart-topline" dir="rtl">
-            <strong>מחירי סגירה אמיתיים</strong>
+            <strong>נתוני סגירה</strong>
             <span class="chart-range">טווח: 3 חודשים · תדירות יומית</span>
           </div>
           {% if hero.available and hero.chart_points %}

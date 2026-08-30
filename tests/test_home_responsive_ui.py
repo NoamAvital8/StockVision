@@ -21,6 +21,9 @@ STYLE_PATH = (
     / "css"
     / "style.css"
 )
+TEMPLATE_ROOT = (
+    PROJECT_ROOT / "stockvision_landing" / "web" / "website" / "templates"
+)
 
 
 def _primary_nav_html(html: str) -> str:
@@ -49,6 +52,20 @@ def test_registration_cta_is_hidden_after_user_logs_in(
 
     assert "התחילו עכשיו - זה בחינם" not in member_html
     assert "למד עוד" in member_html
+
+
+def test_requested_interface_copy_is_removed_or_replaced() -> None:
+    """Keep removed explanatory copy out of the submitted interface."""
+    home = (TEMPLATE_ROOT / "home.html").read_text(encoding="utf-8")
+    stocks = (TEMPLATE_ROOT / "stocks.html").read_text(encoding="utf-8")
+    chat = (TEMPLATE_ROOT / "chat" / "index.html").read_text(encoding="utf-8")
+
+    assert "כל בקשה נספרת פעם אחת לכל משתמש" not in stocks
+    assert "במחשב: Enter לשליחה" not in chat
+    assert "שיחות אישיות הנשמרות ונגישות רק למשתתפי השיחה" not in chat
+    assert "מודל שמור" not in home
+    assert "מחירי סגירה אמיתיים" not in home
+    assert "נתוני סגירה" in home
 
 
 def test_signed_out_navigation_only_shows_centered_home_tab(
