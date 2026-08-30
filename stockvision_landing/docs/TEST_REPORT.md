@@ -1,8 +1,8 @@
 # StockVision Verification Report
 
-Date: 28 August 2026
+Date: 30 August 2026
 
-Baseline: verified `main` release candidate; commit and CI status are reported at handoff
+Baseline: release `7834c1fd74e3ec0c555989875eafdd0d54d9ac24`; successful GitHub Actions run `33301142951`; verified Hetzner deployment
 
 ## Remediation Verification Results
 
@@ -40,13 +40,13 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 818 passed, 11 skipped, 1 warning in 402.35 seconds from 829 collected cases.
+Final full regression result: 831 passed, 11 skipped, 0 warnings in 415.20 seconds from 842 collected cases.
 ```
 
-The one warning is SQLAlchemy's expected-row advisory from the deliberately
-concurrent like-toggle race; the test verifies that the final state contains no
-duplicate reaction. No test failed. The 11 skips are explicit live-provider,
-SMTP, or PostgreSQL-only cases that require opt-in environment configuration.
+No test failed and no warning was emitted. The 11 skips are explicit
+live-provider, SMTP, or PostgreSQL-only cases that require opt-in environment
+configuration. The current CI run supplied PostgreSQL and completed 838 cases
+with four expected environment-specific skips.
 
 Affected-feature evidence table for the current working tree:
 
@@ -55,7 +55,7 @@ Affected-feature evidence table for the current working tree:
 | Forum video/scanner service | 27 cases passed within the combined media regression |
 | Dedicated comment/reply media and health regression | 65 passed in 37.62s |
 | Reaction pages, chat-demo cold seed, and container wiring | 25 passed in 11.52s; real browser checks also covered owner links, post/comment lists, deleted-user display, desktop layout, 390×844 layout, and a clean console |
-| Focused forum, account-retention, moderation, and migration run | 55 passed, 4 skipped, 1 warning in 34.95s |
+| Focused forum, account-retention, moderation, and migration run | Historical focused run: 55 passed, 4 skipped; the concurrent-reaction advisory is now handled by the concurrency-aware mapping and guarded as an error, and the current full suite is warning-free |
 | Focused human-verification and abuse-control run | 77 passed |
 | Broader authentication/security regression run | 163 passed |
 | Final focused private-chat routes, polling, media, notification, read-race and quota-boundary run | 57 passed, 2 skipped in 31.11s; both skipped cases require `TEST_DATABASE_URL` for their PostgreSQL-only lock and concurrent-boundary assertions, which were then exercised directly in Compose |
@@ -136,9 +136,8 @@ recorded separately and does not stand in for the current chat checks.
 ## Operational Smoke Evidence
 
 The chat-enabled Compose stack was built with the normal three-image boundary.
-The private-chat row below is current. Other rows include earlier operational
-evidence that remains valid but does not replace the production-only acceptance
-work listed at the end of this report.
+Local smoke evidence remains valid and is supplemented by the current production
+release checks listed below.
 
 | Check | Observed result |
 |---|---|
@@ -147,14 +146,16 @@ work listed at the end of this report.
 | Bug-report live configuration | Existing PostgreSQL table upgraded in place; shared SMTP and fallback recipient both resolve without exposing values |
 | Local browser visual smoke | A chat sender and recipient used the real local PostgreSQL-backed web app. Delivery, generic unread badge, persisted history and read acknowledgement worked; normal desktop and 390-by-844 phone views had no horizontal overflow, warning or console error. An earlier isolated check also loaded real Yahoo-backed homepage values and the visible Turnstile widget |
 | Homepage market-data smoke | Live cards use the configured Yahoo-backed service when available; provider failure renders explicit unavailable/stale states and never invented values |
-| Prediction-worker container | Healthy in disabled-provider smoke mode; dedicated role and image |
-| Network policy | Backend network is internal; only loopback web port published |
+| Prediction-worker container | Healthy on the Hetzner release; dedicated role and image; current snapshot contains 220 symbols |
+| Network policy | Backend network is internal; web binds only to `127.0.0.1:5000`; external 22/80/443 are reachable while 5000/5432/3310 are closed |
 | Web Push configuration | VAPID public/private key pair validates inside the web image |
 | Prediction image | Dependency check and bundled two-pair model load succeed with CPU XGBoost runtime |
 | Registration email | Verification message arrived at the configured testing mailbox |
 | Account recovery email | Forgot-password reset message arrived at the configured testing mailbox |
-| Forum MP4 and ClamAV | Not part of this earlier smoke. A current web-image decode and, when selected for deployment, private-scanner acceptance run remain required |
+| Forum MP4 and ClamAV | MP4 decoding and scanner fail-closed behavior are covered deterministically. ClamAV is an optional production control and is not represented as enabled on this release |
 | Private chat | Current two-account PostgreSQL smoke verified authenticated send, persistence, incremental display, unread badge and read acknowledgement without printing message content. Participant-only authorization, media, Push-event privacy and account-deletion cleanup are covered by focused deterministic tests |
+| Hetzner release | Three services healthy; `/status` ready; release SHA and image revision labels match; protected runtime/release files are mode 600; same-release pre-deploy PostgreSQL dump exists |
+| Public HTTPS | `https://stockvision.duckdns.org` returns 200; HTTP redirects to HTTPS; HSTS, CSP and related security headers are present |
 
 No credential value is included in this report or committed configuration.
 
@@ -178,9 +179,9 @@ the pinned media libraries are shared by posts, comments and private chat.
 ClamAV protocol tests use a controlled mock daemon and do not add a fourth
 image. Teardown runs even after failure.
 
-The workflow now also defines a protected `main`-only Hetzner VM CD job that
-depends on both test and container jobs and remains skipped until
-`HETZNER_VM_DEPLOY_ENABLED=true`. It rebuilds the exact tested revision into two
+The workflow also defines a protected `main`-only Hetzner VM CD job that
+depends on both test and container jobs. The repository gate is enabled for the
+accepted environment. It rebuilds the exact tested revision into two
 GHCR images, deploys their content-addressed registry digests, uses a pinned
 SSH host key, and runs the image-only
 three-service production bundle. The VM script serializes deployments, verifies
@@ -189,13 +190,12 @@ waits for service health, verifies `/status` readiness, records the SHA only on
 success, preserves every named volume, and restores the previous recorded
 application digests on an unhealthy update. `tests/test_continuous_deployment.py`
 and the CI production-Compose parsing step cover those repository-level
-invariants. No Hetzner execution is claimed until the protected environment and
-VM are configured and the gate is deliberately enabled.
+invariants. GitHub Actions run `33301142951` passed all three jobs: 838 tests
+passed with four skips against PostgreSQL, the three-service container
+architecture passed, and release
+`7834c1fd74e3ec0c555989875eafdd0d54d9ac24` deployed successfully to Hetzner.
 
-No CI run is claimed for this local release candidate. The pushed commit must
-pass the workflow before release.
-
-## Production Acceptance Still Required
+## Remaining Production Hardening
 
 - Mobile Web Push on supported phone/browser combinations over trusted HTTPS.
 - Sustained/soak and abusive-load tests at the selected infrastructure size.
@@ -213,9 +213,10 @@ pass the workflow before release.
   privacy.
 - PostgreSQL backup restoration and database failover drills.
 - Central monitoring/alert delivery and notification-backlog/provider-outage drills.
-- Real-Hetzner acceptance of the checked-in gated deployment, trusted TLS,
-  deliberately failed release and known-good rollback drill.
-- Credential rotation and repository/image/history secret scan before exposure.
+- Deliberately unhealthy release and known-good automatic rollback drill on the
+  real VM; the rollback path is implemented and statically tested but was not
+  intentionally triggered during this audit.
+- Maintain credential rotation and repository/image/history secret-scan records.
 
 These open operational items are treated explicitly in
 `StockVision_Risk_Management.docx`; they are not represented as completed

@@ -89,10 +89,14 @@ prediction images and deploys their content-addressed digests in the image-only
 production Compose bundle to the
 protected Hetzner VM environment. Static tests and CI Compose parsing verify the
 gate, dependency chain, host-key pinning, three-service boundary, backup,
-readiness and rollback commands. The job is skipped until the production
-environment variable `HETZNER_VM_DEPLOY_ENABLED=true` is deliberately configured.
+readiness and rollback commands. The accepted production environment sets
+`HETZNER_VM_DEPLOY_ENABLED=true`. GitHub Actions run `33301142951` passed the
+PostgreSQL and container jobs and deployed release
+`7834c1fd74e3ec0c555989875eafdd0d54d9ac24`; live checks verified three healthy
+services, ready status, Caddy HTTPS/security headers, protected mode-600 files,
+a pre-deploy database dump and the private backend-port boundary.
 
-## Production-only tests still required before public deployment
+## Remaining production hardening
 
 - Sustained load and soak testing at the intended user count against the chosen
   production web server and managed PostgreSQL plan.
@@ -108,6 +112,7 @@ environment variable `HETZNER_VM_DEPLOY_ENABLED=true` is deliberately configured
   limiter behavior, notification backlog and private-media capacity.
 - Two-device chat/Web Push acceptance over trusted HTTPS, including offline
   history recovery, duplicate/retry suppression and lock-screen privacy review.
-- Acceptance of the checked-in CD workflow on the real Hetzner VM: trusted TLS,
-  deliberately failed release, known-good rollback, environment approval,
-  monitoring and alert-routing exercises.
+- Deliberately failed release and known-good rollback drill on the real Hetzner
+  VM, plus central monitoring and alert-routing exercises. Trusted TLS,
+  protected-environment deployment and live health/readiness acceptance are
+  already verified by run `33301142951` and the 30 August 2026 server audit.

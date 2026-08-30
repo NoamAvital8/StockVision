@@ -1024,6 +1024,9 @@ def test_like_and_dislike_on_the_same_target_are_mutually_exclusive(
         assert ForumCommentLike.query.count() == 1
 
 
+@pytest.mark.filterwarnings(
+    "error:DELETE statement on table 'forum_post_like' expected to delete.*"
+)
 def test_concurrent_likes_on_the_same_post_never_create_duplicate_rows(
     tmp_path,
 ) -> None:

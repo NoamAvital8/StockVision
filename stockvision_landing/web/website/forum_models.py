@@ -248,6 +248,11 @@ class ForumPostLike(db.Model):
     """
 
     __tablename__ = "forum_post_like"
+    # Concurrent idempotent toggles can observe the same row before one
+    # transaction deletes it.  A later delete that matches zero rows is an
+    # accepted race outcome, not data loss; the unique pair still protects the
+    # only invariant that matters (at most one active reaction per user/post).
+    __mapper_args__ = {"confirm_deleted_rows": False}
     __table_args__ = (
         db.UniqueConstraint(
             "user_id",
@@ -279,6 +284,7 @@ class ForumCommentLike(db.Model):
     """Represent one user's retained like on one forum comment."""
 
     __tablename__ = "forum_comment_like"
+    __mapper_args__ = {"confirm_deleted_rows": False}
     __table_args__ = (
         db.UniqueConstraint(
             "user_id",
@@ -316,6 +322,7 @@ class ForumPostDislike(db.Model):
     """
 
     __tablename__ = "forum_post_dislike"
+    __mapper_args__ = {"confirm_deleted_rows": False}
     __table_args__ = (
         db.UniqueConstraint(
             "user_id",
@@ -350,6 +357,7 @@ class ForumCommentDislike(db.Model):
     """
 
     __tablename__ = "forum_comment_dislike"
+    __mapper_args__ = {"confirm_deleted_rows": False}
     __table_args__ = (
         db.UniqueConstraint(
             "user_id",

@@ -6,10 +6,10 @@ images are published to GitHub Container Registry, and the VM runs those images
 with the official PostgreSQL image. Caddy runs on the VM host, not as a fourth
 application container.
 
-The deployment job is disabled until `HETZNER_VM_DEPLOY_ENABLED` is explicitly
-set to `true`. It then runs only for `main`, only after the complete pytest and
-container-architecture jobs pass, and under the protected GitHub `production`
-environment.
+The deployment job is controlled by `HETZNER_VM_DEPLOY_ENABLED`. The accepted
+production configuration sets it to `true`; the job runs only for `main`, only
+after the complete pytest and container-architecture jobs pass, and under the
+protected GitHub `production` environment.
 
 ## 1. Prepare Hetzner
 
@@ -139,9 +139,17 @@ For a manual image rollback, run the retained script with a known-good full Git
 SHA and the corresponding two GHCR digest references. The normal environment approval and audit
 trail should be preferred whenever GitHub Actions remains available.
 
-## 4. Production acceptance gates
+## 4. Production acceptance and recurring gates
 
-Before setting `HETZNER_VM_DEPLOY_ENABLED=true`, complete a real Hetzner drill for:
+The initial Hetzner acceptance completed on 30 August 2026. GitHub Actions run
+`33301142951` passed the PostgreSQL test and three-service container jobs and
+deployed release `7834c1fd74e3ec0c555989875eafdd0d54d9ac24`. Live inspection
+verified healthy web, prediction and PostgreSQL services, ready `/status`,
+Caddy HTTPS and HTTP redirect, protected mode-600 runtime/release files, a
+same-release pre-deploy database dump, and no external access to ports 5000,
+5432 or 3310.
+
+Keep these recurring acceptance and hardening checks:
 
 - external HTTPS, Caddy restart, exact trusted-proxy client-IP behavior, and
   Turnstile hostname validation;
@@ -153,5 +161,7 @@ Before setting `HETZNER_VM_DEPLOY_ENABLED=true`, complete a real Hetzner drill f
   rate limits, certificate expiry, backup failure, and worker-age alerts; and
 - secret/image/history scanning and rotation of every testing credential.
 
-The checked-in CD control makes deployment reproducible; it does not claim
-that these environment-specific production exercises have already passed.
+The checked-in CD control makes deployment reproducible. Off-host restore,
+central alert delivery, mobile Push/provider acceptance and a deliberately
+unhealthy release rollback drill remain explicit hardening work; they are not
+represented as completed by the initial live acceptance.

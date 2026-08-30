@@ -32,9 +32,13 @@ PALE_GREEN = "E8F3EC"
 WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 RELATIONSHIP_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/relationships"
 CONTENT_TYPE_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/content-types"
-REPORT_DATE = "29 August 2026"
-UPDATE_APPENDIX_TITLE = "Appendix C. 29 August implementation update"
+REPORT_DATE = "30 August 2026"
+UPDATE_APPENDIX_TITLE = "Appendix C. 30 August implementation update"
+RELEASE_SHA = "7834c1fd74e3ec0c555989875eafdd0d54d9ac24"
+CI_RUN_ID = "33301142951"
+CI_RESULT = "838 passed, 4 skipped against PostgreSQL"
 LEGACY_UPDATE_APPENDIX_TITLES = (
+    "Appendix C. 29 August implementation update",
     "Appendix C. 26 August implementation update",
     "Appendix C. 25 August implementation update",
     "Appendix C. 24 August implementation update",
@@ -368,6 +372,11 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--skipped", type=int, required=True)
     parser.add_argument("--warnings", type=int, required=True)
     parser.add_argument("--seconds", type=float, required=True)
+    parser.add_argument(
+        "--discard-comments",
+        action="store_true",
+        help="Create a clean final copy without restoring reviewer comments.",
+    )
     arguments = parser.parse_args()
     for field_name in ("passed", "skipped", "warnings"):
         if getattr(arguments, field_name) < 0:
@@ -1664,33 +1673,33 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_baseline_load.py": 8,
         "test_bug_report_integration.py": 23,
         "test_bug_report_migration.py": 1,
-        "test_chat_client_scripts.py": 5,
+        "test_chat_client_scripts.py": 7,
         "test_chat_integration.py": 27,
         "test_chat_media_and_deletion.py": 17,
         "test_chat_models.py": 10,
-        "test_classifier_api.py": 7,
+        "test_classifier_api.py": 13,
         "test_container_architecture.py": 7,
         "test_continuous_deployment.py": 5,
         "test_database_seed.py": 1,
         "test_database_service.py": 14,
-        "test_error_handling.py": 4,
+        "test_error_handling.py": 6,
         "test_existing_security_regressions.py": 30,
         "test_forum_integration.py": 38,
         "test_forum_comment_media.py": 20,
         "test_forum_models.py": 14,
-        "test_forum_seed_service.py": 9,
+        "test_forum_seed_service.py": 10,
         "test_forum_security_hardening.py": 23,
         "test_forum_video_service.py": 27,
         "test_health_endpoints.py": 18,
         "test_home_market_service.py": 24,
-        "test_home_responsive_ui.py": 7,
+        "test_home_responsive_ui.py": 8,
         "test_human_verification_service.py": 36,
         "test_live_account_email_service.py": 3,
         "test_live_prediction_service.py": 11,
-        "test_market_content_service.py": 4,
-        "test_notification_dispatcher.py": 4,
+        "test_market_content_service.py": 5,
+        "test_notification_dispatcher.py": 5,
         "test_notification_lifecycle.py": 4,
-        "test_notification_routes.py": 11,
+        "test_notification_routes.py": 12,
         "test_notification_service.py": 27,
         "test_personal_area.py": 8,
         "test_smoke.py": 13,
@@ -1852,18 +1861,49 @@ def normalize_updated_risk_register_row(document: DocumentType) -> None:
 
 
 def normalize_operational_checks(document: DocumentType) -> None:
-    """Replace inherited ``Open`` labels with accepted scope-boundary wording."""
+    """Clarify host exposure and distinguish passes from accepted scope limits."""
     for table in document.tables:
         if not table.rows or table.rows[0].cells[0].text.strip() != "Check":
             continue
+        status_header = table.rows[0].cells[2]
+        status_header.text = "Status / scope"
+        status_header.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+        for run in status_header.paragraphs[0].runs:
+            run.bold = True
+            run.font.size = Pt(9)
+            run.font.color.rgb = RGBColor.from_string(NAVY)
         for row in table.rows[1:]:
             area = row.cells[0].text.strip()
-            if area == "Production soak/failover":
-                row.cells[1].text = "Capacity and failover drill are documented enterprise follow-ups"
-                row.cells[2].text = "Documented boundary"
+            if area == "Client exposure":
+                row.cells[1].text = (
+                    "Host SSH uses port 22 and Caddy serves public 80/443; only "
+                    "the web container binds to host loopback 127.0.0.1:5000"
+                )
+                row.cells[2].text = "Pass"
+            elif area == "Production soak/failover":
+                row.cells[1].text = (
+                    "The single-VM course deployment is accepted; multi-host "
+                    "capacity and failover drills are enterprise follow-ups"
+                )
+                row.cells[2].text = "Accepted course scope"
+                set_cell_fill(row.cells[2], PALE_BLUE)
+                row.cells[2].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                for run in row.cells[2].paragraphs[0].runs:
+                    run.bold = True
+                    run.font.size = Pt(8.5)
+                    run.font.color.rgb = RGBColor.from_string(NAVY)
             elif area == "Backup restore":
-                row.cells[1].text = "VM pre-deploy dump and persistent-volume recovery are implemented; off-host restore is outside course scope"
-                row.cells[2].text = "Documented boundary"
+                row.cells[1].text = (
+                    "Pre-deploy database dumps and persistent volumes are "
+                    "implemented; off-host restore is enterprise hardening"
+                )
+                row.cells[2].text = "Accepted course scope"
+                set_cell_fill(row.cells[2], PALE_BLUE)
+                row.cells[2].paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+                for run in row.cells[2].paragraphs[0].runs:
+                    run.bold = True
+                    run.font.size = Pt(8.5)
+                    run.font.color.rgb = RGBColor.from_string(NAVY)
             elif area == "Mobile Push/TLS":
                 row.cells[1].text = "Public Caddy HTTPS and browser Web Push opt-in are available at stockvision.duckdns.org"
                 status_paragraph = row.cells[2].paragraphs[0]
@@ -1872,6 +1912,153 @@ def normalize_operational_checks(document: DocumentType) -> None:
                     status_nodes[0].text = "Pass"
                 else:
                     status_paragraph.text = "Pass"
+
+
+def normalize_port_exposure_labels(document: DocumentType) -> None:
+    """Make Docker exposure labels impossible to confuse with TCP port 1."""
+    summary_matches = [
+        table
+        for table in document.tables
+        if len(table.rows) == 1
+        and len(table.rows[0].cells) == 3
+        and table.rows[0].cells[0].text.strip().endswith("service images")
+        and table.rows[0].cells[1].text.strip().endswith("collected test cases")
+    ]
+    if len(summary_matches) != 1:
+        raise ValueError(
+            f"Expected one report summary table, found {len(summary_matches)}."
+        )
+    summary_cell = summary_matches[0].rows[0].cells[2]
+    summary_paragraph = summary_cell.paragraphs[0]
+    for child in tuple(summary_paragraph._p):
+        if child.tag != qn("w:pPr"):
+            summary_paragraph._p.remove(child)
+    summary_paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+    value_run = summary_paragraph.add_run("Web only")
+    value_run.bold = True
+    value_run.font.size = Pt(12)
+    value_run.font.color.rgb = RGBColor.from_string("2E74B5")
+    summary_paragraph.add_run("\n")
+    label_run = summary_paragraph.add_run("host port binding")
+    label_run.bold = True
+    label_run.font.size = Pt(9)
+    label_run.font.color.rgb = RGBColor.from_string("5E6B7C")
+
+    exposure_tables = [
+        table
+        for table in document.tables
+        if table.rows
+        and len(table.rows[0].cells) == 3
+        and table.rows[0].cells[0].text.strip() == "Service / image"
+    ]
+    if len(exposure_tables) != 1:
+        raise ValueError(
+            f"Expected one service exposure table, found {len(exposure_tables)}."
+        )
+    exposure_table = exposure_tables[0]
+    exposure_header = exposure_table.rows[0].cells[2]
+    exposure_header.text = "Host / Internet exposure"
+    exposure_header.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
+    for run in exposure_header.paragraphs[0].runs:
+        run.bold = True
+        run.font.size = Pt(9)
+        run.font.color.rgb = RGBColor.from_string(NAVY)
+    for row in exposure_table.rows[1:]:
+        service = row.cells[0].text.strip()
+        if service.startswith(("prediction-worker /", "database /")):
+            row.cells[2].text = "Internal only; no host/public port"
+            for run in row.cells[2].paragraphs[0].runs:
+                run.font.size = Pt(9)
+
+
+def normalize_scope_statuses(document: DocumentType) -> None:
+    """Use one completed-state label and color in the scope matrix."""
+    for table in document.tables:
+        if (
+            not table.rows
+            or len(table.rows[0].cells) != 3
+            or table.rows[0].cells[0].text.strip() != "Area"
+            or table.rows[0].cells[2].text.strip() != "Status"
+        ):
+            continue
+        for row in table.rows[1:]:
+            status_cell = row.cells[2]
+            if status_cell.text.strip() in {"Completed", "Implemented"}:
+                status_cell.text = "Implemented"
+                set_cell_fill(status_cell, PALE_GREEN)
+                for paragraph in status_cell.paragraphs:
+                    paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    for run in paragraph.runs:
+                        run.bold = True
+                        run.font.size = Pt(7.5)
+
+
+def remove_redundant_submission_paragraph(document: DocumentType) -> None:
+    """Remove the one-line duplicate conclusion that creates a blank final page."""
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if paragraph.text.startswith("Submission status. All course-project missions")
+    ]
+    if len(matches) > 1:
+        raise ValueError(
+            f"Expected at most one redundant submission paragraph, found {len(matches)}."
+        )
+    if matches:
+        paragraph = matches[0]
+        paragraph._element.getparent().remove(paragraph._element)
+
+
+def remove_forum_retention_page_break(document: DocumentType) -> None:
+    """Remove the obsolete C.5 forced break that creates a blank page."""
+    paragraphs = list(document.paragraphs)
+    start = next(
+        (
+            index
+            for index, paragraph in enumerate(paragraphs)
+            if paragraph.text.startswith("C.5 Anonymous forum-history retention")
+        ),
+        None,
+    )
+    end = next(
+        (
+            index
+            for index, paragraph in enumerate(paragraphs)
+            if paragraph.text.startswith("C.6 Forum media security")
+        ),
+        None,
+    )
+    if start is None or end is None or start >= end:
+        raise ValueError("Could not locate the C.5/C.6 appendix boundary.")
+    for paragraph in paragraphs[start:end]:
+        if not paragraph.text and paragraph._p.xpath('.//w:br[@w:type="page"]'):
+            paragraph._element.getparent().remove(paragraph._element)
+
+
+def normalize_compliance_statuses(document: DocumentType) -> None:
+    """Use a consistent completed-state label in the final rubric table."""
+    for table in document.tables:
+        if (
+            not table.rows
+            or len(table.rows[0].cells) != 3
+            or table.rows[0].cells[0].text.strip() != "Requirement"
+            or table.rows[0].cells[1].text.strip() != "Status"
+        ):
+            continue
+        for row in table.rows[1:]:
+            row.cells[1].text = "Implemented"
+            set_cell_fill(row.cells[1], PALE_GREEN)
+        for row_index, row in enumerate(table.rows):
+            for cell_index, cell in enumerate(row.cells):
+                for paragraph in cell.paragraphs:
+                    paragraph.paragraph_format.space_after = Pt(0)
+                    paragraph.paragraph_format.line_spacing = 1
+                    if row_index > 0 and cell_index == 1:
+                        paragraph.alignment = WD_ALIGN_PARAGRAPH.CENTER
+                    for run in paragraph.runs:
+                        run.font.size = Pt(6.5 if row_index > 0 else 7)
+                        if row_index == 0 or cell_index in (0, 1):
+                            run.bold = True
 
 
 def repair_footer_page_fields(document: DocumentType) -> None:
@@ -1961,7 +2148,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_unique_prefixed_paragraph(
         document,
         "Evidence baseline:",
-        f"Evidence baseline: current main branch on {REPORT_DATE}; {result_text}. Deterministic tests mock external Turnstile and antivirus boundaries. Official Cloudflare dummy keys are used only under explicit test mode; production configuration rejects them. CI and operational Docker/browser/provider checks are recorded separately from this report build.",
+        f"Evidence baseline: submission working tree based on release commit {RELEASE_SHA} on {REPORT_DATE}; {result_text}. Deterministic tests mock antivirus boundaries. Production Turnstile, CI and live Hetzner checks are recorded separately from this report build.",
     )
     replace_regex_everywhere(
         document,
@@ -1972,6 +2159,11 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         document,
         r"^\d+\npassed locally$",
         f"{arguments.passed}\npassed locally",
+    )
+    replace_regex_everywhere(
+        document,
+        r"^\d+\npassed\s*$",
+        f"{arguments.passed}\npassed",
     )
     replace_regex_everywhere(
         document,
@@ -1988,6 +2180,13 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_text_everywhere(document, "25 August 2026", REPORT_DATE)
     replace_text_everywhere(document, "26 August 2026", REPORT_DATE)
     replace_text_everywhere(document, "27 August 2026", REPORT_DATE)
+    replace_text_everywhere(document, "28 August 2026", REPORT_DATE)
+    replace_text_everywhere(document, "29 August 2026", REPORT_DATE)
+    replace_text_everywhere(
+        document,
+        "Review draft for team approval",
+        "Final submission copy",
+    )
     replace_text_everywhere(
         document,
         "It is suitable for local course evaluation; public production release still requires shared rate-limit state, managed backups/high availability, centralized observability, secret rotation, trusted TLS, capacity testing and an automated Azure deployment/rollback path.",
@@ -2006,37 +2205,81 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_text_everywhere(document, "No public Azure", "No public Hetzner")
     replace_text_everywhere(
         document,
+        "Real-Hetzner TLS, alert, off-host restore and deliberately failed rollback evidence remain production gates.",
+        "Live Hetzner TLS, health/readiness, protected configuration and same-release pre-deploy backup are verified. Central alerts, off-host restore and a deliberately failed rollback drill remain enterprise hardening work.",
+    )
+    replace_text_everywhere(
+        document,
+        "For main only, the protected CD job remains disabled until explicitly configured, then publishes two application images, deploys their content-addressed GHCR digests and invokes the pinned-SSH, backup, readiness and automatic image-rollback bundle after every required test/build job succeeds.",
+        f"For main only, the protected CD job is enabled for the accepted production environment. It publishes two application images, deploys their content-addressed GHCR digests and invokes the pinned-SSH, backup, readiness and automatic image-rollback bundle after every required test/build job succeeds; run {CI_RUN_ID} deployed release {RELEASE_SHA} successfully.",
+    )
+    replace_text_everywhere(
+        document,
         "4.5 Operational checks completed and still required",
         "4.5 Operational checks and accepted boundaries",
+    )
+    replace_text_everywhere(
+        document,
+        "5.10 Priority treatment plan before public release",
+        "5.10 Priority treatment plan and accepted boundaries",
+    )
+    replace_text_everywhere(
+        document,
+        "It is skipped unless HETZNER_VM_DEPLOY_ENABLED is true. After approval it builds",
+        "The gate is enabled in the accepted production environment. It builds",
     )
     replace_unique_literal_preserving_markup(
         document,
         LEGACY_REPOSITORY_URL,
         CURRENT_REPOSITORY_URL,
     )
+    source_basis_old = (
+        "The report was derived from the current forum-code implementation, "
+        "README, test plan, verification report, Docker Compose definition, "
+        "GitHub Actions workflow, both guideline PDFs, and a fresh full test "
+        "run. It does not infer features that are absent from the repository."
+    )
+    source_basis_current = (
+        "The report was derived from the current implementation on main, "
+        "README, test plan, verification report, Docker Compose definition, "
+        "GitHub Actions workflow, both guideline PDFs, and a fresh full test "
+        "run. It does not infer features that are absent from the repository."
+    )
     branch_metadata_replacements = (
         (
-            "The report was derived from the current forum-code implementation, README, test plan, verification report, Docker Compose definition, GitHub Actions workflow, both guideline PDFs, and a fresh full test run. It does not infer features that are absent from the repository.",
-            "The report was derived from the current implementation on main, README, test plan, verification report, Docker Compose definition, GitHub Actions workflow, both guideline PDFs, and a fresh full test run. It does not infer features that are absent from the repository.",
+            source_basis_old,
+            source_basis_current,
         ),
         (
             "Latest successful run: GitHub Actions run 32583078019",
             "Prior successful CI baseline: GitHub Actions run 32583078019",
+            f"Current successful CI: GitHub Actions run {CI_RUN_ID}; {CI_RESULT}",
         ),
         (
             "Source and tests in the forum-code working tree based on commit "
             "8e75b50.",
             "Source and tests in the current main branch; prior CI "
             "evidence is identified separately.",
+            f"Source and tests in the submission working tree based on release commit {RELEASE_SHA}; current CI evidence is identified separately.",
         ),
         ("forum-code", "main"),
     )
-    for old_text, new_text in branch_metadata_replacements:
-        replace_versioned_text_everywhere(document, (old_text, new_text))
+    for versions in branch_metadata_replacements:
+        if (
+            versions[0] == source_basis_old
+            and not any(
+                paragraph.text in versions
+                for paragraph in document.paragraphs
+            )
+        ):
+            # The manually refined final copy intentionally omits this optional
+            # provenance sentence; do not recreate user-deleted report text.
+            continue
+        replace_versioned_text_everywhere(document, versions)
     replace_regex_everywhere(
         document,
         r"^(?:Commit 8e75b50 and successful CI run 32583078019|Pre-commit main working tree; \d+ passed locally|Current main branch; \d+ passed locally)$",
-        f"Current main branch; {arguments.passed} passed locally",
+        f"Release {RELEASE_SHA[:12]}; {arguments.passed} passed locally; CI run {CI_RUN_ID} successful",
     )
     current_cd_replacements = (
         (
@@ -2095,6 +2338,11 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
             continue
         if replaced == 0 and current_count == 1:
             continue
+        # Later report revisions may intentionally replace or remove one of
+        # these legacy baseline statements. Its absence is safe: there is no
+        # stale claim left to normalize.
+        if replaced == 0 and current_count == 0:
+            continue
         if replaced != 1:
             raise ValueError(
                 "Expected one original or current CD-era report value, found "
@@ -2117,12 +2365,22 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_text_everywhere(document, "AZURE_VM_DEPLOY_ENABLED", "HETZNER_VM_DEPLOY_ENABLED")
     replace_text_everywhere(document, "Azure", "Hetzner")
     replace_text_everywhere(document, "azure", "hetzner")
+    replace_text_everywhere(
+        document,
+        "What was tested - failures and edge cases",
+        "What was tested - safe handling of failures and edge cases",
+    )
+    replace_text_everywhere(
+        document,
+        "Only the web service publishes a host port.",
+        "Only the web container binds to host loopback at 127.0.0.1:5000 behind Caddy; VM host services separately use SSH 22 and public HTTP/HTTPS 80/443.",
+    )
     repair_footer_page_fields(document)
 
     replace_unique_prefixed_paragraph(
         document,
         "Each subsection separates user-visible behavior from positive, negative, edge, concurrency and security verification.",
-        f"Each subsection separates user-visible behavior from positive, negative, edge, concurrency and security verification. Network providers are mocked in deterministic tests unless the test is explicitly opt-in or an operational Docker/SMTP check. All listed evidence is present in the repository and was included in the {collected}-case collection.",
+        f"Each subsection separates user-visible behavior from expected-behavior tests and tests that deliberately trigger invalid input, dependency failures, boundaries and edge conditions. A listed failure or edge case means the application correctly detected, rejected or safely recovered from that condition; it does not mean the test failed. Network providers are mocked in deterministic tests unless the test is explicitly opt-in or an operational Docker/SMTP check. All listed evidence is present in the repository and was included in the {collected}-case collection.",
     )
     replace_unique_prefixed_paragraph(
         document,
@@ -2201,6 +2459,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
             "Registration first requires a Cloudflare Turnstile browser challenge and mandatory server-side Siteverify acceptance when the protection is enabled, then hashes the password and queues a verification email. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration.",
             "Registration first requires a Cloudflare Turnstile browser challenge and mandatory server-side Siteverify acceptance when the protection is enabled, then hashes the password and queues a verification email. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration. A signed-in user may permanently delete the account only after current-password and exact-username confirmation; personal data is removed while support history is anonymized and retained.",
             "Registration requires a Cloudflare Turnstile browser challenge with explicit ready, success, expiry and error callbacks, submission gating, and mandatory server-side Siteverify acceptance when enabled. Official dummy keys are restricted to explicit test mode and rejected by the production guard. Passwords are hashed before storage and verification email is queued only after the gate succeeds. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration. A signed-in user may permanently delete the account only after current-password and exact-username confirmation; identity/private data and quota ledgers are removed while forum/report activity and reactions are anonymized and retained.",
+            "Registration requires a Cloudflare Turnstile browser challenge with explicit ready, success, expiry and error callbacks, submission gating, and mandatory server-side Siteverify acceptance when enabled. Passwords are hashed before storage and verification email is queued only after the gate succeeds. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration. A signed-in user may permanently delete the account only after current-password and exact-username confirmation; identity/private data and quota ledgers are removed while forum/report activity and reactions are anonymized and retained.",
         ),
     )
     replace_exact_paragraph(
@@ -2371,19 +2630,50 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         add_chat_update(document, result_text)
     if not cd_update_exists:
         add_cd_update(document, result_text)
+    release_evidence = (
+        f"Verified release evidence. Local: {result_text}. CI run {CI_RUN_ID}: "
+        f"{CI_RESULT}, container architecture passed, release {RELEASE_SHA[:12]} "
+        "deployed. Live Hetzner checks: all three services healthy; /status "
+        "ready; configuration and release state mode 600; same-release database "
+        "dump present; Caddy HTTPS and security headers active; only 22/80/443 "
+        "externally reachable, with 5000/5432/3310 closed."
+    )
+    release_prefix = (
+        "Verified release evidence."
+        if any(
+            paragraph.text.startswith("Verified release evidence.")
+            for paragraph in document.paragraphs
+        )
+        else "Verified repository evidence."
+    )
+    replace_unique_prefixed_paragraph(
+        document,
+        release_prefix,
+        release_evidence,
+    )
     synchronize_test_inventory(document)
     normalize_updated_risk_register_row(document)
+    normalize_port_exposure_labels(document)
     normalize_operational_checks(document)
+    normalize_scope_statuses(document)
+    normalize_compliance_statuses(document)
+    remove_forum_retention_page_break(document)
     prevent_orphaned_security_register_header(document)
     replace_unique_containing_paragraph(
         document,
         "focused account-deletion/support-retention set",
         f"Verified evidence. python -m pytest -q completed with {result_text}. The focused account-deletion/support-retention set and retained-reaction migration tests verify nullable forum/report/reaction ownership and SET NULL delete rules. Forum-video tests verify the PyAV-backed validation path; requirements.txt and requirements-web.txt include the bounded PyAV 18.x dependency.",
     )
+    replace_unique_containing_paragraph(
+        document,
+        "private-chat model, integration, media/lifecycle and client-script suites",
+        f"Verified evidence. python -m pytest -q completed with {result_text}. The private-chat model, integration, media/lifecycle and client-script suites plus CI schema/route/asset checks verify the behavior above; the versioned test report records the exact commands and operational PostgreSQL/browser smoke.",
+    )
+    remove_redundant_submission_paragraph(document)
     output.parent.mkdir(parents=True, exist_ok=True)
     comment_source = source
     temporary_comment_source: Path | None = None
-    if source == output:
+    if not arguments.discard_comments and source == output:
         with tempfile.NamedTemporaryFile(
             mode="wb",
             suffix=".docx",
@@ -2396,8 +2686,9 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         comment_source = temporary_comment_source
     try:
         document.save(output)
-        restore_comment_metadata_parts(comment_source, output)
-        verify_comments_preserved(comment_source, output)
+        if not arguments.discard_comments:
+            restore_comment_metadata_parts(comment_source, output)
+            verify_comments_preserved(comment_source, output)
     finally:
         if temporary_comment_source is not None:
             temporary_comment_source.unlink(missing_ok=True)

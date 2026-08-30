@@ -909,8 +909,11 @@ only on `127.0.0.1` and keeps PostgreSQL and the prediction worker private.
 
 The complete VM preparation, GitHub environment/secrets, Hetzner Network
 Security Group, TLS, deployment, rollback and production-acceptance procedure is
-in [`deploy/hetzner/README.md`](deploy/hetzner/README.md). The deployment gate must
-remain disabled until that checklist is completed on the real Hetzner VM.
+in [`deploy/hetzner/README.md`](deploy/hetzner/README.md). The checklist was
+accepted on 30 August 2026: GitHub Actions run `33301142951` deployed release
+`7834c1fd74e3ec0c555989875eafdd0d54d9ac24` to
+`https://stockvision.duckdns.org`. Keep the protected environment and deployment
+gate enabled for normal `main` releases.
 
 ## Error responses
 
@@ -962,7 +965,8 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
 - The CD script retains named volumes and takes a local pre-deploy PostgreSQL
   dump. Configure encrypted off-host database and full forum/chat-media backups
   separately and complete a timed restore and known-good rollback drill.
-- Rotate testing credentials before any public deployment.
+- Maintain production-only credentials, periodic rotation and secret-scan
+  evidence; never copy testing credentials into the VM configuration.
 - Use a persistent shared rate-limit store (for example Redis) when horizontally
   scaling; the local default is process-local.
 - State-changing routes have both user/account or submitted-identity limits and

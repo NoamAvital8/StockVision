@@ -162,7 +162,7 @@ RISKS = [
         "id": "R22", "category": "Deployment", "scenario": "An untested release, absent monitoring, or failed deployment leaves a public environment broken without fast rollback.",
         "initial": (4, 5), "controls": "CI on push/PR; full tests; three-image build/start/persistence checks; protected main-only Hetzner VM job; content-addressed GHCR image digests associated with the commit SHA; pinned SSH host key; serialized deploy; pre-deploy PostgreSQL dump; Compose and /status readiness; automatic prior-image rollback; named volumes retained.",
         "detect": "CI/CD status, deployment health/readiness and logs; centralized production alerts are not yet configured.", "recover": "Block release on failed CI; automatically redeploy the recorded known-good application images; restore DB only after a reviewed migration incident; conduct incident review.",
-        "residual": (3, 5), "owner": "DevOps / Project lead", "evidence": "CD/static/production-Compose tests; real Hetzner TLS, rollback and monitoring drills open",
+        "residual": (3, 5), "owner": "DevOps / Project lead", "evidence": "CI run 33301142951; live Hetzner TLS, health, release-state and backup checks; deliberate unhealthy-release and alert drills open",
     },
     {
         "id": "R23", "category": "Malware", "scenario": "A syntactically valid forum or private-chat video contains known or unknown malicious content even though the application never intentionally executes it.",
@@ -273,7 +273,7 @@ def set_repeat_section_header(section) -> None:
     p = right.paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     p.paragraph_format.space_after = Pt(0)
-    run = p.add_run("v1.4  •  26 AUG 2026")
+    run = p.add_run("v1.5  •  30 AUG 2026")
     run.font.name = "Aptos"
     run.font.size = Pt(8.5)
     run.font.color.rgb = RGBColor.from_string("D8E5EE")
@@ -487,7 +487,7 @@ def create_report() -> Path:
     p = mast.cell(0, 1).paragraphs[0]
     p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
     p.paragraph_format.space_after = Pt(0)
-    r = p.add_run("COURSE DELIVERABLE\n26 AUGUST 2026")
+    r = p.add_run("COURSE DELIVERABLE\n30 AUGUST 2026")
     r.font.name = "Aptos"
     r.font.size = Pt(8.5)
     r.font.color.rgb = RGBColor.from_string("D9E7EF")
@@ -514,7 +514,7 @@ def create_report() -> Path:
     set_cell_margins(cell, top=90, bottom=90, start=130, end=130)
     p = cell.paragraphs[0]
     p.paragraph_format.space_after = Pt(0)
-    r = p.add_run("IMPLEMENTED BASELINE  /  PRE-PRODUCTION REVIEW")
+    r = p.add_run("RELEASE-VERIFIED BASELINE  /  COURSE DEPLOYMENT")
     r.bold = True
     r.font.size = Pt(9)
     r.font.color.rgb = RGBColor.from_string(AMBER)
@@ -527,7 +527,7 @@ def create_report() -> Path:
     cover_table = doc.add_table(rows=4, cols=2)
     cover_table.alignment = WD_TABLE_ALIGNMENT.LEFT
     labels = ["Document owner", "Version / status", "Assessment date", "Classification"]
-    values = ["StockVision project team", "1.4 / CD implementation baseline", "26 August 2026", "Course project • no credentials"]
+    values = ["StockVision project team", "1.5 / Hetzner release baseline", "30 August 2026", "Course project • no credentials"]
     for index, (label, value) in enumerate(zip(labels, values)):
         cover_table.cell(index, 0).text = label.upper()
         cover_table.cell(index, 1).text = value
@@ -546,11 +546,11 @@ def create_report() -> Path:
     add_callout(
         doc,
         "Decision",
-        "The implemented controls are appropriate for a local/course deployment and materially reduce notification, forum, private-chat, media, isolation and release risks. Public production release is not approved until every residual HIGH risk has an owner, date and verified treatment—especially backup/restore, secret rotation, shared rate limiting and proxy validation, native dependency scanning, malware controls, model monitoring, production observability and a real Hetzner rollback drill.",
+        "The course deployment is accepted at https://stockvision.duckdns.org. GitHub Actions run 33301142951 passed the PostgreSQL test and container jobs and deployed release 7834c1fd74e3ec0c555989875eafdd0d54d9ac24. Live checks verified three healthy services, ready status, Caddy TLS and redirect, protected runtime/release files, a same-release pre-deploy database dump, and no external exposure of application, database or scanner ports. Residual HIGH risks remain explicitly owned enterprise-hardening work rather than unimplemented course features.",
         PALE_GOLD,
     )
     add_body(doc, "The architecture separates client-facing HTTP, live prediction work and persistent data into three images. Only the web service publishes a port. Stateful operations use PostgreSQL transactions. Private chat uses participant authorization, bounded polling, PostgreSQL row locking, client-UUID idempotency and a durable send ledger; Push notification work uses the same event/outbox model so provider failure is recoverable rather than coupled to message persistence.")
-    add_body(doc, "The most important remaining risks are operational: there is one PostgreSQL instance; rate-limit state is process-scoped; private-chat retention/capacity and polling behavior need production measurement; the PyAV/FFmpeg media parser and optional antivirus service require patching and monitoring; database and forum/chat-media backup/restore are not yet exercised; testing credentials must be rotated before exposure; the gated Hetzner workflow is implemented but not yet exercised on a real VM; and model drift is not centrally monitored.")
+    add_body(doc, "The most important remaining risks are operational: there is one PostgreSQL instance; rate-limit state is process-scoped; private-chat retention/capacity and polling behavior need production measurement; the PyAV/FFmpeg media parser and optional antivirus service require patching and monitoring; encrypted off-host database/forum/chat-media restore is not yet exercised; credential rotation and secret-scan evidence must be maintained; centralized alert delivery and a deliberately unhealthy release rollback drill remain open; and model drift is not centrally monitored.")
 
     initial_high = sum(1 for risk in RISKS if rating(risk["initial"][0] * risk["initial"][1])[0] == "HIGH")
     residual_high = sum(1 for risk in RISKS if rating(risk["residual"][0] * risk["residual"][1])[0] == "HIGH")
@@ -576,7 +576,7 @@ def create_report() -> Path:
             run.font.color.rgb = RGBColor.from_string(RED if col in (1, 2) else NAVY)
         summary.cell(1, col).paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
 
-    add_heading(doc, "Immediate production gates", 2)
+    add_heading(doc, "Priority production-hardening actions", 2)
     for item in (
         "Rotate all testing credentials and verify that no secret is present in reachable Git history, images, logs, or documentation.",
         "Use managed PostgreSQL or documented replication plus encrypted, immutable backups; complete a timed restore drill.",
@@ -584,7 +584,7 @@ def create_report() -> Path:
         "Validate the exact reverse-proxy hop count and forwarded-header boundary in the target environment; retain the secure zero-hop default otherwise.",
         "For public video upload, operate a private monitored ClamAV service in required mode, update signatures, monitor the upload volume and keep PyAV/FFmpeg patched.",
         "Add centralized metrics/alerts for availability, snapshot age, outbox age/failures, security anomalies and resource capacity.",
-        "Configure and exercise the checked-in gated Hetzner workflow with trusted TLS, environment approval, image/dependency scanning, alerts and a deliberately failed known-good rollback drill.",
+        "Keep the protected Hetzner workflow enabled and verify every main release; add image/dependency scanning, central alerts and a deliberately failed known-good rollback drill.",
         "Validate Web Push on supported phone/browser combinations and monitor prediction/data drift before relying on signals.",
         "Approve a private-chat retention/privacy policy and run concurrent-send, polling, database and media-capacity soak tests with centralized alerts.",
     ):
@@ -597,8 +597,8 @@ def create_report() -> Path:
         ("Purpose", "Meet the course backend risk-assessment requirement and define actionable production controls."),
         ("In scope", "Web, prediction worker, PostgreSQL, SMTP/Web Push, notifications, private chat, forum, CI and operating procedures."),
         ("Out of scope", "Broker execution, financial advice, cloud-provider contract selection and formal penetration-test certification."),
-        ("Evidence baseline", "Implementation and automated evidence from the main working tree as of 26 August 2026, plus separately recorded Docker, browser and provider smoke checks."),
-        ("Review trigger", "Before public deployment; after material architecture/security change; after an incident; at least each project release."),
+        ("Evidence baseline", "Release 7834c1fd74e3ec0c555989875eafdd0d54d9ac24; GitHub Actions run 33301142951; live Hetzner SSH, container, readiness, TLS/header and external-port checks on 30 August 2026."),
+        ("Review trigger", "After material architecture/security change; after an incident; and at every production release."),
         ("Risk owner rule", "The named role accepts the residual risk or supplies a dated treatment and evidence."),
     ]
     for index, (key, value) in enumerate(rows):
@@ -708,7 +708,7 @@ def create_report() -> Path:
         ("SMTP / Push", "Request succeeds only after event is committed; delivery may be delayed", "Outbox records pending/retrying/failed state", "Provider/config fix; retry; re-subscribe endpoint", "No duplicate logical event; dispatcher tests"),
         ("Market provider", "Last real data is labeled stale, or unavailable before first success", "No fabricated homepage number or partial prediction snapshot", "Retry later/change provider config; model remains isolated", "Cache/failure tests; age alert planned"),
         ("Forum/chat media scanner", "When configured or required, readiness fails and new videos are rejected", "Quarantine is not published; existing referenced media remains", "Restore private ClamAV/signatures or disable video until the policy is satisfied", "Fail-closed scanner and media tests"),
-        ("Deployment", "New release is health-gated; prior image is redeployed on failure", "Pre-deploy DB dump and named volumes are retained", "Automatic prior-image rollback; restore data only after reviewed migration impact", "Repository checks pass; real Hetzner rollback drill open"),
+        ("Deployment", "New release is health-gated; prior image is redeployed on failure", "Pre-deploy DB dump and named volumes are retained", "Automatic prior-image rollback; restore data only after reviewed migration impact", "Live Hetzner deployment passed; deliberate unhealthy-release drill open"),
     ]
     for values in recovery_rows:
         row = recovery.add_row()
@@ -813,7 +813,7 @@ def create_report() -> Path:
     style_table(correctness, header=True, font_size=7.7)
 
     add_heading(doc, "9. Verification evidence", 1)
-    add_body(doc, "Evidence was refreshed on 26 August 2026 from the main working tree. Automated test totals and exact commands are recorded in docs/TEST_REPORT.md; this risk document deliberately avoids a hard-coded suite total so it remains accurate as the suite grows.")
+    add_body(doc, "Evidence was refreshed on 30 August 2026 from release 7834c1fd74e3ec0c555989875eafdd0d54d9ac24, successful GitHub Actions run 33301142951 and the live Hetzner host. Automated test totals and exact commands are recorded in docs/TEST_REPORT.md; this risk document deliberately avoids a hard-coded suite total so it remains accurate as the suite grows.")
     verification = doc.add_table(rows=1, cols=4)
     for col, text in enumerate(("EVIDENCE", "SCOPE", "RESULT", "LIMITATION / FOLLOW-UP")):
         verification.cell(0, col).text = text
@@ -823,12 +823,12 @@ def create_report() -> Path:
         ("Prediction image", "CPU inference dependency and bundled two-pair model", "Dependency check and model load succeed", "Performance/drift acceptance remains environment-specific"),
         ("Account email", "Registration verification and forgot-password reset", "Both messages arrived at configured testing mailbox", "Provider deliverability/quota/failover not load-tested"),
         ("Human verification", "Turnstile callbacks, submit gating, server verification, fail-closed defaults and dummy-key production guard", "Automated paths plus a localhost browser callback and official dummy Siteverify request passed", "Use real hostname-bound keys with test mode disabled in production"),
-        ("Forum video security", "1 MiB/30-second H.264 MP4 with optional AAC, bounded full decode, quarantine, referenced serving and optional fail-closed private ClamAV", "Focused validation, cleanup, scanner and route tests are maintained", "Signature scanning cannot prove virus-free content; public deployment needs operational scanner/storage evidence"),
+        ("Forum video security", "1 MiB/30-second H.264 MP4 with optional AAC, bounded full decode, quarantine, referenced serving and optional fail-closed private ClamAV", "Focused validation, cleanup, scanner and route tests are maintained", "Signature scanning cannot prove virus-free content; broad production use needs operational scanner/storage evidence"),
         ("Private direct chat", "Participant isolation, 1-2,000 text, 1 MiB image XOR video, statuses, idempotency, PostgreSQL locks/quota, bounded polling, unread/read, Push privacy, account deletion and media cleanup", "Dedicated model, integration, media/lifecycle and client-script suites plus CI PostgreSQL schema/constraint/route/asset checks are maintained; local PostgreSQL browser smoke verified persisted delivery and unread/read flow", "Run multi-user phone/browser and sustained polling/concurrent-send/capacity acceptance in the deployment environment"),
         ("Homepage market data", "Coalesced allowlisted batch, date-only bars, source/model age, latest volume, cache, indicators and provider failure", "Only real/current-or-labeled-stale values or explicit unavailable state", "Provider SLA and shared cache remain production choices"),
         ("VAPID configuration", "Public/private key compatibility in container", "Key pair validates; manifest/service worker routes respond", "Real phone matrix over trusted HTTPS remains open"),
         ("PostgreSQL persistence", "Data survives database-container replacement", "CI scenario defined; isolated stack uses named volume", "Complete scheduled backup-restore drill before production"),
-        ("Hetzner VM CD control", "Protected main-only gate, content-addressed GHCR image digests, pinned SSH host key, serialized deploy, pre-deploy dump, readiness and automatic image rollback", "Static CD tests and production Compose parsing pass; workflow remains disabled without explicit environment configuration", "Exercise TLS, alerts, backup restore and deliberately failed rollback on the real VM"),
+        ("Hetzner VM CD control", "Protected main-only gate, content-addressed GHCR image digests, pinned SSH host key, serialized deploy, pre-deploy dump, readiness and automatic image rollback", "GitHub Actions run 33301142951 deployed the release; live TLS, healthy services, ready status, protected files and pre-deploy dump verified", "Add central alerts, off-host restore and a deliberately failed rollback drill"),
     ]
     for values in verification_rows:
         row = verification.add_row()
@@ -841,15 +841,15 @@ def create_report() -> Path:
     for col, text in enumerate(("PRIORITY", "RISKS", "ACTION", "OWNER", "ACCEPTANCE EVIDENCE", "GATE")):
         treatment.cell(0, col).text = text
     treatment_rows = [
-        ("P0", "R11", "Rotate test credentials; scan Git history/images/logs; move deployment secrets to managed storage.", "Security / DevOps", "Zero valid leaked values; rotation record; scan passes", "Before any public exposure"),
-        ("P0", "R01, R15, R16", "Managed/replicated PostgreSQL, encrypted off-host backups and timed restore/migration drill.", "DBA / DevOps", "Approved RPO/RTO; successful restore and rollback", "Before production data"),
+        ("P0", "R11", "Rotate test credentials; scan Git history/images/logs; move deployment secrets to managed storage.", "Security / DevOps", "Zero valid leaked values; rotation record; scan passes", "Ongoing; before credential expiry"),
+        ("P0", "R01, R15, R16", "Managed/replicated PostgreSQL, encrypted off-host backups and timed restore/migration drill.", "DBA / DevOps", "Approved RPO/RTO; successful restore and rollback", "Before broad production data"),
         ("P0", "R07, R09", "Shared limiter, exact trusted-proxy-hop policy and cost/abuse alerts; run expected/peak/spam load profiles.", "DevOps / Security", "Correct client identity, cross-replica limits and acceptable SLO/cost", "Before horizontal scale"),
-        ("P0", "R22", "Enable and exercise the checked-in gated Hetzner workflow over trusted TLS with central metrics/log alerts.", "DevOps", "Protected approval, alert delivery and known-good rollback drill on the real VM", "Before public release"),
+        ("P0", "R22", "Keep the gated Hetzner workflow enabled; add central metrics/log alerts and exercise an unhealthy-release rollback.", "DevOps", "Protected approval, alert delivery and known-good rollback drill on the real VM", "Ongoing hardening"),
         ("P0", "R10, R14, R23", "Patch and scan PyAV/FFmpeg; require a private monitored ClamAV service for public video; exercise parser/scanner failures and a video-disable response.", "Security / DevOps / Backend", "No unaccepted critical finding; current signatures; fail-closed and disable drill", "Before public video upload"),
         ("P1", "R14", "Lock dependencies; produce an SBOM and run CVE/base-image scans under a documented update policy.", "Security / DevOps", "No unaccepted critical finding", "Before release candidate"),
         ("P1", "R03, R05, R17, R18", "Backlog/snapshot alerts and phone push/provider outage acceptance.", "Backend / DevOps", "Mobile matrix; retry/backlog and stale-state drills", "Before relying on notifications"),
         ("P1", "R20", "Data-quality, drift and realized-performance monitoring with disable/rollback rule.", "ML", "Approved thresholds and rollback exercise", "Before claims beyond research use"),
-        ("P1", "R15, R24", "Monitor forum/chat upload capacity; define retention; back up and restore database plus media volume; reconcile file references and participant access.", "DBA / DevOps / Backend", "Timed DB/media restore and clean reconciliation", "Before production data/media"),
+        ("P1", "R15, R24", "Monitor forum/chat upload capacity; define retention; back up and restore database plus media volume; reconcile file references and participant access.", "DBA / DevOps / Backend", "Timed DB/media restore and clean reconciliation", "Before broad data/media use"),
         ("P1", "R25, R26", "Approve private-chat privacy/retention and access-log policy; run cross-user review, concurrent-send/polling soak and table/index/media-capacity tests; alert on failures, locks, growth and anomalous access.", "Security / Privacy / Backend / DBA", "No cross-participant disclosure; correct quota/idempotency/unread ordering; accepted capacity/retention thresholds", "Before broad private-chat use"),
         ("P2", "R06, R08, R19, R21", "Run soak/large-thread tests; approve the administrator moderation and anonymized-retention/privacy workflow; tune pagination/indexes and publish runbooks.", "Backend / Product / Privacy", "Measured capacity, privacy review and abuse recovery evidence", "Before broad audience"),
     ]
@@ -860,7 +860,7 @@ def create_report() -> Path:
     style_table(treatment, header=True, font_size=7.1)
 
     add_heading(doc, "Risk acceptance statement", 2)
-    add_body(doc, "For local demonstration and course evaluation, the project team may accept the documented residual risks with the current controls and test evidence. For a public or production deployment, the project owner must record a decision for every residual HIGH risk: treat with evidence, transfer, avoid, or explicitly accept with rationale and expiry. Silence is not acceptance.")
+    add_body(doc, "For the assessed single-VM course deployment, the project team accepts the documented residual risks with the current controls, CI evidence and live release verification. Before broader production use or horizontal scaling, the project owner must record a decision for every residual HIGH risk: treat with evidence, transfer, avoid, or explicitly accept with rationale and expiry. Silence is not acceptance.")
 
     add_heading(doc, "11. Incident response checklist", 1)
     incident_steps = [
@@ -888,7 +888,7 @@ def create_report() -> Path:
         ("Scalability / abuse", "Baseline load, multiprocess startup, chat/forum user/IP throttles, attachment limits, durable creation caps, bounded polling/pages and request-size cap", "Shared limiter and production chat polling/database/media-capacity test"),
         ("Container isolation", "Compose policy verifier, architecture tests, non-root checks", "Cloud network/firewall external validation"),
         ("Data persistence", "Seed/privacy, retained anonymous public activity, private-chat delete cascade, reaction migration, transaction rollback, forum/chat media reconciliation and container replacement", "Encrypted off-host database/media backup and timed restore with chat unread/outbox reconciliation"),
-        ("CI / deployment", "Full tests, three-image build/start/persistence and protected digest-pinned Hetzner CD with backup/readiness/automatic image rollback", "Real-VM TLS, backup restore, rollback and monitoring drill"),
+        ("CI / deployment", "Full tests, three-image build/start/persistence and protected digest-pinned Hetzner CD; live TLS/readiness/protected-config/pre-deploy-backup evidence", "Off-host restore, deliberate unhealthy rollback and monitoring-alert drill"),
         ("Model risk", "Artifact/model-load and prediction feature/service tests", "Data quality, drift and realized-performance monitoring"),
     ]
     for values in appendix_rows:
@@ -901,7 +901,7 @@ def create_report() -> Path:
     p.paragraph_format.space_before = Pt(8)
     p.paragraph_format.space_after = Pt(0)
     p.paragraph_format.keep_together = True
-    r = p.add_run("REVISION 1.4  •  26 AUG 2026  •  CD IMPLEMENTATION BASELINE\n")
+    r = p.add_run("REVISION 1.5  •  30 AUG 2026  •  HETZNER RELEASE BASELINE\n")
     r.bold = True
     r.font.color.rgb = RGBColor.from_string(TEAL)
     r = p.add_run("Review this register whenever the architecture, providers, deployment environment, model artifacts or user-data scope changes.")
