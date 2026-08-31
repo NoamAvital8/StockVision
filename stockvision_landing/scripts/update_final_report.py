@@ -52,6 +52,7 @@ CD_UPDATE_HEADING = "C.8 Hetzner VM continuous deployment"
 ABUSE_CONTROL_HEADING = (
     "C.10 Stock requests, grouped BUY notifications, and abuse controls"
 )
+ADMIN_REJECTION_HEADING = "C.11 Administrator stock-request rejection"
 ABUSE_CONTROL_UPDATE_DATE = "31 August 2026"
 LEGACY_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/forum-code"
@@ -918,6 +919,21 @@ def has_abuse_control_update(document: DocumentType) -> bool:
     return len(matches) == 1
 
 
+def has_admin_rejection_update(document: DocumentType) -> bool:
+    """Return whether the administrator stock-request rejection section exists."""
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if (
+            paragraph.text == ADMIN_REJECTION_HEADING
+            and paragraph.style.name == "Heading 2"
+        )
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Found {len(matches)} C.11 request-rejection headings.")
+    return len(matches) == 1
+
+
 def set_cell_fill(cell: object, color: str) -> None:
     """Apply a solid background color to one Word table cell.
 
@@ -1716,6 +1732,28 @@ def add_abuse_control_update(document: DocumentType) -> None:
     )
 
 
+def add_admin_rejection_update(document: DocumentType) -> None:
+    """Append the administrator rejection behavior and focused evidence."""
+    document.add_heading(ADMIN_REJECTION_HEADING, level=2)
+    document.add_paragraph(
+        "Implemented on 31 August 2026. Each grouped pending stock request on the "
+        "administrator page now has a Hebrew מחק action next to approval. Submitting "
+        "it rejects the offer and deletes every pending request row for that symbol "
+        "without creating or activating a managed stock. Removing the rows also "
+        "releases the affected users' 10-request quota slots immediately."
+    )
+    document.add_paragraph(
+        "The POST endpoint is protected by administrator authentication, CSRF "
+        "validation, and account/IP rate limits. A non-administrator receives HTTP "
+        "403 and the request rows remain unchanged. A repeated action or a valid "
+        "symbol with no pending group returns HTTP 404. The focused administration "
+        "and symbol-request suite completed with 10 passed, covering button rendering, "
+        "grouped deletion, the no-activation invariant, authorization, and the "
+        "missing-group response. The complete local regression completed with 850 "
+        "passed and 11 intentionally skipped cases."
+    )
+
+
 def synchronize_test_inventory(document: DocumentType) -> None:
     """Synchronize Appendix A with the current test collection.
 
@@ -1739,7 +1777,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_account_deletion.py": 9,
         "test_account_email_dispatcher.py": 5,
         "test_account_recovery_integration.py": 20,
-        "test_admin_and_symbol_requests.py": 8,
+        "test_admin_and_symbol_requests.py": 10,
         "test_admin_identity_security.py": 3,
         "test_admin_security_integration.py": 20,
         "test_auth_integration.py": 33,
@@ -2218,6 +2256,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     chat_update_exists = has_chat_update(document)
     cd_update_exists = has_cd_update(document)
     abuse_control_update_exists = has_abuse_control_update(document)
+    admin_rejection_update_exists = has_admin_rejection_update(document)
     ensure_contents_entry(document)
     replace_unique_prefixed_paragraph(
         document,
@@ -2736,6 +2775,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         add_cd_update(document, result_text)
     if not abuse_control_update_exists:
         add_abuse_control_update(document)
+    if not admin_rejection_update_exists:
+        add_admin_rejection_update(document)
     release_evidence = (
         f"Verified release evidence. Local: {result_text}. CI run {CI_RUN_ID}: "
         f"{CI_RESULT}, container architecture passed, release {RELEASE_SHA[:12]} "

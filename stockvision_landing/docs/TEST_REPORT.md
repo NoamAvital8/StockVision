@@ -1,6 +1,6 @@
 # StockVision Verification Report
 
-Date: 30 August 2026
+Date: 31 August 2026
 
 Baseline: release `7834c1fd74e3ec0c555989875eafdd0d54d9ac24`; successful GitHub Actions run `33301142951`; verified Hetzner deployment
 
@@ -40,7 +40,7 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 831 passed, 11 skipped, 0 warnings in 415.20 seconds from 842 collected cases.
+Final full regression result: 850 passed, 11 skipped, 0 warnings in 340.33 seconds from 861 collected cases.
 ```
 
 No test failed and no warning was emitted. The 11 skips are explicit
@@ -60,6 +60,7 @@ Affected-feature evidence table for the current working tree:
 | Broader authentication/security regression run | 163 passed |
 | Final focused private-chat routes, polling, media, notification, read-race and quota-boundary run | 57 passed, 2 skipped in 31.11s; both skipped cases require `TEST_DATABASE_URL` for their PostgreSQL-only lock and concurrent-boundary assertions, which were then exercised directly in Compose |
 | Continuous-deployment and container-architecture checks | 12 passed; production Compose also parsed successfully in strict production mode |
+| Administrator stock-request rejection | 10 focused administration/request cases passed; the `מחק` action, grouped deletion, no-activation invariant, non-admin denial, and repeated/missing HTTP 404 path are covered |
 
 An isolated localhost browser smoke also loaded Cloudflare's official dummy
 widget through the real provider script. Without submitting an account, the
@@ -121,6 +122,7 @@ recorded separately and does not stand in for the current chat checks.
 | Persistent bug-report workflow | A dedicated authenticated full-page form replaces the clipped sidebar control; shared SMTP recipient fallback, exact plain-text email content, 10-4,000-character bounds, idempotency, maximum five open reports per user including a PostgreSQL concurrent boundary, owner-only history, XSS/SQL-shaped input, natural-key migration, retained records and defined failures | Pass |
 | User support-request deletion | CSRF-protected owner action removes the shared row from both user history and the administrator open table; missing and foreign IDs return the same HTTP 404 and retain data | Pass |
 | Administrator report resolution | Open-report table, admin-only closure, optional 1,000-character plain-text resolution note, nullable resolution state/timestamp, missing/repeated closure errors, atomic rollback, and email/Web-Push owner notification | Pass |
+| Administrator stock-request rejection | A CSRF-protected `מחק` action deletes every pending row in the selected symbol group without activating the symbol. Rendering, grouped deletion, user-slot release, admin-only authorization, and repeated/missing HTTP 404 behavior are covered | Pass (10 focused administration/request cases) |
 | Hebrew browser errors and LTR email entry | Ordinary HTML 404 uses the shared Hebrew error page while preserving status; JSON envelope remains stable; registration email uses LTR direction and the database-aligned 255-character maximum | Pass |
 | Israel-local presentation | UTC-at-rest conversion plus Israel-local HTML, ISO and chart-label rendering across support, notifications, forum and stock pages, including daylight-saving boundaries | Pass |
 | Real homepage market data | Single coalesced Yahoo batch, allow-listed instruments, date-only trading labels, real indicators/latest-day volume, age-validated model score, source-age checks, TTL cache, partial/unavailable/stale states, and assertions that legacy mock constants never render | Pass |

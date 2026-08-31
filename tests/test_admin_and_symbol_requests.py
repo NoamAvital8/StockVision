@@ -137,6 +137,46 @@ def test_regular_requests_are_grouped_with_requester_names_and_emails(app, clien
     assert "dana@example.com" in html
     assert "Amit" in html
     assert "amit@example.com" in html
+    assert 'action="/admin/symbols/EXMPL/requests/reject"' in html
+    assert ">מחק</button>" in html
+
+
+def test_admin_can_reject_and_delete_grouped_symbol_requests(app, client):
+    """Rejecting a grouped offer deletes all request rows without activation."""
+    for email in ("dana@example.com", "amit@example.com"):
+        login(client, email)
+        response = client.post("/symbols/request", data={"symbol": "EXMPL"})
+        assert response.status_code == 302
+        client.post("/logout")
+
+    login(client, PRIMARY_ADMIN_EMAIL)
+    response = client.post(
+        "/admin/symbols/EXMPL/requests/reject",
+        follow_redirects=True,
+    )
+
+    assert response.status_code == 200
+    assert "הבקשות להוספת EXMPL נדחו ונמחקו." in response.get_data(as_text=True)
+    with app.app_context():
+        assert SymbolRequest.query.filter_by(symbol="EXMPL").count() == 0
+        assert db.session.get(ManagedSymbol, "EXMPL") is None
+
+
+def test_symbol_request_rejection_is_admin_only_and_missing_safe(app, client):
+    """Non-admins are forbidden and a repeated rejection returns not found."""
+    login(client, "dana@example.com")
+    client.post("/symbols/request", data={"symbol": "EXMPL"})
+
+    forbidden = client.post("/admin/symbols/EXMPL/requests/reject")
+
+    assert forbidden.status_code == 403
+    with app.app_context():
+        assert SymbolRequest.query.filter_by(symbol="EXMPL").count() == 1
+
+    client.post("/logout")
+    login(client, PRIMARY_ADMIN_EMAIL)
+    assert client.post("/admin/symbols/EXMPL/requests/reject").status_code == 302
+    assert client.post("/admin/symbols/EXMPL/requests/reject").status_code == 404
 
 
 @pytest.mark.parametrize(

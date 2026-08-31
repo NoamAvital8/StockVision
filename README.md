@@ -5,7 +5,9 @@ prediction worker, and PostgreSQL. The repository-root `compose.yaml` delegates
 to the versioned Compose definition under `stockvision_landing`, so the standard
 first-run command works from this directory. Dynamic requests are protected by
 application-wide account and IP budgets in addition to stricter per-action
-limits and durable database quotas.
+limits and durable database quotas. Administrators can approve pending stock
+requests or reject a grouped request with the Hebrew `מחק` action, which
+deletes every pending request for that symbol without activating it.
 
 ## Run locally
 

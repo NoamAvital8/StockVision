@@ -118,12 +118,18 @@
           </div>
           {% endfor %}
         </div>
-        <form class="request-approve-form" action="{{ url_for('admin.add_symbol') }}" method="post">
-          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-          <input type="hidden" name="symbol" value="{{ group.symbol }}">
-          <input type="hidden" name="company_name" value="{{ group.company_name }}">
-          <button class="cta-button cta-primary" type="submit">אשר והוסף את {{ group.symbol }}</button>
-        </form>
+        <div class="request-action-row">
+          <form action="{{ url_for('admin.add_symbol') }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="symbol" value="{{ group.symbol }}">
+            <input type="hidden" name="company_name" value="{{ group.company_name }}">
+            <button class="cta-button cta-primary" type="submit">אשר והוסף את {{ group.symbol }}</button>
+          </form>
+          <form action="{{ url_for('admin.reject_symbol_requests', symbol=group.symbol) }}" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="icon-text-button danger-button" type="submit" aria-label="דחה ומחק את הבקשות להוספת {{ group.symbol }}">מחק</button>
+          </form>
+        </div>
       </details>
       {% endfor %}
     </div>

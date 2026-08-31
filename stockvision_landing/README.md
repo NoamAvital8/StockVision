@@ -420,7 +420,12 @@ insert are serialized on the user's PostgreSQL row so parallel submissions
 cannot exceed the cap; the eleventh pending request returns HTTP 429. The route
 also allows at most 10 attempts per account and 50 per source IP per hour.
 Administrator approval removes the pending rows for that symbol, so those slots
-become available again.
+become available again. The administrator request card also provides a `מחק`
+action. It rejects the grouped offer and deletes every pending row for that
+symbol without adding it to the managed stock catalog; the same user slots are
+released immediately. The rejection endpoint is administrator-only,
+CSRF-protected, rate-limited, and returns HTTP 404 when the pending group no
+longer exists.
 
 ## Notification behavior
 

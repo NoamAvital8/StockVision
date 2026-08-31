@@ -1998,8 +1998,16 @@ svg {
   color: var(--muted);
 }
 
-.request-approve-form {
+.request-action-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   padding: 14px 16px 16px;
+  gap: 10px;
+}
+
+.request-action-row form {
+  margin: 0;
 }
 
 .admin-panel-heading {

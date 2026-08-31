@@ -185,6 +185,34 @@ def add_symbol() -> Response:
     return redirect(url_for("admin.index"))
 
 
+@admin.route("/symbols/<symbol>/requests/reject", methods=["POST"])
+@admin_required
+@limiter.limit("20 per minute")
+@limiter.limit("75 per minute", key_func=ip_rate_limit_key)
+def reject_symbol_requests(symbol: str) -> Response:
+    """Reject every pending user request for one stock symbol.
+
+    Args:
+        symbol: Stock ticker shown in the grouped administrator request list.
+
+    Returns:
+        Redirect to the administrator page after deleting the pending group.
+    """
+    symbol = symbol_service.normalize_symbol(symbol)
+    if not symbol_service.is_valid_symbol(symbol):
+        abort(400, description="The stock symbol is invalid.")
+
+    deleted_count = SymbolRequest.query.filter_by(symbol=symbol).delete(
+        synchronize_session=False
+    )
+    if deleted_count == 0:
+        abort(404, description=f"No pending requests were found for {symbol}.")
+
+    db.session.commit()
+    flash(f"הבקשות להוספת {symbol} נדחו ונמחקו.", "success")
+    return redirect(url_for("admin.index"))
+
+
 @admin.route("/symbols/<symbol>/remove", methods=["POST"])
 @admin_required
 @limiter.limit("20 per minute")
