@@ -28,6 +28,7 @@ views = Blueprint("views", __name__)
 IDEMPOTENCY_KEY_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 MAX_WATCHLIST_STOCKS = 20
 MAX_OPEN_BUG_REPORTS = 5
+MAX_PENDING_SYMBOL_REQUESTS_PER_USER = 10
 
 
 def _classifier_counters() -> classifier_service.ClassifierCounters:
@@ -242,21 +243,20 @@ def stock_search() -> Response:
 @limiter.limit("10 per hour")
 @limiter.limit("50 per hour", key_func=ip_rate_limit_key)
 def request_symbol() -> Response:
-    """Store a validated request containing both symbol and company name.
+    """Resolve and store one official symbol-only catalog request.
 
     Args:
-        None. Symbol and company name are read from the submitted form.
+        None. The exact stock symbol is read from the submitted form.
 
     Returns:
         A redirect to the stock-list page after the request is persisted.
     """
     try:
-        catalog_record = symbol_service.validate_symbol_company_pair(
+        catalog_record = symbol_service.resolve_requested_symbol(
             request.form.get("symbol", ""),
-            request.form.get("company_name", ""),
         )
     except symbol_service.SymbolPairValidationError as exc:
-        status_code = 422 if exc.code in {"unknown_symbol", "symbol_name_mismatch"} else 400
+        status_code = 422 if exc.code == "unknown_symbol" else 400
         abort(status_code, description=str(exc))
 
     symbol = catalog_record.symbol
@@ -265,12 +265,23 @@ def request_symbol() -> Response:
     if managed is not None and managed.is_active:
         abort(409, description=f"{symbol} is already available.")
 
+    locked_user = db.session.execute(
+        select(User).where(User.id == current_user.id).with_for_update()
+    ).scalar_one_or_none()
+    if locked_user is None:
+        abort(401, description="The authenticated user no longer exists.")
+
     existing = SymbolRequest.query.filter_by(
         user_id=current_user.id,
         symbol=symbol,
     ).first()
     if existing is not None:
         abort(409, description=f"A request for {symbol} already exists.")
+    request_count = SymbolRequest.query.filter_by(
+        user_id=current_user.id,
+    ).count()
+    if request_count >= MAX_PENDING_SYMBOL_REQUESTS_PER_USER:
+        abort(429, description="The pending stock-request quota is exhausted.")
 
     db.session.add(
         SymbolRequest(

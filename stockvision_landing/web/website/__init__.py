@@ -6,7 +6,15 @@ from datetime import datetime
 from pathlib import Path
 
 import click
-from flask import Flask, Response, jsonify, make_response, render_template, request
+from flask import (
+    Flask,
+    Response,
+    current_app,
+    jsonify,
+    make_response,
+    render_template,
+    request,
+)
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_login import LoginManager, current_user
@@ -81,7 +89,62 @@ def rate_limit_key() -> str:
     return ip_rate_limit_key()
 
 
+def _global_user_minute_limit() -> str:
+    return str(current_app.config["GLOBAL_USER_RATE_LIMIT"])
+
+
+def _global_user_hour_limit() -> str:
+    return str(current_app.config["GLOBAL_USER_HOURLY_RATE_LIMIT"])
+
+
+def _global_ip_minute_limit() -> str:
+    return str(current_app.config["GLOBAL_IP_RATE_LIMIT"])
+
+
+def _global_ip_hour_limit() -> str:
+    return str(current_app.config["GLOBAL_IP_HOURLY_RATE_LIMIT"])
+
+
+def _global_rate_limit_exempt() -> bool:
+    """Exclude immutable assets and infrastructure probes from user budgets."""
+    return request.endpoint in {
+        "static",
+        "notifications.notification_service_worker",
+        "notifications.web_app_manifest",
+        "views.liveness_status",
+        "views.status",
+    }
+
+
 limiter = Limiter(key_func=rate_limit_key)
+
+
+@limiter.limit(
+    _global_user_minute_limit,
+    key_func=rate_limit_key,
+    scope="global-user-minute",
+    exempt_when=_global_rate_limit_exempt,
+)
+@limiter.limit(
+    _global_user_hour_limit,
+    key_func=rate_limit_key,
+    scope="global-user-hour",
+    exempt_when=_global_rate_limit_exempt,
+)
+@limiter.limit(
+    _global_ip_minute_limit,
+    key_func=ip_rate_limit_key,
+    scope="global-ip-minute",
+    exempt_when=_global_rate_limit_exempt,
+)
+@limiter.limit(
+    _global_ip_hour_limit,
+    key_func=ip_rate_limit_key,
+    scope="global-ip-hour",
+    exempt_when=_global_rate_limit_exempt,
+)
+def enforce_global_request_limits() -> None:
+    """Charge every non-static request to both account and IP budgets."""
 login_manager.login_view = "auth.login"
 login_manager.login_message = "יש להתחבר כדי לגשת לעמוד זה."
 login_manager.login_message_category = "error"
@@ -270,6 +333,22 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         "stockvision",
     )
     app.config["RATELIMIT_HEADERS_ENABLED"] = True
+    app.config["GLOBAL_USER_RATE_LIMIT"] = os.environ.get(
+        "GLOBAL_USER_RATE_LIMIT",
+        "200 per minute",
+    ).strip()
+    app.config["GLOBAL_USER_HOURLY_RATE_LIMIT"] = os.environ.get(
+        "GLOBAL_USER_HOURLY_RATE_LIMIT",
+        "5000 per hour",
+    ).strip()
+    app.config["GLOBAL_IP_RATE_LIMIT"] = os.environ.get(
+        "GLOBAL_IP_RATE_LIMIT",
+        "800 per minute",
+    ).strip()
+    app.config["GLOBAL_IP_HOURLY_RATE_LIMIT"] = os.environ.get(
+        "GLOBAL_IP_HOURLY_RATE_LIMIT",
+        "20000 per hour",
+    ).strip()
     app.config["TRUSTED_PROXY_HOPS"] = os.environ.get(
         "TRUSTED_PROXY_HOPS",
         "0",
@@ -474,6 +553,8 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     login_manager.init_app(app)
     csrf.init_app(app)
     limiter.init_app(app)
+    if app.config["RATELIMIT_ENABLED"]:
+        app.before_request(enforce_global_request_limits)
 
     from .admin import admin
     from .auth import auth

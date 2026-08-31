@@ -17,16 +17,21 @@ The project is for research and learning. Its output is not investment advice.
   removed; reports, discussions, comments, likes, and dislikes remain without
   username or email attribution and are shown as `משתמש שנמחק`.
 - Hashed passwords, one-use expiring tokens, reset-session invalidation, CSRF
-  protection, secure cookies, browser security headers, and layered IP plus
-  account-identity/user rate limits on authentication, forum, and chat routes.
+  protection, secure cookies, browser security headers, application-wide IP and
+  account/user request budgets, and tighter per-action limits for sensitive
+  authentication, support, stock, forum, and chat operations.
 - Searchable administrator-managed US stock catalog and detailed stock pages.
+  A user requests an inactive stock by symbol alone; the server selects the
+  canonical primary US listing and records its official security name. Each
+  account may hold at most 10 pending stock requests.
 - Personal watchlists used specifically for BUY-signal notifications.
 - Up to 10 active one-shot price rules per user on any active supported stock.
 - At most one `above` and one `below` rule for the same user and stock.
 - Email or installed-web-app delivery for price rules; browser delivery is only
   offered after a valid push subscription exists.
 - BUY-transition notifications for watchlisted stocks through Web Push when
-  subscribed, with email fallback.
+  subscribed, with email fallback. Multiple BUY transitions from one prediction
+  run are grouped into one per-user digest containing the affected stock count.
 - Durable notification events and per-channel delivery outbox with idempotency,
   retry/backoff, and stale-claim recovery.
 - Automatic rule cleanup and user notification when an administrator removes a
@@ -156,6 +161,13 @@ TURNSTILE_EXPECTED_HOSTNAME=
 # reverse-proxy hops. Keep 0 for direct local access.
 TRUSTED_PROXY_HOPS=0
 
+# Application-wide dynamic-request budgets. Sensitive actions have additional,
+# tighter route-specific limits and durable database quotas.
+GLOBAL_USER_RATE_LIMIT=200 per minute
+GLOBAL_USER_HOURLY_RATE_LIMIT=5000 per hour
+GLOBAL_IP_RATE_LIMIT=800 per minute
+GLOBAL_IP_HOURLY_RATE_LIMIT=20000 per hour
+
 # Optional forum image/video and chat-video scanning through private clamd.
 FORUM_VIDEO_MAX_BYTES=1048576
 FORUM_VIDEO_PROBE_TIMEOUT_SECONDS=5
@@ -232,6 +244,13 @@ database invariant and is deliberately not loosened through environment
 configuration. Chat uses the project's existing Flask, SQLAlchemy,
 Pillow/PyAV, Flask-Limiter and Web Push dependencies, so no requirements-file
 change was needed.
+
+The four `GLOBAL_*_RATE_LIMIT` settings apply both short and sustained request
+ceilings to every dynamic route. Authenticated traffic is charged to both the
+account and source-IP budgets, so rotating accounts on one address does not
+bypass the IP ceiling. Anonymous traffic is still IP-bound. Static assets, the
+PWA manifest/service worker, and liveness/readiness probes are excluded so an
+asset burst or health monitor cannot consume a user's budget.
 
 To test private chat without manually registering two accounts, enable the two
 `CHAT_DEMO_*` values above before starting the web service. Cold startup creates
@@ -387,6 +406,22 @@ deleting either participant removes the private conversation graph.
 For production, take a PostgreSQL backup before deployment and test restoration.
 The local Compose volume is persistence, not a backup.
 
+## Stock catalog requests
+
+The authenticated request form accepts only an exact stock symbol. The server
+normalizes it and resolves it against the locally stored Nasdaq Trader catalog,
+which contains the canonical primary US-listed record and official security
+name. Client-supplied company names are neither requested nor trusted. Malformed
+symbols return HTTP 400, unknown symbols return 422, and an already-active or
+duplicate requested symbol returns 409.
+
+Each account may hold at most 10 pending symbol requests. The quota check and
+insert are serialized on the user's PostgreSQL row so parallel submissions
+cannot exceed the cap; the eleventh pending request returns HTTP 429. The route
+also allows at most 10 attempts per account and 50 per source IP per hour.
+Administrator approval removes the pending rows for that symbol, so those slots
+become available again.
+
 ## Notification behavior
 
 ### Price rules
@@ -447,8 +482,18 @@ expired push endpoint.
 
 The watchlist controls BUY notifications only. The worker sends a notification
 when a watched stock transitions from a non-BUY state to BUY; publishing the
-same BUY state again does not create another event. Removing a stock from the
-watchlist stops future BUY events but does not affect independent price rules.
+same BUY state again does not create another event. All transitions from one
+prediction publication are grouped by user, so a watchlist with 10 newly-BUY
+stocks receives one delivery that reports 10 stocks rather than 10 separate
+pushes. Removing a stock from the watchlist stops future BUY events but does not
+affect independent price rules.
+
+An administrator can use the button on `/admin` to queue the same grouped digest
+from the most recently completed prediction snapshot. It includes only active
+BUY stocks present in each recipient's watchlist. The snapshot timestamp and
+recipient form the idempotency key, so clicking again for the same run does not
+create duplicate notifications. This action is limited to 2 attempts per
+administrator and 10 per source IP per minute.
 
 Each deployed TP/SL strategy has a different raw meta-model cutoff, so raw
 scores and historical precision-at-cutoff values are not directly comparable
@@ -935,6 +980,7 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
 | `/verify-email/<token>` | Email ownership confirmation |
 | `/forgot-password`, `/reset-password/<token>` | Account recovery |
 | `/stocks`, `/stocks/<symbol>` | Catalog and stock detail |
+| `/symbols/request` | Symbol-only, authenticated request for an inactive catalog stock |
 | `/watchlist` | Watched stocks and BUY-notification scope |
 | `/notifications`, `/notifications/stocks/<symbol>/new` | Combined personal support history and price-rule management |
 | `/reports/bug` | Authenticated, limited plain-text bug-report submission |
@@ -947,6 +993,7 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
 | `/classify`, `/api/classify` | TA-facing PNG/JPEG classifier upload API with strict MIME and byte validation |
 | `/classifier/stats`, `/api/classifier/stats` | Process-local classifier success/failure counters |
 | `/admin` | Open bug reports plus symbol/user administration |
+| `/admin/notifications/buy-signals/push` | Rate-limited administrator action for the latest grouped BUY digest |
 | `/health/live`, `/status` | Liveness and readiness |
 
 ## Operational notes
@@ -968,17 +1015,19 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
 - Maintain production-only credentials, periodic rotation and secret-scan
   evidence; never copy testing credentials into the VM configuration.
 - Use a persistent shared rate-limit store (for example Redis) when horizontally
-  scaling; the local default is process-local.
-- State-changing routes have both user/account or submitted-identity limits and
-  broader IP limits. Authentication identity keys are HMAC-pseudonymized.
-  Database-backed caps additionally protect watchlists (20), active price rules
-  (10), open support requests (5), discussions (10/rolling 24 h), and comments
-  (10/user/discussion), plus private-chat sends (200/user/rolling 24 h).
-  Remaining production concerns are distributed-source traffic, process-local
-  counters, polling/read amplification, accumulated inactive push
-  endpoints/symbol requests, total media storage, and very large aggregate
-  discussion or conversation histories; monitor these and add shared/edge
-  quotas from measured use before public scale-out.
+  scaling; the one-web-process deployment correctly uses its process-local
+  store, while multiple web replicas would require a shared counter backend.
+- Every non-infrastructure dynamic request is charged to short and sustained
+  account plus source-IP budgets. Sensitive routes additionally have tighter
+  user/account or submitted-identity and IP limits. Authentication identity
+  keys are HMAC-pseudonymized. Database-backed caps additionally protect
+  watchlists (20), active price rules (10), pending symbol requests (10), open
+  support requests (5), discussions (10/rolling 24 h), comments
+  (10/user/discussion), and private-chat sends (200/user/rolling 24 h).
+  Remaining production concerns are distributed-source traffic, polling/read
+  amplification, accumulated inactive push endpoints, total media storage, and
+  very large aggregate discussion or conversation histories; monitor these and
+  add shared/edge quotas from measured use before public scale-out.
 - Keep Turnstile enabled on the public registration route and restrict the
   widget to the deployment hostname in both Cloudflare and `.env`.
 - Before placing the app behind Hetzner or another reverse proxy, configure and

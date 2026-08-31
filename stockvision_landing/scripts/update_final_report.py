@@ -49,6 +49,10 @@ FORUM_SECURITY_HEADING = (
 )
 CHAT_UPDATE_HEADING = "C.7 Private direct chat, live feedback, and abuse controls"
 CD_UPDATE_HEADING = "C.8 Hetzner VM continuous deployment"
+ABUSE_CONTROL_HEADING = (
+    "C.10 Stock requests, grouped BUY notifications, and abuse controls"
+)
+ABUSE_CONTROL_UPDATE_DATE = "31 August 2026"
 LEGACY_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/forum-code"
 )
@@ -899,6 +903,21 @@ def has_cd_update(document: DocumentType) -> bool:
     return len(matches) == 1
 
 
+def has_abuse_control_update(document: DocumentType) -> bool:
+    """Return whether the symbol-request and global-limit section exists."""
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if (
+            paragraph.text == ABUSE_CONTROL_HEADING
+            and paragraph.style.name == "Heading 2"
+        )
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Found {len(matches)} C.10 abuse-control headings.")
+    return len(matches) == 1
+
+
 def set_cell_fill(cell: object, color: str) -> None:
     """Apply a solid background color to one Word table cell.
 
@@ -1643,6 +1662,58 @@ def add_cd_update(
     )
 
 
+def add_abuse_control_update(document: DocumentType) -> None:
+    """Append the canonical stock-request flow and site-wide flood controls."""
+    document.add_heading(ABUSE_CONTROL_HEADING, level=2)
+    document.add_paragraph(
+        f"Implemented on {ABUSE_CONTROL_UPDATE_DATE}. The user-facing stock request "
+        "accepts only an exact symbol. The server normalizes the value and resolves "
+        "it against the local Nasdaq Trader catalog, selecting the canonical primary "
+        "US-listed record and its official security name. Client-supplied company "
+        "names are no longer requested or trusted. Malformed input returns HTTP 400, "
+        "an unknown symbol returns 422, and active or duplicate requests return 409."
+    )
+    document.add_paragraph(
+        "Each account may hold at most 10 pending stock requests. A PostgreSQL row "
+        "lock serializes the quota check and insert, preventing parallel submissions "
+        "from exceeding the cap; the next request returns HTTP 429. The stock-request "
+        "route additionally permits 10 attempts per account and 50 per source IP per "
+        "hour. Administrator approval removes the pending rows for the activated "
+        "symbol and frees the corresponding user slots."
+    )
+    document.add_paragraph(
+        "Flood protection now covers every non-infrastructure dynamic request, "
+        "including routes without a local decorator. Authenticated traffic is charged "
+        "to both account budgets (200/minute and 5,000/hour) and source-IP budgets "
+        "(800/minute and 20,000/hour); anonymous traffic remains IP-bound. Sensitive "
+        "actions retain their tighter per-route account, identity and IP limits plus "
+        "durable database quotas. Static assets, the PWA manifest/service worker and "
+        "liveness/readiness probes are excluded from user budgets."
+    )
+    document.add_paragraph(
+        "BUY notifications are also bounded at the prediction-run level. Fresh BUY "
+        "transitions are grouped by watchlist owner, so one run with 10 affected "
+        "stocks produces one delivery reporting a count of 10 rather than 10 pushes. "
+        "An administrator button can queue the same grouped digest from the latest "
+        "completed snapshot; only active BUY symbols in each recipient's watchlist "
+        "are included. Snapshot-and-user idempotency prevents duplicate sends for "
+        "repeated clicks, and the action is limited to 2 attempts per administrator "
+        "and 10 per source IP per minute."
+    )
+    evidence = document.add_paragraph()
+    evidence.add_run("Verified focused evidence. ").bold = True
+    evidence.add_run(
+        "The symbol/request/security set completed with 95 passed, and the expanded "
+        "notification/admin/security set completed with 107 passed. They cover "
+        "symbol-only form/persistence, canonical resolution, grouped BUY transitions, "
+        "the idempotent administrator action, "
+        "defined HTTP failures, the serialized 10-pending quota, routes without local "
+        "decorators, shared-IP aggregation across accounts and infrastructure "
+        "exemptions. The existing full local and PostgreSQL CI results above remain "
+        "the release-wide regression evidence."
+    )
+
+
 def synchronize_test_inventory(document: DocumentType) -> None:
     """Synchronize Appendix A with the current test collection.
 
@@ -1666,9 +1737,9 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_account_deletion.py": 9,
         "test_account_email_dispatcher.py": 5,
         "test_account_recovery_integration.py": 20,
-        "test_admin_and_symbol_requests.py": 7,
+        "test_admin_and_symbol_requests.py": 9,
         "test_admin_identity_security.py": 3,
-        "test_admin_security_integration.py": 20,
+        "test_admin_security_integration.py": 21,
         "test_auth_integration.py": 33,
         "test_baseline_load.py": 8,
         "test_bug_report_integration.py": 23,
@@ -1700,7 +1771,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_notification_dispatcher.py": 5,
         "test_notification_lifecycle.py": 4,
         "test_notification_routes.py": 12,
-        "test_notification_service.py": 27,
+        "test_notification_service.py": 28,
         "test_personal_area.py": 8,
         "test_smoke.py": 13,
         "test_stock_routes_and_apis.py": 12,
@@ -1711,9 +1782,9 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_unit_models.py": 20,
         "test_unit_report_service.py": 5,
         "test_unit_stock_service.py": 85,
-        "test_unit_symbol_service.py": 36,
+        "test_unit_symbol_service.py": 41,
         "test_watchlist_integration.py": 15,
-        "test_web_security_controls.py": 41,
+        "test_web_security_controls.py": 45,
     }
     generated_purposes = {
         "test_account_deletion.py": (
@@ -2144,6 +2215,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     forum_security_update_exists = has_forum_security_update(document)
     chat_update_exists = has_chat_update(document)
     cd_update_exists = has_cd_update(document)
+    abuse_control_update_exists = has_abuse_control_update(document)
     ensure_contents_entry(document)
     replace_unique_prefixed_paragraph(
         document,
@@ -2630,6 +2702,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         add_chat_update(document, result_text)
     if not cd_update_exists:
         add_cd_update(document, result_text)
+    if not abuse_control_update_exists:
+        add_abuse_control_update(document)
     release_evidence = (
         f"Verified release evidence. Local: {result_text}. CI run {CI_RUN_ID}: "
         f"{CI_RESULT}, container architecture passed, release {RELEASE_SHA[:12]} "

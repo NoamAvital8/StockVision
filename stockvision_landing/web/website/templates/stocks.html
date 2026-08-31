@@ -54,9 +54,8 @@
     {% if current_user.is_authenticated and not current_user.is_admin %}
     <form class="stock-search-form symbol-request-form" action="{{ url_for('views.request_symbol') }}" method="post">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <label for="requested-symbol">שם חברה וסימול מבוקש</label>
+      <label for="requested-symbol">סימול מבוקש</label>
       <div class="search-row">
-        <input id="requested-company-name" name="company_name" type="text" maxlength="255" placeholder="Apple Inc. - Common Stock" autocomplete="organization" required>
         <input id="requested-symbol" name="symbol" type="text" maxlength="16" placeholder="EXMPL" autocomplete="off" required>
         <button class="cta-button cta-primary" type="submit">שלח בקשה</button>
       </div>

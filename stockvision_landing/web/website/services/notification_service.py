@@ -646,6 +646,37 @@ def evaluate_buy_transition(
     if not isinstance(is_buy, bool):
         raise NotificationValidationError("BUY state must be boolean.")
     moment = _normalize_timestamp(observed_at)
+    transitioned_to_buy = _record_buy_signal_state(
+        normalized_symbol,
+        is_buy,
+        moment,
+    )
+    events = (
+        queue_grouped_buy_signal_events(
+            (normalized_symbol,),
+            moment,
+            operation_key=(
+                f"transition:{normalized_symbol}:"
+                f"{moment.isoformat(timespec='microseconds')}"
+            ),
+            commit=False,
+        )
+        if transitioned_to_buy
+        else []
+    )
+    if commit:
+        db.session.commit()
+    else:
+        db.session.flush()
+    return events
+
+
+def _record_buy_signal_state(
+    normalized_symbol: str,
+    is_buy: bool,
+    moment: datetime,
+) -> bool:
+    """Store one aggregate signal state and report a fresh BUY transition."""
     state = (
         StockSignalState.query.filter_by(symbol=normalized_symbol)
         .with_for_update()
@@ -659,24 +690,61 @@ def evaluate_buy_transition(
                 observed_at=moment,
             )
         )
-        if commit:
-            db.session.commit()
-        else:
-            db.session.flush()
-        return []
+        db.session.flush()
+        return False
     if moment <= state.observed_at:
-        return []
+        return False
 
     transitioned_to_buy = not state.is_buy and is_buy
     state.is_buy = is_buy
     state.observed_at = moment
+    return transitioned_to_buy
+
+
+def queue_grouped_buy_signal_events(
+    symbols: Iterable[object],
+    observed_at: datetime,
+    *,
+    operation_key: str | None = None,
+    commit: bool = True,
+) -> list[NotificationEvent]:
+    """Queue at most one BUY digest per affected watchlist owner and run."""
+
+    moment = _normalize_timestamp(observed_at)
+    normalized_symbols = sorted({_normalize_symbol(symbol) for symbol in symbols})
+    if not normalized_symbols:
+        return []
+
+    batch_digest = hashlib.sha256(
+        str(operation_key or moment.isoformat(timespec="microseconds")).encode("utf-8")
+    ).hexdigest()
+    watched = (
+        Watchlist.query.filter(Watchlist.stock_symbol.in_(normalized_symbols))
+        .order_by(Watchlist.user_id.asc(), Watchlist.stock_symbol.asc())
+        .all()
+    )
+    grouped: dict[int, set[str]] = defaultdict(set)
+    for item in watched:
+        grouped[item.user_id].add(item.stock_symbol)
+
     events: list[NotificationEvent] = []
-    if transitioned_to_buy:
-        watched = Watchlist.query.filter_by(stock_symbol=normalized_symbol).all()
-        for item in watched:
-            user = db.session.get(User, item.user_id)
-            if user is None:
-                continue
+    try:
+        for user_id in sorted(grouped):
+            user = _lock_user(user_id)
+            user_symbols = sorted(grouped[user_id])
+            symbol_count = len(user_symbols)
+            single_symbol = user_symbols[0] if symbol_count == 1 else None
+            if single_symbol is not None:
+                title = f"אות BUY עבור {single_symbol}"
+                body = f"המניה {single_symbol} קיבלה כעת אות BUY."
+                target_url = f"/stocks/{single_symbol}"
+            else:
+                title = f"{symbol_count} מניות קיבלו אות BUY"
+                body = (
+                    f"{symbol_count} מניות ברשימת המעקב שלך קיבלו כעת אות BUY: "
+                    f"{', '.join(user_symbols)}."
+                )
+                target_url = "/watchlist"
             channel = (
                 WEB_PUSH_CHANNEL
                 if user_has_active_push_subscription(user.id)
@@ -685,27 +753,33 @@ def evaluate_buy_transition(
             event, created = _create_event(
                 user=user,
                 event_type=BUY_SIGNAL_EVENT,
-                idempotency_key=(
-                    f"buy:{normalized_symbol}:{moment.isoformat(timespec='microseconds')}:"
-                    f"{user.id}"
-                ),
-                title=f"אות BUY עבור {normalized_symbol}",
-                body=f"המניה {normalized_symbol} קיבלה כעת אות BUY.",
-                target_url=f"/stocks/{normalized_symbol}",
+                idempotency_key=f"buy-batch:{batch_digest}:{user.id}",
+                title=title,
+                body=body,
+                target_url=target_url,
                 channels=(channel,),
-                stock_symbol=normalized_symbol,
-                source_type="watchlist",
-                source_id=str(item.id),
-                payload={"is_buy": True, "observed_at": moment.isoformat()},
+                stock_symbol=single_symbol,
+                source_type="watchlist_buy_batch",
+                source_id=batch_digest,
+                payload={
+                    "is_buy": True,
+                    "symbol_count": symbol_count,
+                    "symbols": user_symbols,
+                    "observed_at": moment.isoformat(),
+                },
                 fallback_email_when_push_unavailable=True,
             )
             if created:
                 events.append(event)
 
-    if commit:
-        db.session.commit()
-    else:
-        db.session.flush()
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
+    except Exception:
+        if commit:
+            db.session.rollback()
+        raise
     return events
 
 
@@ -725,6 +799,7 @@ def evaluate_prediction_publication(
     if not isinstance(prediction_updates, Mapping):
         raise NotificationValidationError("Prediction updates must be a mapping.")
     events: list[NotificationEvent] = []
+    transitioned_buy_symbols: list[str] = []
     try:
         for symbol, prediction in prediction_updates.items():
             if not isinstance(prediction, Mapping):
@@ -755,14 +830,24 @@ def evaluate_prediction_publication(
                 )
                 for pair in pairs.values()
             )
-            events.extend(
-                evaluate_buy_transition(
-                    symbol,
-                    is_buy,
-                    observed_at,
-                    commit=False,
-                )
+            normalized_symbol = _normalize_symbol(symbol)
+            if _record_buy_signal_state(
+                normalized_symbol,
+                is_buy,
+                _normalize_timestamp(observed_at),
+            ):
+                transitioned_buy_symbols.append(normalized_symbol)
+        events.extend(
+            queue_grouped_buy_signal_events(
+                transitioned_buy_symbols,
+                observed_at,
+                operation_key=(
+                    "prediction:"
+                    f"{_normalize_timestamp(observed_at).isoformat(timespec='microseconds')}"
+                ),
+                commit=False,
             )
+        )
         if commit:
             db.session.commit()
         else:

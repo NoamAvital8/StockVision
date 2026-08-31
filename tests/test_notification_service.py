@@ -324,6 +324,57 @@ def test_buy_transition_notifies_only_watchlist_owners_once(app) -> None:
         assert NotificationEvent.query.count() == 2
 
 
+def test_prediction_run_groups_multiple_buy_transitions_per_user(app) -> None:
+    grouped_user = create_user(app, "GroupedBuy")
+    single_user = create_user(app, "SingleBuy")
+    first_observation = datetime(2026, 8, 31, 14, 0)
+
+    with app.app_context():
+        db.session.add_all(
+            [
+                Watchlist(user_id=grouped_user.id, stock_symbol="AAPL"),
+                Watchlist(user_id=grouped_user.id, stock_symbol="MSFT"),
+                Watchlist(user_id=single_user.id, stock_symbol="AAPL"),
+            ]
+        )
+        db.session.commit()
+        initial_predictions = {
+            symbol: {
+                "close": 100,
+                "pairs": {"primary": {"meta_score": 0.4, "cutoff": 0.5}},
+            }
+            for symbol in ("AAPL", "MSFT")
+        }
+        buy_predictions = {
+            symbol: {
+                "close": 101,
+                "pairs": {"primary": {"meta_score": 0.6, "cutoff": 0.5}},
+            }
+            for symbol in ("AAPL", "MSFT")
+        }
+
+        assert service.evaluate_prediction_publication(
+            initial_predictions,
+            first_observation,
+        ) == []
+        events = service.evaluate_prediction_publication(
+            buy_predictions,
+            first_observation + timedelta(minutes=5),
+        )
+
+        assert len(events) == 2
+        grouped_event = next(event for event in events if event.user_id == grouped_user.id)
+        single_event = next(event for event in events if event.user_id == single_user.id)
+        assert grouped_event.payload["symbol_count"] == 2
+        assert grouped_event.payload["symbols"] == ["AAPL", "MSFT"]
+        assert grouped_event.stock_symbol is None
+        assert grouped_event.target_url == "/watchlist"
+        assert "2 מניות" in grouped_event.body
+        assert single_event.payload["symbol_count"] == 1
+        assert single_event.stock_symbol == "AAPL"
+        assert NotificationDelivery.query.count() == 2
+
+
 def test_stock_removal_queues_one_event_per_owner_and_deletes_only_that_symbol(app) -> None:
     first = create_user(app, "RemovedFirst")
     second = create_user(app, "RemovedSecond")

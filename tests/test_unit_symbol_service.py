@@ -249,6 +249,50 @@ def test_validate_symbol_company_pair_rejects_project_only_seed(
     assert error.value.code == "unknown_symbol"
 
 
+def test_resolve_requested_symbol_uses_exact_primary_us_catalog_record(
+    app: Flask,
+) -> None:
+    """A case-insensitive ticker resolves without a user-supplied company."""
+    with app.app_context():
+        db.session.add(
+            SymbolCatalog(
+                symbol="ZZAA",
+                security_name="Example Alpha Holdings",
+                exchange="NASDAQ",
+                verification_source="nasdaq_trader",
+            )
+        )
+        db.session.commit()
+
+        record = svc.resolve_requested_symbol("  zzaa  ")
+
+        assert record.symbol == "ZZAA"
+        assert record.security_name == "Example Alpha Holdings"
+
+
+@pytest.mark.parametrize(
+    ("value", "expected_code"),
+    [
+        (None, "missing_symbol"),
+        (123, "unsupported_data_type"),
+        ("---", "invalid_symbol"),
+        ("ZZZZ", "unknown_symbol"),
+    ],
+)
+def test_resolve_requested_symbol_returns_defined_errors(
+    app: Flask,
+    value: object,
+    expected_code: str,
+) -> None:
+    """Symbol-only resolution preserves explicit 400/422 error categories."""
+    with app.app_context(), pytest.raises(
+        svc.SymbolPairValidationError
+    ) as error:
+        svc.resolve_requested_symbol(value)
+
+    assert error.value.code == expected_code
+
+
 def test_parse_nasdaq_symbol_directories_returns_non_test_pairs() -> None:
     """Both official schemas should parse while test issues are excluded.
 

@@ -14,9 +14,12 @@ from website import create_app, db
 from website.models import (
     AdminUser,
     ManagedSymbol,
+    NotificationDelivery,
+    NotificationEvent,
     SymbolCatalog,
     SymbolRequest,
     User,
+    Watchlist,
     utc_now,
 )
 from website.services import symbol_service
@@ -102,11 +105,56 @@ def test_primary_admin_is_seeded_and_badged_in_the_top_navigation(app, client):
     assert "ניהול StockVision" in html
 
 
+def test_admin_buy_button_groups_latest_run_and_is_idempotent(
+    app,
+    client,
+    monkeypatch,
+):
+    with app.app_context():
+        dana = User.query.filter_by(email="dana@example.com").one()
+        amit = User.query.filter_by(email="amit@example.com").one()
+        for symbol in ("AAPL", "MSFT"):
+            managed = db.session.get(ManagedSymbol, symbol)
+            if managed is None:
+                db.session.add(ManagedSymbol(symbol=symbol, is_active=True))
+            else:
+                managed.is_active = True
+        db.session.add_all(
+            [
+                Watchlist(user_id=dana.id, stock_symbol="AAPL"),
+                Watchlist(user_id=dana.id, stock_symbol="MSFT"),
+                Watchlist(user_id=amit.id, stock_symbol="AAPL"),
+            ]
+        )
+        db.session.commit()
+
+    prediction_service = app.extensions["live_prediction_service"]
+    monkeypatch.setattr(
+        prediction_service,
+        "prediction_summary_snapshot",
+        lambda: {
+            "status": {"last_completed_at": "2026-08-31T14:00:00+00:00"},
+            "buy_symbols": ["MSFT", "AAPL"],
+        },
+    )
+    login(client, PRIMARY_ADMIN_EMAIL)
+    admin_page = client.get("/admin/").get_data(as_text=True)
+    assert "שלח התראות BUY מהריצה האחרונה" in admin_page
+
+    first = client.post("/admin/notifications/buy-signals/push")
+    second = client.post("/admin/notifications/buy-signals/push")
+
+    assert first.status_code == 302
+    assert second.status_code == 302
+    with app.app_context():
+        events = NotificationEvent.query.order_by(NotificationEvent.user_id.asc()).all()
+        assert len(events) == 2
+        assert sorted(event.payload["symbol_count"] for event in events) == [1, 2]
+        assert NotificationDelivery.query.count() == 2
+
+
 def test_regular_requests_are_grouped_with_requester_names_and_emails(app, client):
-    request_data = {
-        "symbol": "EXMPL",
-        "company_name": "EXMPL Test Corporation",
-    }
+    request_data = {"symbol": "EXMPL"}
     login(client, "dana@example.com")
     assert client.get("/admin/").status_code == 403
     client.post("/symbols/request", data=request_data)
@@ -116,10 +164,7 @@ def test_regular_requests_are_grouped_with_requester_names_and_emails(app, clien
     login(client, "amit@example.com")
     client.post(
         "/symbols/request",
-        data={
-            "symbol": "exmpl",
-            "company_name": "exmpl test corporation",
-        },
+        data={"symbol": "exmpl"},
     )
     client.post("/logout")
 
@@ -147,19 +192,18 @@ def test_regular_requests_are_grouped_with_requester_names_and_emails(app, clien
 @pytest.mark.parametrize(
     ("data", "expected_status"),
     [
-        ({"symbol": "", "company_name": ""}, 400),
-        ({"symbol": "", "company_name": "EXMPL Test Corporation"}, 400),
-        ({"symbol": "EXMPL", "company_name": ""}, 400),
-        ({"symbol": "EXMPL", "company_name": "Wrong Corporation"}, 422),
+        ({"symbol": ""}, 400),
+        ({"symbol": "---"}, 400),
+        ({"symbol": "UNKNOWN"}, 422),
     ],
 )
-def test_symbol_request_rejects_empty_partial_and_mismatched_pairs(
+def test_symbol_request_rejects_empty_malformed_and_unknown_symbols(
     app,
     client,
     data,
     expected_status,
 ):
-    """A request must contain the exact official company-name/symbol pair.
+    """A request must contain one exact symbol from the official catalog.
 
     Args:
         app: Isolated Flask application that owns the test database.
@@ -179,6 +223,66 @@ def test_symbol_request_rejects_empty_partial_and_mismatched_pairs(
         assert SymbolRequest.query.count() == 0
 
 
+def test_symbol_request_form_and_persistence_are_symbol_only(app, client):
+    """Resolve the canonical company automatically without a client name field."""
+    login(client, "dana@example.com")
+
+    page = client.get("/stocks")
+    response = client.post(
+        "/symbols/request",
+        data={"symbol": "exmpl", "company_name": "Untrusted Client Name"},
+    )
+
+    html = page.get_data(as_text=True)
+    assert page.status_code == 200
+    assert 'name="company_name"' not in html
+    assert html.count('name="symbol"') == 1
+    assert response.status_code == 302
+    with app.app_context():
+        stored = SymbolRequest.query.filter_by(
+            user_id=User.query.filter_by(email="dana@example.com").one().id,
+            symbol="EXMPL",
+        ).one()
+        assert stored.company_name == "EXMPL Test Corporation"
+
+
+def test_symbol_request_has_atomic_ten_pending_request_quota(app, client):
+    """The eleventh distinct pending request returns 429 without a write."""
+    with app.app_context():
+        user = User.query.filter_by(email="dana@example.com").one()
+        for index in range(10):
+            symbol = f"RQ{index}"
+            name = f"Request Quota Company {index}"
+            db.session.add(
+                SymbolCatalog(
+                    symbol=symbol,
+                    security_name=name,
+                    exchange="NASDAQ",
+                    verification_source="nasdaq_trader",
+                )
+            )
+            db.session.add(
+                SymbolRequest(
+                    user_id=user.id,
+                    symbol=symbol,
+                    company_name=name,
+                )
+            )
+        db.session.commit()
+    login(client, "dana@example.com")
+
+    response = client.post("/symbols/request", data={"symbol": "EXMPL"})
+
+    assert response.status_code == 429
+    with app.app_context():
+        user = User.query.filter_by(email="dana@example.com").one()
+        assert SymbolRequest.query.filter_by(user_id=user.id).count() == 10
+        assert SymbolRequest.query.filter_by(
+            user_id=user.id,
+            symbol="EXMPL",
+        ).count() == 0
+
+
 def test_admin_can_approve_remove_symbols_and_promote_another_user(
     app,
     client,
@@ -187,10 +291,7 @@ def test_admin_can_approve_remove_symbols_and_promote_another_user(
     login(client, "dana@example.com")
     client.post(
         "/symbols/request",
-        data={
-            "symbol": "EXMPL",
-            "company_name": "EXMPL Test Corporation",
-        },
+        data={"symbol": "EXMPL"},
     )
     client.post("/logout")
     monkeypatch.setattr(

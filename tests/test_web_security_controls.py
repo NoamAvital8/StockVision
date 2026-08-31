@@ -176,6 +176,77 @@ def test_registration_rate_limit_returns_too_many_requests(
     assert limited_response.status_code == 429
 
 
+def test_application_user_limit_covers_routes_without_local_decorators() -> None:
+    """Every authenticated request shares the configured account ceiling."""
+    application = security_test_app(
+        WTF_CSRF_ENABLED=False,
+        RATELIMIT_ENABLED=True,
+        GLOBAL_USER_RATE_LIMIT="3 per minute",
+        GLOBAL_USER_HOURLY_RATE_LIMIT="1000 per hour",
+        GLOBAL_IP_RATE_LIMIT="1000 per minute",
+        GLOBAL_IP_HOURLY_RATE_LIMIT="10000 per hour",
+    )
+    create_user(application, "GlobalUserLimit")
+    client = application.test_client()
+    login_as(client, "GlobalUserLimit")
+
+    responses = [client.get("/account") for _ in range(4)]
+
+    assert [response.status_code for response in responses[:3]] == [200] * 3
+    assert responses[3].status_code == 429
+    assert "Retry-After" in responses[3].headers
+
+
+def test_application_ip_limit_aggregates_authenticated_accounts() -> None:
+    """The global IP ceiling cannot be bypassed by rotating user accounts."""
+    application = security_test_app(
+        WTF_CSRF_ENABLED=False,
+        RATELIMIT_ENABLED=True,
+        GLOBAL_USER_RATE_LIMIT="1000 per minute",
+        GLOBAL_USER_HOURLY_RATE_LIMIT="10000 per hour",
+        GLOBAL_IP_RATE_LIMIT="3 per minute",
+        GLOBAL_IP_HOURLY_RATE_LIMIT="10000 per hour",
+    )
+    first = application.test_client()
+    second = application.test_client()
+    create_user(application, "GlobalIpFirst")
+    create_user(application, "GlobalIpSecond")
+    login_as(first, "GlobalIpFirst")
+    login_as(second, "GlobalIpSecond")
+    shared_address = {"REMOTE_ADDR": "203.0.113.88"}
+
+    responses = [
+        first.get("/account", environ_overrides=shared_address),
+        second.get("/account", environ_overrides=shared_address),
+        first.get("/account", environ_overrides=shared_address),
+        second.get("/account", environ_overrides=shared_address),
+    ]
+
+    assert [response.status_code for response in responses[:3]] == [200] * 3
+    assert responses[3].status_code == 429
+
+
+def test_infrastructure_routes_do_not_consume_application_request_budgets() -> None:
+    """Static assets and health probes remain available during traffic spikes."""
+    application = security_test_app(
+        RATELIMIT_ENABLED=True,
+        GLOBAL_USER_RATE_LIMIT="1 per minute",
+        GLOBAL_USER_HOURLY_RATE_LIMIT="1000 per hour",
+        GLOBAL_IP_RATE_LIMIT="1 per minute",
+        GLOBAL_IP_HOURLY_RATE_LIMIT="1000 per hour",
+    )
+    client = application.test_client()
+
+    responses = [
+        client.get("/static/js/chat.js"),
+        client.get("/service-worker.js"),
+        client.get("/manifest.webmanifest"),
+        client.get("/health/live"),
+    ]
+
+    assert [response.status_code for response in responses] == [200] * 4
+
+
 def test_login_identity_limit_survives_client_ip_rotation() -> None:
     """Rotating source addresses cannot brute-force one submitted email."""
     application = security_test_app(
@@ -485,6 +556,7 @@ def test_bug_report_ip_limit_aggregates_multiple_authenticated_users(
         ("notification_routes.py", "register_push_subscription"),
         ("notification_routes.py", "revoke_push_subscription"),
         ("admin.py", "mark_bug_report_fixed"),
+        ("admin.py", "push_buy_signal_digest"),
         ("admin.py", "add_symbol"),
         ("admin.py", "remove_symbol"),
         ("admin.py", "add_admin"),

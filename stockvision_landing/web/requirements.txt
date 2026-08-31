@@ -1,7 +1,7 @@
 flask
 flask_sqlalchemy
 flask_login
-Flask-Limiter
+Flask-Limiter>=4.1,<5
 Flask-WTF
 exchange_calendars
 pandas-market-calendars

@@ -269,6 +269,48 @@ def validate_symbol_company_pair(
     return record
 
 
+def resolve_requested_symbol(symbol_value: object | None) -> SymbolCatalog:
+    """Resolve one ticker to its canonical primary US-listed security.
+
+    The official Nasdaq Trader catalog contains one primary US listing for an
+    exact ticker. This avoids asking users to disambiguate similarly named
+    companies or same-text tickers from foreign exchanges.
+
+    Args:
+        symbol_value: Stock symbol supplied by an authenticated user.
+
+    Returns:
+        The eligible canonical catalog row for that exact ticker.
+
+    Raises:
+        SymbolPairValidationError: If the input is non-text, empty, malformed,
+            a test/project-only record, or absent from the official US catalog.
+    """
+    if symbol_value is not None and not isinstance(symbol_value, str):
+        raise SymbolPairValidationError(
+            "unsupported_data_type",
+            "The stock symbol must be a text value.",
+        )
+    symbol = normalize_symbol(symbol_value)
+    if not symbol:
+        raise SymbolPairValidationError(
+            "missing_symbol",
+            "A stock symbol is required.",
+        )
+    if not is_valid_symbol(symbol):
+        raise SymbolPairValidationError(
+            "invalid_symbol",
+            "A valid stock symbol is required.",
+        )
+    record = get_eligible_catalog_symbol(symbol)
+    if record is None:
+        raise SymbolPairValidationError(
+            "unknown_symbol",
+            f"{symbol} is not in the supported US symbol catalog.",
+        )
+    return record
+
+
 def parse_nasdaq_symbol_directory(
     content: str,
     directory_name: str,

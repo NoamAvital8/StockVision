@@ -1,13 +1,24 @@
 from collections.abc import Callable
+from datetime import datetime
 from functools import wraps
 
-from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    Response,
+    abort,
+    current_app,
+    flash,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload
 
 from . import db, ip_rate_limit_key, limiter
 from .models import AdminUser, BugReport, ManagedSymbol, SymbolRequest, User
-from .services import report_service, symbol_service
+from .services import notification_service, report_service, symbol_service
 
 
 admin = Blueprint("admin", __name__, url_prefix="/admin")
@@ -92,6 +103,61 @@ def index() -> str:
         admin_rows=admin_rows,
         open_bug_reports=open_bug_reports,
     )
+
+
+@admin.route("/notifications/buy-signals/push", methods=["POST"])
+@admin_required
+@limiter.limit("2 per minute")
+@limiter.limit("10 per minute", key_func=ip_rate_limit_key)
+def push_buy_signal_digest() -> Response:
+    """Queue one grouped watchlist notification per user for the latest BUY set."""
+
+    prediction_service = current_app.extensions.get("live_prediction_service")
+    if prediction_service is None:
+        abort(503, description="The prediction snapshot service is unavailable.")
+    summary = prediction_service.prediction_summary_snapshot()
+    if not isinstance(summary, dict):
+        abort(503, description="The prediction snapshot is unavailable.")
+    status = summary.get("status")
+    completed_at = status.get("last_completed_at") if isinstance(status, dict) else None
+    if not isinstance(completed_at, str) or not completed_at.strip():
+        abort(503, description="No completed prediction run is available.")
+    try:
+        observed_at = datetime.fromisoformat(completed_at.strip())
+    except ValueError:
+        abort(503, description="The prediction run timestamp is invalid.")
+
+    raw_buy_symbols = summary.get("buy_symbols")
+    if not isinstance(raw_buy_symbols, list):
+        abort(503, description="The prediction BUY summary is invalid.")
+    normalized_buy_symbols = {
+        symbol_service.normalize_symbol(symbol)
+        for symbol in raw_buy_symbols
+        if isinstance(symbol, str) and symbol_service.is_valid_symbol(symbol)
+    }
+    active_buy_symbols = [
+        row.symbol
+        for row in ManagedSymbol.query.filter(
+            ManagedSymbol.is_active.is_(True),
+            ManagedSymbol.symbol.in_(normalized_buy_symbols),
+        )
+        .order_by(ManagedSymbol.symbol.asc())
+        .all()
+    ]
+    if not active_buy_symbols:
+        flash("אין אותות BUY פעילים בריצה האחרונה.", "success")
+        return redirect(url_for("admin.index"))
+
+    events = notification_service.queue_grouped_buy_signal_events(
+        active_buy_symbols,
+        observed_at,
+        operation_key=f"manual:{completed_at.strip()}",
+    )
+    if events:
+        flash(f"נשלחו {len(events)} התראות BUY מרוכזות.", "success")
+    else:
+        flash("לא נמצאו התראות BUY חדשות לשליחה.", "success")
+    return redirect(url_for("admin.index"))
 
 
 @admin.route("/bug-reports/<int:report_id>/fixed", methods=["POST"])

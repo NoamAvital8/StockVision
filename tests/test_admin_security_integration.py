@@ -160,6 +160,7 @@ def test_anonymous_admin_access_redirects_to_login(
     ("method", "path", "data"),
     [
         ("get", "/admin/", {}),
+        ("post", "/admin/notifications/buy-signals/push", {}),
         ("post", "/admin/symbols/add", {"symbol": "EXMPL"}),
         ("post", "/admin/symbols/EXMPL/remove", {}),
         ("post", "/admin/users/add", {"email": "target@example.com"}),

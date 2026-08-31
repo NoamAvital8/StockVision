@@ -3,7 +3,9 @@
 StockVision is a three-service stock-prediction web application: Flask web,
 prediction worker, and PostgreSQL. The repository-root `compose.yaml` delegates
 to the versioned Compose definition under `stockvision_landing`, so the standard
-first-run command works from this directory.
+first-run command works from this directory. Dynamic requests are protected by
+application-wide account and IP budgets in addition to stricter per-action
+limits and durable database quotas.
 
 ## Run locally
 
