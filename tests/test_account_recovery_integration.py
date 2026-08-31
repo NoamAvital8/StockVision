@@ -250,6 +250,7 @@ def test_verification_resend_is_generic_and_obeys_account_cooldown(
 
     assert first.status_code == second.status_code == unknown.status_code == 200
     assert first.get_data(as_text=True) == unknown.get_data(as_text=True)
+    assert "חמש דקות" in first.get_data(as_text=True)
     assert delivered and len(delivered) == 1
     with app.app_context():
         assert AccountToken.query.filter_by(
@@ -395,12 +396,12 @@ def test_expired_password_reset_token_is_rejected(
     assert client.get(f"/reset-password/{raw_token}").status_code == 400
 
 
-def test_email_delivery_failure_discards_undelivered_token(
+def test_email_delivery_failure_discards_token_and_allows_immediate_retry(
     app: Flask,
     client: FlaskClient,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Remove a token whose raw value could not be delivered to its owner.
+    """Remove a failed token/cooldown so an immediate retry can be delivered.
 
     Args:
         app: Isolated Flask application containing a verified account.
@@ -408,7 +409,7 @@ def test_email_delivery_failure_discards_undelivered_token(
         monkeypatch: Pytest helper used to simulate an SMTP failure.
 
     Returns:
-        None. Assertions verify generic output and absence of unusable records.
+        None. Assertions verify cleanup followed by successful immediate retry.
     """
     create_user(app, "Alice")
 
@@ -442,6 +443,24 @@ def test_email_delivery_failure_discards_undelivered_token(
     assert response.status_code == 200
     with app.app_context():
         assert AccountToken.query.count() == 0
+        assert AccountEmailThrottle.query.count() == 0
+
+    delivered: list[str] = []
+    monkeypatch.setattr(
+        account_service,
+        "send_password_reset_email",
+        lambda user, raw_token: delivered.append(raw_token),
+    )
+    retry = client.post(
+        "/forgot-password",
+        data={"email": email_for("Alice")},
+    )
+    assert dispatcher_for(app).run_one() is True
+
+    assert retry.status_code == 200
+    assert len(delivered) == 1
+    with app.app_context():
+        assert AccountToken.query.count() == 1
         assert AccountEmailThrottle.query.count() == 1
 
 

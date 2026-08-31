@@ -8,6 +8,10 @@ application-wide account and IP budgets in addition to stricter per-action
 limits and durable database quotas. Administrators can approve pending stock
 requests or reject a grouped request with the Hebrew `מחק` action, which
 deletes every pending request for that symbol without activating it.
+Account verification and password-reset email use a five-minute per-account
+cooldown. A failed SMTP attempt releases only its own cooldown reservation so
+the user can retry immediately, and production deployment now proves that SMTP
+accepts a self-addressed account-email check before recording a release.
 
 ## Run locally
 

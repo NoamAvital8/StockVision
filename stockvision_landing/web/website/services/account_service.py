@@ -331,6 +331,37 @@ def acquire_account_email_slot(
     return True
 
 
+def release_account_email_slot(
+    user_id: int,
+    purpose: str,
+    issued_at: datetime,
+) -> bool:
+    """Release only the cooldown reserved for one failed email attempt.
+
+    Args:
+        user_id: Database identifier of the intended email recipient.
+        purpose: Verification or password-reset token purpose.
+        issued_at: Creation time of the token whose delivery failed.
+
+    Returns:
+        True when the matching reservation was removed, otherwise False.
+
+    Raises:
+        TypeError: If ``issued_at`` is not a datetime.
+        ValueError: If the supplied token purpose is unsupported.
+    """
+    _validate_token_purpose(purpose)
+    if not isinstance(issued_at, datetime):
+        raise TypeError("issued_at must be a datetime")
+    expected_next_allowed_at = issued_at + ACCOUNT_EMAIL_COOLDOWN
+    deleted = AccountEmailThrottle.query.filter(
+        AccountEmailThrottle.user_id == user_id,
+        AccountEmailThrottle.purpose == purpose,
+        AccountEmailThrottle.next_allowed_at == expected_next_allowed_at,
+    ).delete(synchronize_session=False)
+    return deleted == 1
+
+
 def issue_account_token(
     user: User,
     purpose: str,

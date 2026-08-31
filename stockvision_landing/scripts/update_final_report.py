@@ -53,6 +53,7 @@ ABUSE_CONTROL_HEADING = (
     "C.10 Stock requests, grouped BUY notifications, and abuse controls"
 )
 ADMIN_REJECTION_HEADING = "C.11 Administrator stock-request rejection"
+EMAIL_DELIVERY_HEADING = "C.12 Verification-email delivery and deployment gate"
 ABUSE_CONTROL_UPDATE_DATE = "31 August 2026"
 LEGACY_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/forum-code"
@@ -934,6 +935,21 @@ def has_admin_rejection_update(document: DocumentType) -> bool:
     return len(matches) == 1
 
 
+def has_email_delivery_update(document: DocumentType) -> bool:
+    """Return whether the verification-email recovery section exists."""
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if (
+            paragraph.text == EMAIL_DELIVERY_HEADING
+            and paragraph.style.name == "Heading 2"
+        )
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Found {len(matches)} C.12 email-delivery headings.")
+    return len(matches) == 1
+
+
 def set_cell_fill(cell: object, color: str) -> None:
     """Apply a solid background color to one Word table cell.
 
@@ -1749,8 +1765,49 @@ def add_admin_rejection_update(document: DocumentType) -> None:
         "symbol with no pending group returns HTTP 404. The focused administration "
         "and symbol-request suite completed with 10 passed, covering button rendering, "
         "grouped deletion, the no-activation invariant, authorization, and the "
-        "missing-group response. The complete local regression completed with 850 "
+        "missing-group response. The complete local regression completed with 852 "
         "passed and 11 intentionally skipped cases."
+    )
+
+
+def add_email_delivery_update(
+    document: DocumentType,
+    result_text: str,
+) -> None:
+    """Append verification-email recovery and deployment acceptance evidence."""
+    document.add_heading(EMAIL_DELIVERY_HEADING, level=2)
+    document.add_paragraph(
+        "Investigated on 31 August 2026. Production status and an in-container "
+        "self-addressed check proved that the configured SMTP provider accepted "
+        "mail. Sanitized request logs showed that the original verification link "
+        "was fetched, while two later resend requests fell inside the five-minute "
+        "per-account cooldown and therefore queued no second message. The generic "
+        "confirmation page now states that cooldown without disclosing whether an "
+        "address belongs to an account."
+    )
+    document.add_paragraph(
+        "The failure path was hardened as well: when SMTP rejects an account email, "
+        "the dispatcher removes the unusable token and only the cooldown reservation "
+        "created for that exact attempt. An immediate retry can then issue and send "
+        "a fresh token, while a successful send retains the anti-abuse interval. "
+        "Logs distinguish accepted, suppressed and failed outcomes without email "
+        "addresses, raw tokens, credentials or provider details."
+    )
+    document.add_paragraph(
+        "Production deployment now runs a Flask account-email check after health and "
+        "readiness. It submits one self-addressed message through the shared "
+        "certificate-verified SMTP sender and records the new release only after the "
+        "provider accepts it. Rejection exits non-zero and uses the existing prior-"
+        "image rollback path. The full opt-in mailbox lifecycle tests remain separate "
+        "because ordinary CI does not hold real production credentials."
+    )
+    evidence = document.add_paragraph()
+    evidence.add_run("Verified evidence. ").bold = True
+    evidence.add_run(
+        f"python -m pytest -q completed with {result_text}. A focused 54-case run "
+        "covered dispatcher, recovery, account-email command, deployment ordering "
+        "and readiness behavior. A live production SMTP submission and a fresh "
+        "verification resend were accepted without exposing account or secret data."
     )
 
 
@@ -1817,7 +1874,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_stock_routes_and_apis.py": 12,
         "test_support_resolution_and_time.py": 15,
         "test_system_e2e.py": 2,
-        "test_unit_account_email_service.py": 4,
+        "test_unit_account_email_service.py": 6,
         "test_unit_live_prediction_service.py": 35,
         "test_unit_models.py": 20,
         "test_unit_report_service.py": 5,
@@ -2257,6 +2314,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     cd_update_exists = has_cd_update(document)
     abuse_control_update_exists = has_abuse_control_update(document)
     admin_rejection_update_exists = has_admin_rejection_update(document)
+    email_delivery_update_exists = has_email_delivery_update(document)
     ensure_contents_entry(document)
     replace_unique_prefixed_paragraph(
         document,
@@ -2777,6 +2835,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         add_abuse_control_update(document)
     if not admin_rejection_update_exists:
         add_admin_rejection_update(document)
+    if not email_delivery_update_exists:
+        add_email_delivery_update(document, result_text)
     release_evidence = (
         f"Verified release evidence. Local: {result_text}. CI run {CI_RUN_ID}: "
         f"{CI_RESULT}, container architecture passed, release {RELEASE_SHA[:12]} "

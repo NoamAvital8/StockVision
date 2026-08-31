@@ -40,7 +40,7 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 850 passed, 11 skipped, 0 warnings in 340.33 seconds from 861 collected cases.
+Final full regression result: 852 passed, 11 skipped, 0 warnings in 525.44 seconds from 863 collected cases.
 ```
 
 No test failed and no warning was emitted. The 11 skips are explicit
@@ -61,6 +61,7 @@ Affected-feature evidence table for the current working tree:
 | Final focused private-chat routes, polling, media, notification, read-race and quota-boundary run | 57 passed, 2 skipped in 31.11s; both skipped cases require `TEST_DATABASE_URL` for their PostgreSQL-only lock and concurrent-boundary assertions, which were then exercised directly in Compose |
 | Continuous-deployment and container-architecture checks | 12 passed; production Compose also parsed successfully in strict production mode |
 | Administrator stock-request rejection | 10 focused administration/request cases passed; the `מחק` action, grouped deletion, no-activation invariant, non-admin denial, and repeated/missing HTTP 404 path are covered |
+| Verification-email recovery and deployment gate | 54 focused account-email, recovery, deployment, dispatcher, and health cases passed; failed delivery releases its exact token/cooldown reservation, immediate retry succeeds, CLI success/failure is sanitized, and deployment runs the real SMTP command before recording release state |
 
 An isolated localhost browser smoke also loaded Cloudflare's official dummy
 widget through the real provider script. Without submitting an account, the
@@ -105,6 +106,7 @@ recorded separately and does not stand in for the current chat checks.
 | Watchlist-only BUY transition | Publication lifecycle and prior-signal-state tests derive BUY from raw score/cutoff and reject repeated state | Pass |
 | Removed-stock cleanup and owner notice | Multi-owner event/deletion test plus injected rollback failure | Pass |
 | Durable email/Web Push delivery | Completion, retry/backoff, stale claim and expired endpoint tests | Pass |
+| Verification-email failure recovery | A rejected SMTP attempt removes the unusable token and only its matching cooldown reservation; an immediate second request creates and delivers one new token, while successful/repeated requests retain the five-minute generic anti-enumeration response | Pass (focused regression) |
 | Forum posts, nested comments and reactions | Model, route, migration, notification and account-retention tests | Pass |
 | Personal reaction-detail pages | Own-post/comment counts are clickable in both the personal area and ordinary forum view. All four post/comment × like/dislike combinations prove that an added reactor appears, a toggled-off reactor disappears, and permanent account deletion retains the row under the exact label `משתמש שנמחק`; anonymous access redirects and another author or invalid path receives HTTP 404 without identity disclosure | Pass (focused regression) |
 | Opt-in chat demonstration users | Explicit startup configuration with a normal-policy password creates exactly two verified accounts without a checked-in password; repeated startup is idempotent, both accounts log in and exchange/read a real private message, while missing/weak passwords, partial/conflicting identities and database failure are rejected without partial rows | Pass (focused regression) |
@@ -154,6 +156,7 @@ release checks listed below.
 | Prediction image | Dependency check and bundled two-pair model load succeed with CPU XGBoost runtime |
 | Registration email | Verification message arrived at the configured testing mailbox |
 | Account recovery email | Forgot-password reset message arrived at the configured testing mailbox |
+| Production account-email incident | Live `/status` reported configured/healthy email and an in-container self-addressed SMTP submission was accepted. Logs showed the original verification link was fetched and two later resends occurred inside the hidden five-minute cooldown. A fresh verification message was accepted after cooldown; no address, token, or SMTP secret was recorded in this report |
 | Forum MP4 and ClamAV | MP4 decoding and scanner fail-closed behavior are covered deterministically. ClamAV is an optional production control and is not represented as enabled on this release |
 | Private chat | Current two-account PostgreSQL smoke verified authenticated send, persistence, incremental display, unread badge and read acknowledgement without printing message content. Participant-only authorization, media, Push-event privacy and account-deletion cleanup are covered by focused deterministic tests |
 | Hetzner release | Three services healthy; `/status` ready; release SHA and image revision labels match; protected runtime/release files are mode 600; same-release pre-deploy PostgreSQL dump exists |
@@ -188,9 +191,10 @@ GHCR images, deploys their content-addressed registry digests, uses a pinned
 SSH host key, and runs the image-only
 three-service production bundle. The VM script serializes deployments, verifies
 mode-600 runtime configuration, takes a pre-deploy PostgreSQL custom dump,
-waits for service health, verifies `/status` readiness, records the SHA only on
-success, preserves every named volume, and restores the previous recorded
-application digests on an unhealthy update. `tests/test_continuous_deployment.py`
+waits for service health, verifies `/status` readiness, requires a self-addressed
+message through the live shared SMTP sender, records the SHA only on success,
+preserves every named volume, and restores the previous recorded application
+digests on an unhealthy or email-rejected update. `tests/test_continuous_deployment.py`
 and the CI production-Compose parsing step cover those repository-level
 invariants. GitHub Actions run `33301142951` passed all three jobs: 838 tests
 passed with four skips against PostgreSQL, the three-service container
@@ -214,7 +218,8 @@ architecture passed, and release
   offline recovery, duplicate/retry suppression, read state and notification
   privacy.
 - PostgreSQL backup restoration and database failover drills.
-- Central monitoring/alert delivery and notification-backlog/provider-outage drills.
+- Central monitoring/alert delivery, mailbox-placement/bounce monitoring beyond
+  SMTP acceptance, and notification-backlog/provider-outage drills.
 - Deliberately unhealthy release and known-good automatic rollback drill on the
   real VM; the rollback path is implemented and statically tested but was not
   intentionally triggered during this audit.

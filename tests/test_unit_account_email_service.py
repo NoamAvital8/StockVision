@@ -213,3 +213,44 @@ def test_verification_email_uses_configured_public_base_url(
     assert observed["recipient"] == "alice@example.com"
     assert "https://stocks.example.test/verify-email/raw-token" in observed["body"]
     assert "attacker.invalid" not in observed["body"]
+
+
+def test_account_email_cli_sends_self_addressed_smtp_check(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Require the deployment command to exercise the shared SMTP sender."""
+    observed: dict[str, str] = {}
+    monkeypatch.setattr(
+        email_service,
+        "send_email",
+        lambda recipient, subject, body: observed.update(
+            {"recipient": recipient, "subject": subject, "body": body}
+        ),
+    )
+
+    result = app.test_cli_runner().invoke(args=["check-account-email"])
+
+    assert result.exit_code == 0
+    assert "accepted by SMTP" in result.output
+    assert observed["recipient"] == app.config["SMTP_USERNAME"]
+    assert "deployment email check" in observed["subject"]
+    assert "deployed website" in observed["body"]
+
+
+def test_account_email_cli_fails_closed_without_exposing_configuration(
+    app: Flask,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Return a failed command when SMTP rejects the deployment smoke."""
+    def reject_delivery(recipient: str, subject: str, body: str) -> None:
+        del recipient, subject, body
+        raise email_service.EmailDeliveryError("provider-secret-detail")
+
+    monkeypatch.setattr(email_service, "send_email", reject_delivery)
+
+    result = app.test_cli_runner().invoke(args=["check-account-email"])
+
+    assert result.exit_code == 1
+    assert "account-email delivery check failed" in result.output
+    assert "provider-secret-detail" not in result.output

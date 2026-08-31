@@ -651,6 +651,36 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         db.session.commit()
         click.echo(f"Administrator access granted to {user.email}.")
 
+    @app.cli.command("check-account-email")
+    def check_account_email_command() -> None:
+        """Send one self-addressed message through the configured live SMTP path.
+
+        Returns:
+            None. A success line is emitted only after SMTP accepts the message.
+
+        Raises:
+            click.ClickException: If configuration or SMTP delivery fails.
+        """
+        from .services import email_service
+
+        recipient = str(app.config.get("SMTP_USERNAME", "")).strip()
+        try:
+            email_service.send_email(
+                recipient,
+                "StockVision deployment email check",
+                "This automated self-addressed message confirms that the "
+                "deployed website can authenticate and submit account email "
+                "through its configured SMTP provider.",
+            )
+        except (
+            email_service.EmailConfigurationError,
+            email_service.EmailDeliveryError,
+        ) as exc:
+            raise click.ClickException(
+                "The account-email delivery check failed."
+            ) from exc
+        click.echo("Account-email delivery check accepted by SMTP.")
+
     @app.after_request
     def add_security_headers(response: Response) -> Response:
         """Apply browser security headers to every application response.

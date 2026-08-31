@@ -78,6 +78,14 @@ verify_readiness() {
   grep -Eq '"ready"[[:space:]]*:[[:space:]]*true' <<<"$status_body"
 }
 
+verify_account_email_delivery() {
+  local web_image_ref="$1"
+  local prediction_image_ref="$2"
+
+  compose_for_images "$web_image_ref" "$prediction_image_ref" \
+    exec -T web flask --app main:app check-account-email
+}
+
 previous_release_sha=""
 previous_web_image_ref=""
 previous_prediction_image_ref=""
@@ -188,6 +196,7 @@ compose_for_images "$WEB_IMAGE_REF" "$PREDICTION_IMAGE_REF" up \
   --wait \
   --wait-timeout 300
 verify_readiness "$WEB_IMAGE_REF" "$PREDICTION_IMAGE_REF"
+verify_account_email_delivery "$WEB_IMAGE_REF" "$PREDICTION_IMAGE_REF"
 
 record_release_state "$RELEASE_SHA" "$WEB_IMAGE_REF" "$PREDICTION_IMAGE_REF"
 printf 'Release %s is healthy and active.\n' "$RELEASE_SHA"

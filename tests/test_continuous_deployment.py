@@ -80,6 +80,11 @@ def test_deployer_has_backup_health_lock_and_automatic_image_rollback():
     assert "--wait-timeout 300" in deployer
     assert '"http://${published}/status"' in deployer
     assert '"ready"[[:space:]]*:[[:space:]]*true' in deployer
+    assert "verify_account_email_delivery()" in deployer
+    assert "flask --app main:app check-account-email" in deployer
+    assert deployer.index(
+        'verify_account_email_delivery "$WEB_IMAGE_REF"'
+    ) < deployer.index('record_release_state "$RELEASE_SHA"')
     assert "Rolling back application images" in deployer
     assert '"$previous_web_image_ref" "$previous_prediction_image_ref"' in deployer
     assert "down --volumes" not in deployer

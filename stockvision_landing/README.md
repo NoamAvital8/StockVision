@@ -849,6 +849,12 @@ page) also tells the user to check their spam folder if it does not appear —
 this matters in practice, since a receiving mail provider (a university mail
 system, for example) can accept and then silently filter or quarantine a
 message from an unfamiliar sender with no error ever visible to this app.
+The shared confirmation page also explains the five-minute per-account,
+per-purpose resend cooldown without revealing whether an address is registered.
+If SMTP rejects a queued message, the dispatcher deletes the unusable token and
+releases only the cooldown reservation created for that exact attempt. The user
+can therefore retry immediately after a genuine delivery failure; successful
+delivery and ordinary repeated clicks still retain the anti-abuse cooldown.
 
 `/register`, `/resend-verification`, and `/forgot-password` all refuse
 outright (HTTP 503) when email verification is required but SMTP is not
@@ -865,13 +871,21 @@ If email does not arrive:
 1. Check `docker compose ... ps` and `/status`; `account_email.configured`
    must be `true`, and `EMAIL_VERIFICATION_REQUIRED` with incomplete SMTP
    settings logs a startup warning.
-2. Check web logs for a sanitized delivery category.
+2. Check web logs for a sanitized accepted, cooldown-suppressed, or delivery
+   failure category. No address, raw token, credential, or provider detail is
+   written to these messages.
 3. Confirm Gmail 2-Step Verification and an app password.
 4. Confirm `SMTP_FROM_EMAIL` is accepted by the provider.
-5. Check spam, then retry only after the resend cooldown.
+5. Check spam, then retry after the documented five-minute cooldown. A failed
+   SMTP attempt releases its reservation automatically and may be retried at
+   once.
 6. If an account already exists with no working token (SMTP was broken when
    it registered), fixing SMTP does not retroactively deliver anything —
    use `/resend-verification` once the server reports healthy again.
+7. Operators can run `flask --app main:app check-account-email` inside the web
+   container. It sends one self-addressed message through the same certificate-
+   verified SMTP path and exits non-zero without printing provider secrets if
+   configuration or delivery fails.
 
 The application never logs SMTP credentials or raw account tokens.
 
@@ -947,9 +961,10 @@ environment is selected and the repository variable
 it publishes commit-SHA web and prediction images to GHCR, deploys the
 content-addressed image digests returned by the registry, transfers
 the image-only three-service deployment bundle over pinned-host-key SSH, takes
-a pre-deploy PostgreSQL dump, waits for health/readiness, and automatically
-returns to the previously recorded image digests when the new release is
-unhealthy.
+a pre-deploy PostgreSQL dump, waits for health/readiness, sends a self-addressed
+SMTP message through the shared account-email sender, and automatically returns
+to the previously recorded image digests when readiness or SMTP acceptance
+fails. A release is recorded only after both checks succeed.
 Pull requests never deploy, and a `main` deployment is never cancelled midway
 by a newer workflow run.
 

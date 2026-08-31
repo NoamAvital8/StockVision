@@ -334,10 +334,17 @@ class AccountEmailDispatcher:
                 request_item.purpose,
             )
             if issued is None:
+                self._app.logger.info(
+                    "Account email request was suppressed by the per-account "
+                    "cooldown for purpose %s.",
+                    request_item.purpose,
+                )
                 db.session.rollback()
                 return
 
             token_record, raw_token = issued
+            user_id = user.id
+            issued_at = token_record.created_at
             db.session.commit()
             token_id = token_record.id
             sender = (
@@ -359,4 +366,14 @@ class AccountEmailDispatcher:
                 persisted_token = db.session.get(AccountToken, token_id)
                 if persisted_token is not None:
                     db.session.delete(persisted_token)
-                    db.session.commit()
+                account_service.release_account_email_slot(
+                    user_id,
+                    request_item.purpose,
+                    issued_at,
+                )
+                db.session.commit()
+            else:
+                self._app.logger.info(
+                    "Account email was accepted by SMTP for purpose %s.",
+                    request_item.purpose,
+                )

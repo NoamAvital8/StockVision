@@ -110,10 +110,13 @@ and prediction images, copies this small deployment bundle over SSH, and invokes
 3. pulls the exact content-addressed image digests built for the commit and
    updates the three services;
 4. waits for Compose health checks and verifies `/status` reports both
-   `"status": "OK"` and `"ready": true`; and
-5. records the commit only after readiness succeeds.
+   `"status": "OK"` and `"ready": true`;
+5. runs `flask --app main:app check-account-email` in the web container and
+   requires the configured provider to accept one self-addressed message; and
+6. records the commit only after readiness and SMTP acceptance succeed.
 
-A file lock prevents overlapping releases. If an updated stack is unhealthy,
+A file lock prevents overlapping releases. If an updated stack is unhealthy or
+the live SMTP submission fails,
 the script redeploys the previously recorded web/worker digests and checks
 readiness again. A first deployment has no previous release state, so its failure
 requires operator action. Database data and uploaded forum/chat media remain in
@@ -155,7 +158,8 @@ Keep these recurring acceptance and hardening checks:
   Turnstile hostname validation;
 - PostgreSQL and upload-volume off-host backup plus timed restore;
 - known-good image rollback, including a deliberately unhealthy release;
-- SMTP delivery, mobile Web Push, prediction-worker freshness, and provider
+- mailbox placement/bounce behavior beyond the deployment's real SMTP
+  acceptance gate, mobile Web Push, prediction-worker freshness, and provider
   outage behavior;
 - central logs, disk/database capacity, HTTP errors, notification backlog,
   rate limits, certificate expiry, backup failure, and worker-age alerts; and
