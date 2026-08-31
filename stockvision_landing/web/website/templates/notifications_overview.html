@@ -18,6 +18,18 @@
       {{ notification_count|default(0) }} מתוך {{ notification_limit|default(10) }} התראות פעילות.
     </p>
 
+    {% if follows_all_buy_signals|default(false) %}
+    <form action="{{ url_for('notifications.unfollow_all_buy_signals') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="nav-button nav-button-ghost" type="submit">הפסק לעקוב אחרי כל המניות</button>
+    </form>
+    {% else %}
+    <form action="{{ url_for('notifications.follow_all_buy_signals') }}" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="cta-button cta-primary" type="submit">עקוב אחרי כל המניות</button>
+    </form>
+    {% endif %}
+
     {% if not web_push_available|default(false) and vapid_public_key|default('') %}
     <p class="notification-form-help">
       הפעילו התראות Web App בדפדפן כדי לקבל הודעות פרטיות, התראות BUY ועדכוני טיפול בפניות.

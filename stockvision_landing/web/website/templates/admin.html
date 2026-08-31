@@ -28,10 +28,6 @@
         <span>פניות פתוחות</span>
       </div>
     </div>
-    <form class="admin-buy-digest-form" action="{{ url_for('admin.push_buy_signal_digest') }}" method="post">
-      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <button class="cta-button cta-primary" type="submit">שלח התראות BUY מהריצה האחרונה</button>
-    </form>
   </section>
 
   <section class="content-panel" aria-labelledby="open-bug-reports-title">

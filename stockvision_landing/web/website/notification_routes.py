@@ -160,6 +160,9 @@ def notifications_overview() -> str:
         bug_report_count=bug_report_count,
         bug_page=bug_page,
         bug_page_count=bug_page_count,
+        follows_all_buy_signals=(
+            notification_service.user_follows_all_buy_signals(current_user.id)
+        ),
         web_push_available=(
             _web_push_configuration_ready()
             and notification_service.user_has_active_push_subscription(
@@ -172,6 +175,28 @@ def notifications_overview() -> str:
             else ""
         ),
     )
+
+
+@notifications.route("/notifications/buy-signals/follow-all", methods=["POST"])
+@login_required
+@limiter.limit("10 per minute")
+@limiter.limit("50 per minute", key_func=ip_rate_limit_key)
+def follow_all_buy_signals() -> Response:
+    """Persist the current user's opt-in to future all-stock BUY digests."""
+
+    notification_service.follow_all_buy_signals(current_user.id)
+    return redirect(url_for("notifications.notifications_overview"))
+
+
+@notifications.route("/notifications/buy-signals/unfollow-all", methods=["POST"])
+@login_required
+@limiter.limit("10 per minute")
+@limiter.limit("50 per minute", key_func=ip_rate_limit_key)
+def unfollow_all_buy_signals() -> Response:
+    """Remove the current user's all-stock BUY-digest preference."""
+
+    notification_service.unfollow_all_buy_signals(current_user.id)
+    return redirect(url_for("notifications.notifications_overview"))
 
 
 @notifications.route("/notifications/bug-reports/<int:report_id>/delete", methods=["POST"])

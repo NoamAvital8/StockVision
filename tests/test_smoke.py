@@ -29,6 +29,7 @@ def test_database_tables_are_created(app: Flask) -> None:
     for table in (
         "user",
         "watchlist",
+        "buy_signal_subscription",
         "admin_user",
         "managed_symbol",
         "stock_notification",

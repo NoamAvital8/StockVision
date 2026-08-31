@@ -15,6 +15,7 @@ from sqlalchemy.exc import IntegrityError
 
 from .. import db
 from ..models import (
+    BuySignalSubscription,
     ManagedSymbol,
     NotificationDelivery,
     NotificationEvent,
@@ -210,6 +211,56 @@ def user_has_active_push_subscription(user_id: int) -> bool:
         PushSubscription.query.filter_by(user_id=user_id, revoked_at=None).first()
         is not None
     )
+
+
+def user_follows_all_buy_signals(user_id: int) -> bool:
+    """Return whether a user opted into future BUY signals for all stocks."""
+
+    return db.session.get(BuySignalSubscription, user_id) is not None
+
+
+def follow_all_buy_signals(
+    user_id: int,
+    *,
+    commit: bool = True,
+) -> BuySignalSubscription:
+    """Idempotently opt a user into grouped BUY signals for every stock."""
+
+    user = _lock_user(user_id)
+    subscription = db.session.get(BuySignalSubscription, user.id)
+    if subscription is None:
+        subscription = BuySignalSubscription(user_id=user.id)
+        db.session.add(subscription)
+    try:
+        if commit:
+            db.session.commit()
+        else:
+            db.session.flush()
+    except IntegrityError:
+        if not commit:
+            raise
+        db.session.rollback()
+        subscription = db.session.get(BuySignalSubscription, user.id)
+        if subscription is None:
+            raise
+    return subscription
+
+
+def unfollow_all_buy_signals(
+    user_id: int,
+    *,
+    commit: bool = True,
+) -> None:
+    """Idempotently stop a user's all-stock BUY subscription."""
+
+    user = _lock_user(user_id)
+    subscription = db.session.get(BuySignalSubscription, user.id)
+    if subscription is not None:
+        db.session.delete(subscription)
+    if commit:
+        db.session.commit()
+    else:
+        db.session.flush()
 
 
 def register_push_subscription(
@@ -708,7 +759,7 @@ def queue_grouped_buy_signal_events(
     operation_key: str | None = None,
     commit: bool = True,
 ) -> list[NotificationEvent]:
-    """Queue at most one BUY digest per affected watchlist owner and run."""
+    """Queue one BUY digest per affected watchlist or all-stock follower."""
 
     moment = _normalize_timestamp(observed_at)
     normalized_symbols = sorted({_normalize_symbol(symbol) for symbol in symbols})
@@ -726,6 +777,14 @@ def queue_grouped_buy_signal_events(
     grouped: dict[int, set[str]] = defaultdict(set)
     for item in watched:
         grouped[item.user_id].add(item.stock_symbol)
+    follow_all_user_ids = {
+        user_id
+        for (user_id,) in db.session.query(BuySignalSubscription.user_id)
+        .order_by(BuySignalSubscription.user_id.asc())
+        .all()
+    }
+    for user_id in follow_all_user_ids:
+        grouped[user_id].update(normalized_symbols)
 
     events: list[NotificationEvent] = []
     try:
@@ -740,11 +799,18 @@ def queue_grouped_buy_signal_events(
                 target_url = f"/stocks/{single_symbol}"
             else:
                 title = f"{symbol_count} מניות קיבלו אות BUY"
-                body = (
-                    f"{symbol_count} מניות ברשימת המעקב שלך קיבלו כעת אות BUY: "
-                    f"{', '.join(user_symbols)}."
-                )
-                target_url = "/watchlist"
+                if user.id in follow_all_user_ids:
+                    body = (
+                        f"{symbol_count} מניות קיבלו כעת אות BUY: "
+                        f"{', '.join(user_symbols)}."
+                    )
+                    target_url = "/stocks"
+                else:
+                    body = (
+                        f"{symbol_count} מניות ברשימת המעקב שלך קיבלו כעת אות BUY: "
+                        f"{', '.join(user_symbols)}."
+                    )
+                    target_url = "/watchlist"
             channel = (
                 WEB_PUSH_CHANNEL
                 if user_has_active_push_subscription(user.id)
@@ -759,12 +825,17 @@ def queue_grouped_buy_signal_events(
                 target_url=target_url,
                 channels=(channel,),
                 stock_symbol=single_symbol,
-                source_type="watchlist_buy_batch",
+                source_type="buy_signal_batch",
                 source_id=batch_digest,
                 payload={
                     "is_buy": True,
                     "symbol_count": symbol_count,
                     "symbols": user_symbols,
+                    "scope": (
+                        "all_stocks"
+                        if user.id in follow_all_user_ids
+                        else "watchlist"
+                    ),
                     "observed_at": moment.isoformat(),
                 },
                 fallback_email_when_push_unavailable=True,

@@ -14,12 +14,9 @@ from website import create_app, db
 from website.models import (
     AdminUser,
     ManagedSymbol,
-    NotificationDelivery,
-    NotificationEvent,
     SymbolCatalog,
     SymbolRequest,
     User,
-    Watchlist,
     utc_now,
 )
 from website.services import symbol_service
@@ -103,54 +100,7 @@ def test_primary_admin_is_seeded_and_badged_in_the_top_navigation(app, client):
     assert response.status_code == 200
     assert "משתמש מנהל" in html
     assert "ניהול StockVision" in html
-
-
-def test_admin_buy_button_groups_latest_run_and_is_idempotent(
-    app,
-    client,
-    monkeypatch,
-):
-    with app.app_context():
-        dana = User.query.filter_by(email="dana@example.com").one()
-        amit = User.query.filter_by(email="amit@example.com").one()
-        for symbol in ("AAPL", "MSFT"):
-            managed = db.session.get(ManagedSymbol, symbol)
-            if managed is None:
-                db.session.add(ManagedSymbol(symbol=symbol, is_active=True))
-            else:
-                managed.is_active = True
-        db.session.add_all(
-            [
-                Watchlist(user_id=dana.id, stock_symbol="AAPL"),
-                Watchlist(user_id=dana.id, stock_symbol="MSFT"),
-                Watchlist(user_id=amit.id, stock_symbol="AAPL"),
-            ]
-        )
-        db.session.commit()
-
-    prediction_service = app.extensions["live_prediction_service"]
-    monkeypatch.setattr(
-        prediction_service,
-        "prediction_summary_snapshot",
-        lambda: {
-            "status": {"last_completed_at": "2026-08-31T14:00:00+00:00"},
-            "buy_symbols": ["MSFT", "AAPL"],
-        },
-    )
-    login(client, PRIMARY_ADMIN_EMAIL)
-    admin_page = client.get("/admin/").get_data(as_text=True)
-    assert "שלח התראות BUY מהריצה האחרונה" in admin_page
-
-    first = client.post("/admin/notifications/buy-signals/push")
-    second = client.post("/admin/notifications/buy-signals/push")
-
-    assert first.status_code == 302
-    assert second.status_code == 302
-    with app.app_context():
-        events = NotificationEvent.query.order_by(NotificationEvent.user_id.asc()).all()
-        assert len(events) == 2
-        assert sorted(event.payload["symbol_count"] for event in events) == [1, 2]
-        assert NotificationDelivery.query.count() == 2
+    assert "שלח התראות BUY מהריצה האחרונה" not in html
 
 
 def test_regular_requests_are_grouped_with_requester_names_and_emails(app, client):

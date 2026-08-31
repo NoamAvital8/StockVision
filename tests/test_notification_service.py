@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 
 from website import db
 from website.models import (
+    BuySignalSubscription,
     ManagedSymbol,
     NotificationDelivery,
     NotificationEvent,
@@ -373,6 +374,77 @@ def test_prediction_run_groups_multiple_buy_transitions_per_user(app) -> None:
         assert single_event.payload["symbol_count"] == 1
         assert single_event.stock_symbol == "AAPL"
         assert NotificationDelivery.query.count() == 2
+
+
+def test_follow_all_stocks_groups_every_future_buy_transition(app) -> None:
+    follower = create_user(app, "AllBuyFollower")
+    first_observation = datetime(2026, 8, 31, 15, 0)
+
+    with app.app_context():
+        db.session.add(Watchlist(user_id=follower.id, stock_symbol="AAPL"))
+        service.follow_all_buy_signals(follower.id)
+        service.register_push_subscription(
+            follower.id,
+            "https://push.example.test/all-buy-phone",
+            "p" * 64,
+            "a" * 24,
+        )
+        assert db.session.get(BuySignalSubscription, follower.id) is not None
+
+        initial_predictions = {
+            symbol: {
+                "close": 100,
+                "pairs": {"primary": {"meta_score": 0.4, "cutoff": 0.5}},
+            }
+            for symbol in ("AAPL", "MSFT")
+        }
+        buy_predictions = {
+            symbol: {
+                "close": 101,
+                "pairs": {"primary": {"meta_score": 0.6, "cutoff": 0.5}},
+            }
+            for symbol in ("AAPL", "MSFT")
+        }
+
+        assert service.evaluate_prediction_publication(
+            initial_predictions,
+            first_observation,
+        ) == []
+        events = service.evaluate_prediction_publication(
+            buy_predictions,
+            first_observation + timedelta(minutes=5),
+        )
+
+        assert len(events) == 1
+        event = events[0]
+        assert event.user_id == follower.id
+        assert event.payload["symbol_count"] == 2
+        assert event.payload["symbols"] == ["AAPL", "MSFT"]
+        assert event.payload["scope"] == "all_stocks"
+        assert event.target_url == "/stocks"
+        assert NotificationDelivery.query.count() == 1
+        assert NotificationDelivery.query.one().channel == "web_push"
+
+
+def test_unfollow_all_stocks_keeps_watchlist_buy_notifications(app) -> None:
+    follower = create_user(app, "UnfollowAllBuy")
+    observed = datetime(2026, 8, 31, 16, 0)
+
+    with app.app_context():
+        db.session.add(Watchlist(user_id=follower.id, stock_symbol="AAPL"))
+        service.follow_all_buy_signals(follower.id)
+        service.unfollow_all_buy_signals(follower.id)
+
+        assert not service.user_follows_all_buy_signals(follower.id)
+        events = service.queue_grouped_buy_signal_events(
+            ("AAPL", "MSFT"),
+            observed,
+            operation_key="after-unfollow",
+        )
+
+        assert len(events) == 1
+        assert events[0].payload["symbols"] == ["AAPL"]
+        assert events[0].payload["scope"] == "watchlist"
 
 
 def test_stock_removal_queues_one_event_per_owner_and_deletes_only_that_symbol(app) -> None:

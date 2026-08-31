@@ -32,6 +32,7 @@ PRIVATE_SEED_TABLES = frozenset(
     {
         "user",
         "watchlist",
+        "buy_signal_subscription",
         "stock_notification",
         "symbol_request",
         "bug_report",
@@ -59,6 +60,7 @@ REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
     {
         "account_token",
         "account_email_throttle",
+        "buy_signal_subscription",
         "push_subscription",
         "notification_event",
         "notification_delivery",

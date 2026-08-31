@@ -1692,21 +1692,23 @@ def add_abuse_control_update(document: DocumentType) -> None:
     )
     document.add_paragraph(
         "BUY notifications are also bounded at the prediction-run level. Fresh BUY "
-        "transitions are grouped by watchlist owner, so one run with 10 affected "
-        "stocks produces one delivery reporting a count of 10 rather than 10 pushes. "
-        "An administrator button can queue the same grouped digest from the latest "
-        "completed snapshot; only active BUY symbols in each recipient's watchlist "
-        "are included. Snapshot-and-user idempotency prevents duplicate sends for "
-        "repeated clicks, and the action is limited to 2 attempts per administrator "
-        "and 10 per source IP per minute."
+        "transitions are grouped per recipient, so one run with 10 affected stocks "
+        "produces one delivery reporting a count of 10 rather than 10 pushes. Each "
+        "user can opt into future BUY transitions for every active stock from the "
+        "notifications page and can later opt out. The durable preference is merged "
+        "with watchlist ownership, so overlapping scopes never duplicate a run's "
+        "event. Web Push is selected for an active browser subscription with the "
+        "existing email fallback otherwise. Both preference mutations have separate "
+        "account and source-IP limits."
     )
     evidence = document.add_paragraph()
     evidence.add_run("Verified focused evidence. ").bold = True
     evidence.add_run(
-        "The symbol/request/security set completed with 95 passed, and the expanded "
-        "notification/admin/security set completed with 107 passed. They cover "
+        "The corrected notification, route, administration, security, smoke and "
+        "seed set completed with 133 passed. It covers "
         "symbol-only form/persistence, canonical resolution, grouped BUY transitions, "
-        "the idempotent administrator action, "
+        "durable per-user all-stock follow/unfollow behavior, watchlist/all-stock "
+        "deduplication, "
         "defined HTTP failures, the serialized 10-pending quota, routes without local "
         "decorators, shared-IP aggregation across accounts and infrastructure "
         "exemptions. The existing full local and PostgreSQL CI results above remain "
@@ -1737,9 +1739,9 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_account_deletion.py": 9,
         "test_account_email_dispatcher.py": 5,
         "test_account_recovery_integration.py": 20,
-        "test_admin_and_symbol_requests.py": 9,
+        "test_admin_and_symbol_requests.py": 8,
         "test_admin_identity_security.py": 3,
-        "test_admin_security_integration.py": 21,
+        "test_admin_security_integration.py": 20,
         "test_auth_integration.py": 33,
         "test_baseline_load.py": 8,
         "test_bug_report_integration.py": 23,
@@ -1770,8 +1772,8 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_market_content_service.py": 5,
         "test_notification_dispatcher.py": 5,
         "test_notification_lifecycle.py": 4,
-        "test_notification_routes.py": 12,
-        "test_notification_service.py": 28,
+        "test_notification_routes.py": 15,
+        "test_notification_service.py": 30,
         "test_personal_area.py": 8,
         "test_smoke.py": 13,
         "test_stock_routes_and_apis.py": 12,
@@ -1784,7 +1786,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_unit_stock_service.py": 85,
         "test_unit_symbol_service.py": 41,
         "test_watchlist_integration.py": 15,
-        "test_web_security_controls.py": 45,
+        "test_web_security_controls.py": 46,
     }
     generated_purposes = {
         "test_account_deletion.py": (
@@ -2534,11 +2536,41 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
             "Registration requires a Cloudflare Turnstile browser challenge with explicit ready, success, expiry and error callbacks, submission gating, and mandatory server-side Siteverify acceptance when enabled. Passwords are hashed before storage and verification email is queued only after the gate succeeds. Login requires verified ownership when configured. Verification/reset tokens are stored as hashes, expire, are single use, and password reset invalidates prior sessions. Forgot-password uses a generic response to avoid account enumeration. A signed-in user may permanently delete the account only after current-password and exact-username confirmation; identity/private data and quota ledgers are removed while forum/report activity and reactions are anonymized and retained.",
         ),
     )
+    replace_versioned_paragraph(
+        document,
+        (
+            "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. Publication creates an event only when the prior signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
+            "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. BUY is derived from each strategy's raw meta score and cutoff, and the user-facing Signal Score maps every cutoff to a shared 50% boundary so unlike strategies can be ranked correctly. Publication creates an event only when the prior derived signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
+            "A signed-in user can add/remove active stocks from a private watchlist or persistently opt into BUY transitions for every active stock. BUY is derived from each strategy's raw meta score and cutoff, and the user-facing Signal Score maps every cutoff to a shared 50% boundary so unlike strategies can be ranked correctly. Fresh transitions from one prediction publication are grouped into one event per recipient; overlapping watchlist and all-stock scopes do not duplicate it, and a repeated BUY state is idempotent.",
+        ),
+    )
     replace_exact_paragraph(
         document,
-        "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. Publication creates an event only when the prior signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
-        "A signed-in user can add/remove active stocks from a private watchlist. The watchlist controls BUY notifications only. BUY is derived from each strategy's raw meta score and cutoff, and the user-facing Signal Score maps every cutoff to a shared 50% boundary so unlike strategies can be ranked correctly. Publication creates an event only when the prior derived signal was non-BUY and the new signal is BUY; a repeated BUY state is idempotent.",
+        "Add or remove watchlist items and receive a notification only when a watched stock transitions into BUY.",
+        "Add or remove watchlist items, optionally follow every active stock, and receive one grouped notification for relevant stocks that transition into BUY in a prediction run.",
     )
+    replace_exact_paragraph(
+        document,
+        "Add, remove, idempotent add, persistence, owner isolation and watchlist-only recipient selection.",
+        "Add, remove, idempotent add, persistence, owner isolation, durable all-stock opt-in and merged watchlist/all-stock recipient selection.",
+    )
+    replace_exact_paragraph(
+        document,
+        "3.4 Watchlist and BUY-transition notifications",
+        "3.4 Watchlist, all-stock and BUY-transition notifications",
+    )
+    if replace_text_everywhere(
+        document,
+        "notice or ignores watchlist scope.",
+        "notice or ignores watchlist or all-stock scope.",
+    ) != 1:
+        raise ValueError("Could not normalize the BUY-recipient risk scenario.")
+    if replace_text_everywhere(
+        document,
+        "watchlist join, atomic publication",
+        "watchlist/all-stock recipient merge, atomic publication",
+    ) != 1:
+        raise ValueError("Could not normalize the BUY-recipient risk controls.")
     chat_conclusion_versions = (
         LEGACY_CHAT_GAP_CONCLUSION,
         INTERMEDIATE_CHAT_GAP_CONCLUSION,

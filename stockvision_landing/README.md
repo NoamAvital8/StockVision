@@ -480,20 +480,21 @@ expired push endpoint.
 
 ### BUY signals
 
-The watchlist controls BUY notifications only. The worker sends a notification
-when a watched stock transitions from a non-BUY state to BUY; publishing the
-same BUY state again does not create another event. All transitions from one
-prediction publication are grouped by user, so a watchlist with 10 newly-BUY
-stocks receives one delivery that reports 10 stocks rather than 10 separate
-pushes. Removing a stock from the watchlist stops future BUY events but does not
-affect independent price rules.
+The worker sends a notification when a relevant stock transitions from a
+non-BUY state to BUY; publishing the same BUY state again does not create
+another event. A user can receive these events through the stocks in the
+watchlist or opt into every active stock with the follow-all control on
+`/notifications`. The preference is durable and can be removed from the same
+page. Removing an individual stock from the watchlist stops its watchlist-based
+events but does not affect independent price rules or an active all-stock
+subscription.
 
-An administrator can use the button on `/admin` to queue the same grouped digest
-from the most recently completed prediction snapshot. It includes only active
-BUY stocks present in each recipient's watchlist. The snapshot timestamp and
-recipient form the idempotency key, so clicking again for the same run does not
-create duplicate notifications. This action is limited to 2 attempts per
-administrator and 10 per source IP per minute.
+All transitions from one prediction publication are grouped by user. If 10
+stocks newly receive BUY in one run, an all-stock follower receives one delivery
+that reports the count and symbols rather than 10 separate pushes. A user who
+both follows all stocks and has matching watchlist entries still receives only
+one digest. Delivery uses Web Push when that user has an active browser
+subscription and otherwise uses the existing email fallback.
 
 Each deployed TP/SL strategy has a different raw meta-model cutoff, so raw
 scores and historical precision-at-cutoff values are not directly comparable
@@ -993,7 +994,7 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
 | `/classify`, `/api/classify` | TA-facing PNG/JPEG classifier upload API with strict MIME and byte validation |
 | `/classifier/stats`, `/api/classifier/stats` | Process-local classifier success/failure counters |
 | `/admin` | Open bug reports plus symbol/user administration |
-| `/admin/notifications/buy-signals/push` | Rate-limited administrator action for the latest grouped BUY digest |
+| `/notifications/buy-signals/follow-all`, `/notifications/buy-signals/unfollow-all` | Rate-limited persistent user controls for grouped future BUY signals across every stock |
 | `/health/live`, `/status` | Liveness and readiness |
 
 ## Operational notes

@@ -43,6 +43,7 @@ def test_distributable_database_contains_only_public_seed_data() -> None:
         private_tables = {
             "user",
             "watchlist",
+            "buy_signal_subscription",
             "stock_notification",
             "symbol_request",
             "bug_report",

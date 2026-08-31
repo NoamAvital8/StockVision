@@ -38,6 +38,12 @@ class User(UserMixin, db.Model):
         cascade="all, delete-orphan",
         lazy=True,
     )
+    buy_signal_subscription = db.relationship(
+        "BuySignalSubscription",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
     stock_notifications = db.relationship(
         "StockNotification",
         back_populates="user",
@@ -182,6 +188,19 @@ class Watchlist(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
     stock_symbol = db.Column(db.String(16), nullable=False)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+
+class BuySignalSubscription(db.Model):
+    """Record one user's persistent opt-in to BUY signals for all stocks."""
+
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+
+    user = db.relationship("User", back_populates="buy_signal_subscription")
 
 
 class StockNotification(db.Model):

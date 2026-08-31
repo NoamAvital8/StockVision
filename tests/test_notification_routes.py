@@ -6,6 +6,7 @@ import pytest
 
 from website import db
 from website.models import (
+    BuySignalSubscription,
     ManagedSymbol,
     PushSubscription,
     StockNotification,
@@ -125,6 +126,47 @@ def test_notifications_overview_exposes_push_setup_before_subscription(
     assert "data-vapid-public-key" in html
     assert "notification_push.js" in html
     assert "service_worker_registration.js" in html
+
+
+def test_user_can_follow_and_unfollow_all_stock_buy_signals(
+    notification_app,
+    notification_client,
+) -> None:
+    user = create_user(notification_app, "FollowAllRoute")
+    login_as(notification_client, "FollowAllRoute")
+
+    initial = notification_client.get("/notifications").get_data(as_text=True)
+    followed = notification_client.post(
+        "/notifications/buy-signals/follow-all"
+    )
+    enabled = notification_client.get("/notifications").get_data(as_text=True)
+    unfollowed = notification_client.post(
+        "/notifications/buy-signals/unfollow-all"
+    )
+
+    assert "עקוב אחרי כל המניות" in initial
+    assert followed.status_code == 302
+    assert "הפסק לעקוב אחרי כל המניות" in enabled
+    assert unfollowed.status_code == 302
+    with notification_app.app_context():
+        assert db.session.get(BuySignalSubscription, user.id) is None
+
+
+@pytest.mark.parametrize(
+    "path",
+    (
+        "/notifications/buy-signals/follow-all",
+        "/notifications/buy-signals/unfollow-all",
+    ),
+)
+def test_follow_all_stock_routes_require_authentication(
+    notification_client,
+    path: str,
+) -> None:
+    response = notification_client.post(path)
+
+    assert response.status_code == 302
+    assert "/login" in response.headers["Location"]
 
 
 def test_form_allows_active_stock_outside_watchlist_and_uses_hebrew_price_labels(
