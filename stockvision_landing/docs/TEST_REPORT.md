@@ -231,6 +231,6 @@ architecture passed, and release
   intentionally triggered during this audit.
 - Maintain credential rotation and repository/image/history secret-scan records.
 
-These open operational items are treated explicitly in
-`StockVision_Risk_Management.docx`; they are not represented as completed
+These open operational items are treated explicitly in Section 5 of
+`StockVision_Final_Project_Report.pdf`; they are not represented as completed
 controls.

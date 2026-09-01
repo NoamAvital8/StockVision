@@ -52,3 +52,21 @@ latest verification record is in
 
 The submission report is saved as
 [stockvision_landing/docs/StockVision_Final_Project_Report.pdf](stockvision_landing/docs/StockVision_Final_Project_Report.pdf).
+It contains the application and feature explanation, detailed test evidence for
+each feature, and the integrated backend risk assessment required by
+`Proj_Guidelines.pdf`.
+
+## Submission checklist
+
+- Submit the private repository link:
+  <https://github.com/NoamAvital8/stocks-prediction-site---Technion>.
+- Before submission, confirm that `EladKal6` and `cnoam` have accepted
+  collaborator access. Pending invitations do not appear in the accepted
+  collaborator list.
+- Submit the demonstration video through the course submission form. The video
+  is a separate submission artifact and is not stored in this repository.
+- Submit the poster through the separate faculty-website submission link
+  specified by the course staff. The poster is not part of this repository
+  submission.
+- Submit only after the latest `main` workflow is green in
+  [GitHub Actions](https://github.com/NoamAvital8/stocks-prediction-site---Technion/actions).

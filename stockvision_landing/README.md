@@ -1095,5 +1095,5 @@ load receives the shared Hebrew HTML error page with the original HTTP status.
   behavior.
   Do not expose clamd publicly or add it as an implied fourth application image.
 
-The detailed risk register and recovery recommendations are in
-`docs/StockVision_Risk_Management.docx`.
+The detailed risk register and recovery recommendations are integrated into
+Section 5 of `docs/StockVision_Final_Project_Report.pdf`.
