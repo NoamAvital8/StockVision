@@ -19,6 +19,7 @@ from docx.enum.table import WD_TABLE_ALIGNMENT, WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
+from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.shared import Inches, Pt, RGBColor
 from docx.text.paragraph import Paragraph
 
@@ -32,11 +33,11 @@ PALE_GREEN = "E8F3EC"
 WORD_NAMESPACE = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 RELATIONSHIP_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/relationships"
 CONTENT_TYPE_NAMESPACE = "http://schemas.openxmlformats.org/package/2006/content-types"
-REPORT_DATE = "30 August 2026"
+REPORT_DATE = "1 September 2026"
 UPDATE_APPENDIX_TITLE = "Appendix C. 30 August implementation update"
-RELEASE_SHA = "7834c1fd74e3ec0c555989875eafdd0d54d9ac24"
-CI_RUN_ID = "33301142951"
-CI_RESULT = "838 passed, 4 skipped against PostgreSQL"
+RELEASE_SHA = "112be72fbfd0bcbca2daa4d71a53f933eea45e06"
+CI_RUN_ID = "33520505554"
+CI_RESULT = "867 passed, 4 skipped and 1 warning against PostgreSQL"
 LEGACY_UPDATE_APPENDIX_TITLES = (
     "Appendix C. 29 August implementation update",
     "Appendix C. 26 August implementation update",
@@ -55,6 +56,7 @@ ABUSE_CONTROL_HEADING = (
 ADMIN_REJECTION_HEADING = "C.11 Administrator stock-request rejection"
 EMAIL_DELIVERY_HEADING = "C.12 Verification-email delivery and deployment gate"
 RESEND_AND_MENU_HEADING = "C.13 Verification resend clarity and scrollable navigation"
+TEST_PORTABILITY_HEADING = "C.14 Portable test execution and live prediction evidence"
 ABUSE_CONTROL_UPDATE_DATE = "31 August 2026"
 LEGACY_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/forum-code"
@@ -62,6 +64,8 @@ LEGACY_REPOSITORY_URL = (
 CURRENT_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/main"
 )
+CURRENT_REPOSITORY_HYPERLINK_URL = f"https://{CURRENT_REPOSITORY_URL}"
+WEBSITE_URL = "https://stockvision.duckdns.org/"
 LEGACY_LIMITATIONS_HEADING = "6. Known limitations and rubric gaps"
 CURRENT_LIMITATIONS_HEADING = "6. Known limitations"
 LEGACY_LIMITATIONS_INTRO = (
@@ -793,6 +797,95 @@ def ensure_contents_entry(document: DocumentType) -> None:
     inserted.add_run(UPDATE_APPENDIX_TITLE)
 
 
+def ensure_website_link_before_repository(document: DocumentType) -> None:
+    """Place the public website link immediately before the repository line.
+
+    The link is stored as an external OOXML hyperlink so it remains clickable
+    in both Word and the exported PDF.
+
+    :param document: Loaded final report containing the repository paragraph.
+    :return: Nothing after ensuring one correctly positioned website link.
+    :raises ValueError: If the repository line is absent or duplicated.
+    """
+    repository_matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if paragraph.text.startswith("Repository:")
+    ]
+    if len(repository_matches) != 1:
+        raise ValueError(
+            "Expected exactly one Repository paragraph, found "
+            f"{len(repository_matches)}."
+        )
+    website_matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if paragraph.text == f"Link to website: {WEBSITE_URL}"
+    ]
+    if len(website_matches) > 1:
+        raise ValueError(f"Found {len(website_matches)} website-link paragraphs.")
+    repository = repository_matches[0]
+    if website_matches:
+        website = website_matches[0]
+        if website._p.getnext() is repository._p:
+            return
+        website._p.getparent().remove(website._p)
+
+    new_xml = OxmlElement("w:p")
+    repository._p.addprevious(new_xml)
+    inserted = Paragraph(new_xml, repository._parent)
+    inserted.style = repository.style
+    inserted.add_run("Link to website: ")
+
+    relationship_id = inserted.part.relate_to(
+        WEBSITE_URL,
+        RELATIONSHIP_TYPE.HYPERLINK,
+        is_external=True,
+    )
+    hyperlink = OxmlElement("w:hyperlink")
+    hyperlink.set(qn("r:id"), relationship_id)
+    hyperlink.set(qn("w:history"), "1")
+    run = OxmlElement("w:r")
+    properties = OxmlElement("w:rPr")
+    run_style = OxmlElement("w:rStyle")
+    run_style.set(qn("w:val"), "Hyperlink")
+    properties.append(run_style)
+    run.append(properties)
+    text = OxmlElement("w:t")
+    text.text = WEBSITE_URL
+    run.append(text)
+    hyperlink.append(run)
+    inserted._p.append(hyperlink)
+
+
+def normalize_repository_hyperlink(document: DocumentType) -> None:
+    """Point the displayed main-branch repository link to the same target.
+
+    :param document: Loaded final report containing one repository hyperlink.
+    :return: Nothing after normalizing its external relationship target.
+    :raises ValueError: If the expected repository hyperlink is ambiguous.
+    """
+    repository_relationships = [
+        relationship
+        for relationship in document.part.rels.values()
+        if (
+            relationship.reltype == RELATIONSHIP_TYPE.HYPERLINK
+            and relationship.target_ref.rstrip("/").endswith(
+                (
+                    "stocks-prediction-site---Technion/tree/forum-code",
+                    "stocks-prediction-site---Technion/tree/main",
+                )
+            )
+        )
+    ]
+    if len(repository_relationships) != 1:
+        raise ValueError(
+            "Expected exactly one repository hyperlink relationship, found "
+            f"{len(repository_relationships)}."
+        )
+    repository_relationships[0]._target = CURRENT_REPOSITORY_HYPERLINK_URL
+
+
 def has_update_appendix(document: DocumentType) -> bool:
     """Return whether the report already contains the generated Appendix C.
 
@@ -963,6 +1056,21 @@ def has_resend_and_menu_update(document: DocumentType) -> bool:
     ]
     if len(matches) > 1:
         raise ValueError(f"Found {len(matches)} C.13 resend/menu headings.")
+    return len(matches) == 1
+
+
+def has_test_portability_update(document: DocumentType) -> bool:
+    """Return whether the final test-execution clarification already exists."""
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if (
+            paragraph.text == TEST_PORTABILITY_HEADING
+            and paragraph.style.name == "Heading 2"
+        )
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Found {len(matches)} C.14 test-portability headings.")
     return len(matches) == 1
 
 
@@ -1764,7 +1872,10 @@ def add_abuse_control_update(document: DocumentType) -> None:
     )
 
 
-def add_admin_rejection_update(document: DocumentType) -> None:
+def add_admin_rejection_update(
+    document: DocumentType,
+    result_text: str,
+) -> None:
     """Append the administrator rejection behavior and focused evidence."""
     document.add_heading(ADMIN_REJECTION_HEADING, level=2)
     document.add_paragraph(
@@ -1781,8 +1892,8 @@ def add_admin_rejection_update(document: DocumentType) -> None:
         "symbol with no pending group returns HTTP 404. The focused administration "
         "and symbol-request suite completed with 10 passed, covering button rendering, "
         "grouped deletion, the no-activation invariant, authorization, and the "
-        "missing-group response. The complete local regression completed with 852 "
-        "passed and 11 intentionally skipped cases."
+        f"missing-group response. The complete local regression completed with "
+        f"{result_text}."
     )
 
 
@@ -1814,8 +1925,10 @@ def add_email_delivery_update(
         "readiness. It submits one self-addressed message through the shared "
         "certificate-verified SMTP sender and records the new release only after the "
         "provider accepts it. Rejection exits non-zero and uses the existing prior-"
-        "image rollback path. The full opt-in mailbox lifecycle tests remain separate "
-        "because ordinary CI does not hold real production credentials."
+        "image rollback path. Credential-dependent SMTP pytest cases are not part "
+        "of the submitted collection because they cannot run on an arbitrary "
+        "computer without private credentials; deterministic lifecycle tests and "
+        "the mandatory deployment gate provide the retained evidence."
     )
     evidence = document.add_paragraph()
     evidence.add_run("Verified evidence. ").bold = True
@@ -1860,6 +1973,44 @@ def add_resend_and_menu_update(
         "passed. A real local administrator browser at 1366x560 measured a 465 px "
         "menu viewport over 593 px of content and verified that internal scrolling "
         "reached the final logout action."
+    )
+
+
+def add_test_portability_update(
+    document: DocumentType,
+    result_text: str,
+) -> None:
+    """Append honest skip classification and executed live-provider evidence."""
+    document.add_heading(TEST_PORTABILITY_HEADING, level=2)
+    document.add_paragraph(
+        "Reviewed on 1 September 2026 against the course requirement that tests "
+        "run first try on any computer. Three credential-dependent real-SMTP "
+        "pytest cases were removed from the submitted test collection because "
+        "this clone has no private SMTP environment and those cases could not be "
+        "executed here. They are not counted as passing or retained as permanent "
+        "skips. Email construction, verification/reset lifecycle, dispatcher "
+        "failure, cooldown, queue and deployment behavior remain covered by "
+        "deterministic tests. Every production release must also pass a real "
+        "self-addressed SMTP acceptance command before its SHA is recorded."
+    )
+    document.add_paragraph(
+        "The revised default collection contains 868 cases. The local SQLite run "
+        f"completed with {result_text}. Its eight skips are exactly seven "
+        "PostgreSQL-only locking, concurrency and migration cases plus one real "
+        "Yahoo/model inference case. GitHub Actions run 33520505554 supplied "
+        "PostgreSQL and passed all seven database-specific cases. The retained "
+        "Yahoo/model case was then explicitly enabled with "
+        "RUN_LIVE_PREDICTION_TEST=1 and passed in 16.15 seconds, producing both "
+        "strategy predictions for AAPL and MSFT with no non-finite feature fills."
+    )
+    document.add_paragraph(
+        "Operational confirmation is recorded separately from pytest: the same "
+        "release passed the three-service image/startup checks and the protected "
+        "Hetzner deployment, including the real SMTP gate. After deployment, the "
+        "public readiness snapshot was healthy and the prediction snapshot "
+        "contained results and Signal Scores for all 221 of 221 active symbols. "
+        "No skipped case is described as a pass; every retained test now has "
+        "passing evidence in its required environment."
     )
 
 
@@ -1914,8 +2065,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_home_market_service.py": 24,
         "test_home_responsive_ui.py": 9,
         "test_human_verification_service.py": 36,
-        "test_live_account_email_service.py": 3,
-        "test_live_prediction_service.py": 11,
+        "test_live_prediction_service.py": 12,
         "test_market_content_service.py": 5,
         "test_notification_dispatcher.py": 5,
         "test_notification_lifecycle.py": 4,
@@ -1927,7 +2077,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_support_resolution_and_time.py": 15,
         "test_system_e2e.py": 2,
         "test_unit_account_email_service.py": 6,
-        "test_unit_live_prediction_service.py": 35,
+        "test_unit_live_prediction_service.py": 38,
         "test_unit_models.py": 20,
         "test_unit_report_service.py": 5,
         "test_unit_stock_service.py": 85,
@@ -1979,6 +2129,11 @@ def synchronize_test_inventory(document: DocumentType) -> None:
             "Support resolution and Israel-time presentation"
         ),
     }
+    deprecated_files = {"test_live_account_email_service.py"}
+    for row in list(inventory.rows[1:]):
+        if row.cells and row.cells[0].text.strip() in deprecated_files:
+            inventory._tbl.remove(row._tr)
+
     existing_rows = {
         row.cells[0].text.strip(): row
         for row in inventory.rows[1:]
@@ -2368,7 +2523,9 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     admin_rejection_update_exists = has_admin_rejection_update(document)
     email_delivery_update_exists = has_email_delivery_update(document)
     resend_and_menu_update_exists = has_resend_and_menu_update(document)
+    test_portability_update_exists = has_test_portability_update(document)
     ensure_contents_entry(document)
+    ensure_website_link_before_repository(document)
     replace_unique_prefixed_paragraph(
         document,
         "Evidence baseline:",
@@ -2434,6 +2591,26 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     )
     replace_text_everywhere(
         document,
+        "Real SMTP is available as an explicit opt-in test; the normal "
+        "deterministic suite mocks the network boundary.",
+        "Real SMTP acceptance is required by every production deployment; the "
+        "portable deterministic suite mocks the private network boundary.",
+    )
+    replace_text_everywhere(
+        document,
+        "Evidence files: test_auth_integration.py; "
+        "test_human_verification_service.py; "
+        "test_account_recovery_integration.py; "
+        "test_account_email_dispatcher.py; test_unit_account_email_service.py; "
+        "test_admin_identity_security.py; test_live_account_email_service.py",
+        "Evidence files: test_auth_integration.py; "
+        "test_human_verification_service.py; "
+        "test_account_recovery_integration.py; "
+        "test_account_email_dispatcher.py; test_unit_account_email_service.py; "
+        "test_admin_identity_security.py; test_continuous_deployment.py",
+    )
+    replace_text_everywhere(
+        document,
         "For main only, the protected CD job remains disabled until explicitly configured, then publishes two application images, deploys their content-addressed GHCR digests and invokes the pinned-SSH, backup, readiness and automatic image-rollback bundle after every required test/build job succeeds.",
         f"For main only, the protected CD job is enabled for the accepted production environment. It publishes two application images, deploys their content-addressed GHCR digests and invokes the pinned-SSH, backup, readiness and automatic image-rollback bundle after every required test/build job succeeds; run {CI_RUN_ID} deployed release {RELEASE_SHA} successfully.",
     )
@@ -2457,6 +2634,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         LEGACY_REPOSITORY_URL,
         CURRENT_REPOSITORY_URL,
     )
+    normalize_repository_hyperlink(document)
     source_basis_old = (
         "The report was derived from the current forum-code implementation, "
         "README, test plan, verification report, Docker Compose definition, "
@@ -2477,12 +2655,17 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         (
             "Latest successful run: GitHub Actions run 32583078019",
             "Prior successful CI baseline: GitHub Actions run 32583078019",
+            "Current successful CI: GitHub Actions run 33301142951; "
+            "838 passed, 4 skipped against PostgreSQL",
             f"Current successful CI: GitHub Actions run {CI_RUN_ID}; {CI_RESULT}",
         ),
         (
             "Source and tests in the forum-code working tree based on commit "
             "8e75b50.",
             "Source and tests in the current main branch; prior CI "
+            "evidence is identified separately.",
+            "Source and tests in the submission working tree based on release "
+            "commit 7834c1fd74e3ec0c555989875eafdd0d54d9ac24; current CI "
             "evidence is identified separately.",
             f"Source and tests in the submission working tree based on release commit {RELEASE_SHA}; current CI evidence is identified separately.",
         ),
@@ -2603,7 +2786,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
 
     replace_unique_prefixed_paragraph(
         document,
-        "Each subsection separates user-visible behavior from positive, negative, edge, concurrency and security verification.",
+        "Each subsection separates user-visible behavior",
         f"Each subsection separates user-visible behavior from expected-behavior tests and tests that deliberately trigger invalid input, dependency failures, boundaries and edge conditions. A listed failure or edge case means the application correctly detected, rejected or safely recovered from that condition; it does not mean the test failed. Network providers are mocked in deterministic tests unless the test is explicitly opt-in or an operational Docker/SMTP check. All listed evidence is present in the repository and was included in the {collected}-case collection.",
     )
     replace_unique_prefixed_paragraph(
@@ -2649,7 +2832,11 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     replace_unique_containing_paragraph(
         document,
         skipped_fragment,
-        "The skipped cases in this local run are explicit opt-in or environment-specific checks, including live-provider/SMTP and PostgreSQL-only paths; they are not silently failing required tests.",
+        "The eight skipped cases in this local SQLite run are seven PostgreSQL-"
+        "only locking, concurrency or migration checks plus one real-provider "
+        "prediction check. CI passed all seven PostgreSQL cases, and the provider "
+        "check passed separately with RUN_LIVE_PREDICTION_TEST=1. No retained "
+        "skip lacks passing evidence in its required environment.",
     )
 
     replace_versioned_paragraph(
@@ -2887,11 +3074,13 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     if not abuse_control_update_exists:
         add_abuse_control_update(document)
     if not admin_rejection_update_exists:
-        add_admin_rejection_update(document)
+        add_admin_rejection_update(document, result_text)
     if not email_delivery_update_exists:
         add_email_delivery_update(document, result_text)
     if not resend_and_menu_update_exists:
         add_resend_and_menu_update(document, result_text)
+    if not test_portability_update_exists:
+        add_test_portability_update(document, result_text)
     release_evidence = (
         f"Verified release evidence. Local: {result_text}. CI run {CI_RUN_ID}: "
         f"{CI_RESULT}, container architecture passed, release {RELEASE_SHA[:12]} "

@@ -2,7 +2,7 @@
 
 Date: 1 September 2026
 
-Baseline: release `7834c1fd74e3ec0c555989875eafdd0d54d9ac24`; successful GitHub Actions run `33301142951`; verified Hetzner deployment
+Baseline: deployed release `112be72fbfd0bcbca2daa4d71a53f933eea45e06`; successful GitHub Actions run `33520505554`; current post-release test-audit working tree
 
 ## Remediation Verification Results
 
@@ -40,13 +40,18 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 860 passed, 11 skipped, 0 warnings in 722.02 seconds from 871 collected cases.
+Final full regression result: 860 passed, 8 skipped, 0 warnings in 1217.26 seconds from 868 collected cases.
 ```
 
-No test failed and no warning was emitted. The 11 skips are explicit
-live-provider, SMTP, or PostgreSQL-only cases that require opt-in environment
-configuration. The current CI run supplied PostgreSQL and completed 838 cases
-with four expected environment-specific skips.
+No test failed and no warning was emitted. The eight local skips are exactly
+seven PostgreSQL-only locking, concurrency, or migration cases plus one real
+Yahoo/model inference case. GitHub Actions run `33520505554` supplied
+PostgreSQL and passed all seven database-specific cases; that release run
+completed 867 cases with four skips and one SQLAlchemy identity-map warning.
+Three of those four skips were credential-dependent SMTP cases that have now
+been removed from the submitted collection because they could not run on an
+arbitrary clone. The one retained provider case was executed separately and
+passed as recorded below. No skipped case is represented as a pass.
 
 Affected-feature evidence table for the current working tree:
 
@@ -62,6 +67,8 @@ Affected-feature evidence table for the current working tree:
 | Continuous-deployment and container-architecture checks | 12 passed; production Compose also parsed successfully in strict production mode |
 | Administrator stock-request rejection | 10 focused administration/request cases passed; the `מחק` action, grouped deletion, no-activation invariant, non-admin denial, and repeated/missing HTTP 404 path are covered |
 | Dynamic approved-stock prediction | 161 affected admin, symbol, stock, notification and prediction cases passed with 2 explicit environment skips. New focused cases prove the prediction role reads post-startup catalog changes, rebuilds warm state before the next scan, includes the approved symbol in inference with startup fallback, prunes removed-symbol scores, and retains the last good set during a database read failure |
+| Real Yahoo/model prediction | `RUN_LIVE_PREDICTION_TEST=1 python -m pytest -q tests/test_live_prediction_service.py::test_two_symbol_live_prediction_cycle` completed with 1 passed in 16.15s. It downloaded live data, loaded both saved model pairs, predicted AAPL and MSFT, and produced no non-finite feature fills |
+| Test portability audit | Three private-credential SMTP pytest cases were removed rather than left permanently skipped. Deterministic email tests still cover construction, verification/reset lifecycle, dispatch, failure recovery, cooldown and queues; every deployment separately requires a real self-addressed SMTP acceptance before recording the release |
 | Verification-email recovery and deployment gate | 54 focused account-email, recovery, deployment, dispatcher, and health cases passed; failed delivery releases its exact token/cooldown reservation, immediate retry succeeds, CLI success/failure is sanitized, and deployment runs the real SMTP command before recording release state |
 | Verification resend and scrollable navigation | 37 focused recovery, dispatcher, and responsive-navigation cases passed. Verified accounts create no token or email and receive explicit generic guidance; full/stopped queues return HTTP 503; a 1366x560 administrator browser showed a 465 px internally scrollable menu containing 593 px of options and reached logout at the maximum scroll position |
 
@@ -158,7 +165,7 @@ release checks listed below.
 | Bug-report live configuration | Existing PostgreSQL table upgraded in place; shared SMTP and fallback recipient both resolve without exposing values |
 | Local browser visual smoke | A chat sender and recipient used the real local PostgreSQL-backed web app. Delivery, generic unread badge, persisted history and read acknowledgement worked; normal desktop and 390-by-844 phone views had no horizontal overflow, warning or console error. An isolated 1366x560 administrator session verified internal hamburger-menu overflow and access to logout after scrolling. An earlier isolated check also loaded real Yahoo-backed homepage values and the visible Turnstile widget |
 | Homepage market-data smoke | Live cards use the configured Yahoo-backed service when available; provider failure renders explicit unavailable/stale states and never invented values |
-| Prediction-worker container | Healthy on the Hetzner release; dedicated role and image; current snapshot contains 220 symbols |
+| Prediction-worker container | Healthy on the Hetzner release; dedicated role and image; current snapshot contains predictions and Signal Scores for all 221 of 221 active symbols |
 | Network policy | Backend network is internal; web binds only to `127.0.0.1:5000`; external 22/80/443 are reachable while 5000/5432/3310 are closed |
 | Web Push configuration | VAPID public/private key pair validates inside the web image |
 | Prediction image | Dependency check and bundled two-pair model load succeed with CPU XGBoost runtime |
@@ -204,10 +211,10 @@ message through the live shared SMTP sender, records the SHA only on success,
 preserves every named volume, and restores the previous recorded application
 digests on an unhealthy or email-rejected update. `tests/test_continuous_deployment.py`
 and the CI production-Compose parsing step cover those repository-level
-invariants. GitHub Actions run `33301142951` passed all three jobs: 838 tests
-passed with four skips against PostgreSQL, the three-service container
-architecture passed, and release
-`7834c1fd74e3ec0c555989875eafdd0d54d9ac24` deployed successfully to Hetzner.
+invariants. GitHub Actions run `33520505554` passed all three jobs: 867 tests
+passed with four skips and one reviewed SQLAlchemy identity-map warning against
+PostgreSQL, the three-service container architecture passed, and release
+`112be72fbfd0bcbca2daa4d71a53f933eea45e06` deployed successfully to Hetzner.
 
 ## Remaining Production Hardening
 
