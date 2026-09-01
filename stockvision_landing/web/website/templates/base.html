@@ -33,7 +33,7 @@
             <span aria-hidden="true"></span>
             <span aria-hidden="true"></span>
           </summary>
-          <div class="nav-menu-panel">
+          <div class="nav-menu-panel" tabindex="0" aria-label="אפשרויות ניווט למשתמש">
             <a class="{% if active_page == 'home' %}active{% endif %}" href="{{ url_for('views.home') }}">דף הבית</a>
             <a class="{% if active_page == 'stocks' %}active{% endif %}" href="{{ url_for('views.stocks') }}">מניות</a>
             <a class="{% if active_page == 'market' %}active{% endif %}" href="{{ url_for('views.market_overview') }}">חדשות</a>

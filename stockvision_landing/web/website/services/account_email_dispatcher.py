@@ -314,7 +314,8 @@ class AccountEmailDispatcher:
             request_item: Normalized email and token purpose from the queue.
 
         Returns:
-            None. Unknown, ineligible, and throttled requests are silent no-ops.
+            None. Unknown requests remain silent; ineligible and throttled
+            requests are logged without account identifiers.
 
         Raises:
             Exception: Unexpected database or programming failures are propagated.
@@ -327,6 +328,10 @@ class AccountEmailDispatcher:
                 request_item.purpose == account_service.VERIFY_EMAIL_PURPOSE
                 and user.email_verified_at is not None
             ):
+                self._app.logger.info(
+                    "Verification email request was ignored because the account "
+                    "is already verified."
+                )
                 return
 
             issued = account_service.issue_account_token(

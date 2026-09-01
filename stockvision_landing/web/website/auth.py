@@ -346,7 +346,8 @@ def resend_verification() -> Response:
         None. The candidate email is read from the submitted form.
 
     Returns:
-        Resend form for GET or the same generic result for every POST outcome.
+        Resend form for GET, a generic accepted result for a queued POST, or
+        HTTP 503 when the server cannot accept an email-delivery event.
     """
     if request.method == "GET":
         return _render_auth_template("resend_verification.html", 200)
@@ -358,10 +359,16 @@ def resend_verification() -> Response:
         )
         return _render_auth_template("resend_verification.html", 503)
 
-    _enqueue_account_email(
+    queued = _enqueue_account_email(
         request.form.get("email", ""),
         account_service.VERIFY_EMAIL_PURPOSE,
     )
+    if not queued:
+        flash(
+            "לא ניתן לתזמן את אימייל האימות כרגע. נסו שוב מאוחר יותר.",
+            "error",
+        )
+        return _render_auth_template("resend_verification.html", 503)
     return _generic_email_result("verification")
 
 
@@ -444,7 +451,8 @@ def forgot_password() -> Response:
         None. The candidate account email is read from the submitted form.
 
     Returns:
-        Request form for GET or the same generic result for every POST outcome.
+        Request form for GET, a generic accepted result for a queued POST, or
+        HTTP 503 when the server cannot accept an email-delivery event.
     """
     if request.method == "GET":
         return _render_auth_template("forgot_password.html", 200)
@@ -456,10 +464,16 @@ def forgot_password() -> Response:
         )
         return _render_auth_template("forgot_password.html", 503)
 
-    _enqueue_account_email(
+    queued = _enqueue_account_email(
         request.form.get("email", ""),
         account_service.RESET_PASSWORD_PURPOSE,
     )
+    if not queued:
+        flash(
+            "לא ניתן לתזמן אימייל לשחזור הסיסמה כרגע. נסו שוב מאוחר יותר.",
+            "error",
+        )
+        return _render_auth_template("forgot_password.html", 503)
     return _generic_email_result("reset")
 
 

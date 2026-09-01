@@ -54,6 +54,7 @@ ABUSE_CONTROL_HEADING = (
 )
 ADMIN_REJECTION_HEADING = "C.11 Administrator stock-request rejection"
 EMAIL_DELIVERY_HEADING = "C.12 Verification-email delivery and deployment gate"
+RESEND_AND_MENU_HEADING = "C.13 Verification resend clarity and scrollable navigation"
 ABUSE_CONTROL_UPDATE_DATE = "31 August 2026"
 LEGACY_REPOSITORY_URL = (
     "github.com/NoamAvital8/stocks-prediction-site---Technion/tree/forum-code"
@@ -950,6 +951,21 @@ def has_email_delivery_update(document: DocumentType) -> bool:
     return len(matches) == 1
 
 
+def has_resend_and_menu_update(document: DocumentType) -> bool:
+    """Return whether the resend/menu regression section already exists."""
+    matches = [
+        paragraph
+        for paragraph in document.paragraphs
+        if (
+            paragraph.text == RESEND_AND_MENU_HEADING
+            and paragraph.style.name == "Heading 2"
+        )
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Found {len(matches)} C.13 resend/menu headings.")
+    return len(matches) == 1
+
+
 def set_cell_fill(cell: object, color: str) -> None:
     """Apply a solid background color to one Word table cell.
 
@@ -1811,6 +1827,42 @@ def add_email_delivery_update(
     )
 
 
+def add_resend_and_menu_update(
+    document: DocumentType,
+    result_text: str,
+) -> None:
+    """Append resend transparency and responsive navigation evidence."""
+    document.add_heading(RESEND_AND_MENU_HEADING, level=2)
+    document.add_paragraph(
+        "Investigated on 1 September 2026. Production received the reported "
+        "resend POST while SMTP readiness and the deployment delivery gate were "
+        "healthy. The requested account was already verified, so the secure "
+        "dispatcher correctly created no second token and sent no email. The form "
+        "and generic result now explicitly explain that verified accounts should "
+        "sign in normally, while preserving identical anti-enumeration output for "
+        "eligible, verified and unknown addresses. Sanitized logs identify this "
+        "verified-account category without storing the address or token."
+    )
+    document.add_paragraph(
+        "Resend-verification and forgot-password now inspect bounded-queue "
+        "publication. A full or stopped dispatcher returns HTTP 503 with visible "
+        "retry guidance instead of falsely claiming an email may have been sent. "
+        "The authenticated hamburger panel is capped to the dynamic viewport "
+        "height and scrolls internally. A stable scrollbar gutter, thin visible "
+        "thumb, contained overscroll, touch panning and keyboard focus keep every "
+        "user and administrator action reachable at short heights or higher zoom."
+    )
+    evidence = document.add_paragraph()
+    evidence.add_run("Verified evidence. ").bold = True
+    evidence.add_run(
+        f"python -m pytest -q completed with {result_text}. The focused account-"
+        "recovery, dispatcher and responsive-navigation run completed with 37 "
+        "passed. A real local administrator browser at 1366x560 measured a 465 px "
+        "menu viewport over 593 px of content and verified that internal scrolling "
+        "reached the final logout action."
+    )
+
+
 def synchronize_test_inventory(document: DocumentType) -> None:
     """Synchronize Appendix A with the current test collection.
 
@@ -1833,7 +1885,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
     expected_counts = {
         "test_account_deletion.py": 9,
         "test_account_email_dispatcher.py": 5,
-        "test_account_recovery_integration.py": 20,
+        "test_account_recovery_integration.py": 23,
         "test_admin_and_symbol_requests.py": 10,
         "test_admin_identity_security.py": 3,
         "test_admin_security_integration.py": 20,
@@ -1860,7 +1912,7 @@ def synchronize_test_inventory(document: DocumentType) -> None:
         "test_forum_video_service.py": 27,
         "test_health_endpoints.py": 18,
         "test_home_market_service.py": 24,
-        "test_home_responsive_ui.py": 8,
+        "test_home_responsive_ui.py": 9,
         "test_human_verification_service.py": 36,
         "test_live_account_email_service.py": 3,
         "test_live_prediction_service.py": 11,
@@ -2315,6 +2367,7 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
     abuse_control_update_exists = has_abuse_control_update(document)
     admin_rejection_update_exists = has_admin_rejection_update(document)
     email_delivery_update_exists = has_email_delivery_update(document)
+    resend_and_menu_update_exists = has_resend_and_menu_update(document)
     ensure_contents_entry(document)
     replace_unique_prefixed_paragraph(
         document,
@@ -2837,6 +2890,8 @@ def build_updated_report(arguments: argparse.Namespace) -> Path:
         add_admin_rejection_update(document)
     if not email_delivery_update_exists:
         add_email_delivery_update(document, result_text)
+    if not resend_and_menu_update_exists:
+        add_resend_and_menu_update(document, result_text)
     release_evidence = (
         f"Verified release evidence. Local: {result_text}. CI run {CI_RUN_ID}: "
         f"{CI_RESULT}, container architecture passed, release {RELEASE_SHA[:12]} "

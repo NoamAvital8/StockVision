@@ -11,7 +11,12 @@ deletes every pending request for that symbol without activating it.
 Account verification and password-reset email use a five-minute per-account
 cooldown. A failed SMTP attempt releases only its own cooldown reservation so
 the user can retry immediately, and production deployment now proves that SMTP
-accepts a self-addressed account-email check before recording a release.
+accepts a self-addressed account-email check before recording a release. The
+verification-resend page explicitly explains that an already verified account
+does not receive another message, and a rejected dispatcher event now returns
+HTTP 503 instead of a false success. The authenticated hamburger menu is
+height-limited and vertically scrollable, keeping every user and administrator
+action reachable at short viewport heights or increased browser zoom.
 
 ## Run locally
 

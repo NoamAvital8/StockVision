@@ -1,6 +1,6 @@
 # StockVision Verification Report
 
-Date: 31 August 2026
+Date: 1 September 2026
 
 Baseline: release `7834c1fd74e3ec0c555989875eafdd0d54d9ac24`; successful GitHub Actions run `33301142951`; verified Hetzner deployment
 
@@ -40,7 +40,7 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 852 passed, 11 skipped, 0 warnings in 525.44 seconds from 863 collected cases.
+Final full regression result: 856 passed, 11 skipped, 0 warnings in 387.43 seconds from 867 collected cases.
 ```
 
 No test failed and no warning was emitted. The 11 skips are explicit
@@ -62,6 +62,7 @@ Affected-feature evidence table for the current working tree:
 | Continuous-deployment and container-architecture checks | 12 passed; production Compose also parsed successfully in strict production mode |
 | Administrator stock-request rejection | 10 focused administration/request cases passed; the `מחק` action, grouped deletion, no-activation invariant, non-admin denial, and repeated/missing HTTP 404 path are covered |
 | Verification-email recovery and deployment gate | 54 focused account-email, recovery, deployment, dispatcher, and health cases passed; failed delivery releases its exact token/cooldown reservation, immediate retry succeeds, CLI success/failure is sanitized, and deployment runs the real SMTP command before recording release state |
+| Verification resend and scrollable navigation | 37 focused recovery, dispatcher, and responsive-navigation cases passed. Verified accounts create no token or email and receive explicit generic guidance; full/stopped queues return HTTP 503; a 1366x560 administrator browser showed a 465 px internally scrollable menu containing 593 px of options and reached logout at the maximum scroll position |
 
 An isolated localhost browser smoke also loaded Cloudflare's official dummy
 widget through the real provider script. Without submitting an account, the
@@ -72,6 +73,11 @@ remain fail-closed; the ignored local `.env` supplies explicit dummy mode for
 this localhost-only check. A separate live call through the application service
 also received and accepted Cloudflare's official dummy `Siteverify` response;
 it created no account and sent no email.
+
+An isolated local administrator browser additionally exercised the authenticated
+hamburger menu at 1366x560. The panel stayed within the 560 px viewport,
+reported `overflow-y: auto` and a stable scrollbar gutter, and scrolled from
+zero to its 128 px maximum so the final logout button became visible.
 
 The chat-enabled Compose build resolved to exactly the web image,
 prediction-worker image, and PostgreSQL image, and all three services reached
@@ -106,7 +112,7 @@ recorded separately and does not stand in for the current chat checks.
 | Watchlist-only BUY transition | Publication lifecycle and prior-signal-state tests derive BUY from raw score/cutoff and reject repeated state | Pass |
 | Removed-stock cleanup and owner notice | Multi-owner event/deletion test plus injected rollback failure | Pass |
 | Durable email/Web Push delivery | Completion, retry/backoff, stale claim and expired endpoint tests | Pass |
-| Verification-email failure recovery | A rejected SMTP attempt removes the unusable token and only its matching cooldown reservation; an immediate second request creates and delivers one new token, while successful/repeated requests retain the five-minute generic anti-enumeration response | Pass (focused regression) |
+| Verification-email failure recovery | A rejected SMTP attempt removes the unusable token and only its matching cooldown reservation; an immediate second request creates and delivers one new token, while successful/repeated requests retain the five-minute generic anti-enumeration response. Verified-account resends produce no token/message and show explicit generic guidance; bounded-queue rejection returns visible HTTP 503 feedback instead of false success | Pass (focused regression) |
 | Forum posts, nested comments and reactions | Model, route, migration, notification and account-retention tests | Pass |
 | Personal reaction-detail pages | Own-post/comment counts are clickable in both the personal area and ordinary forum view. All four post/comment × like/dislike combinations prove that an added reactor appears, a toggled-off reactor disappears, and permanent account deletion retains the row under the exact label `משתמש שנמחק`; anonymous access redirects and another author or invalid path receives HTTP 404 without identity disclosure | Pass (focused regression) |
 | Opt-in chat demonstration users | Explicit startup configuration with a normal-policy password creates exactly two verified accounts without a checked-in password; repeated startup is idempotent, both accounts log in and exchange/read a real private message, while missing/weak passwords, partial/conflicting identities and database failure are rejected without partial rows | Pass (focused regression) |
@@ -128,7 +134,7 @@ recorded separately and does not stand in for the current chat checks.
 | Hebrew browser errors and LTR email entry | Ordinary HTML 404 uses the shared Hebrew error page while preserving status; JSON envelope remains stable; registration email uses LTR direction and the database-aligned 255-character maximum | Pass |
 | Israel-local presentation | UTC-at-rest conversion plus Israel-local HTML, ISO and chart-label rendering across support, notifications, forum and stock pages, including daylight-saving boundaries | Pass |
 | Real homepage market data | Single coalesced Yahoo batch, allow-listed instruments, date-only trading labels, real indicators/latest-day volume, age-validated model score, source-age checks, TTL cache, partial/unavailable/stale states, and assertions that legacy mock constants never render | Pass |
-| Responsive home/support UI | Visitor-only registration CTA, centered signed-out home tab with right-side login/register actions, signed-in hamburger navigation without the how-it-works tab and with a red account-deletion entry, prominent unique-features heading, dynamic market cards, standalone-title news-only `חדשות` page, mobile viewport/breakpoints, and layout tests | Pass |
+| Responsive home/support UI | Visitor-only registration CTA, centered signed-out home tab with right-side login/register actions, signed-in hamburger navigation without the how-it-works tab and with a red account-deletion entry, viewport-height-limited internal menu scrolling with visible scrollbar/keyboard/touch support, prominent unique-features heading, dynamic market cards, standalone-title news-only `חדשות` page, mobile viewport/breakpoints, and layout tests | Pass (including 1366x560 administrator browser smoke) |
 | TA image-classifier API | Exact checklist coverage for valid PNG/JPEG response shape/score range, success/failure counters, text disguised as upload, empty file, wrong file field, invalid declared MIME, real GIF bytes disguised as PNG, malformed images, and excessive pixel/side-length geometry including 9000x9000, 10000x10000, 50000x1 and 1x50000 PNG files | Pass (focused regression) |
 | Legacy database upgrade | Old notification constraints retain the newest direction; support/forum ownership becomes nullable/SET NULL; reaction tables gain surrogate IDs and nullable owners without losing counts; forum posts and comments gain optional image/video columns plus single-media invariants; chat adds canonical participant pairs, bounded messages, unread indexes, a send ledger and cascading private ownership | Pass locally; current schema also bootstrapped successfully on PostgreSQL Compose |
 | IP and identity rate limiting | Authentication uses IP plus normalized HMAC-pseudonymized email/username keys; authenticated forum/chat state changes use user plus IP scopes; base chat sends use 30/minute and 100/hour per user plus 150/minute and 500/hour per IP, attachments add 10/hour per user and 50/hour per IP, and polling has separate higher read budgets; tests cover address rotation, multiple users behind one address and non-disclosure of raw PII | Pass (focused regression) |
@@ -148,7 +154,7 @@ release checks listed below.
 | PostgreSQL container | Healthy; required public and private tables present |
 | Web container | Healthy in the chat-enabled build; `/health/live`, `/status`, `/forum` and manifest respond |
 | Bug-report live configuration | Existing PostgreSQL table upgraded in place; shared SMTP and fallback recipient both resolve without exposing values |
-| Local browser visual smoke | A chat sender and recipient used the real local PostgreSQL-backed web app. Delivery, generic unread badge, persisted history and read acknowledgement worked; normal desktop and 390-by-844 phone views had no horizontal overflow, warning or console error. An earlier isolated check also loaded real Yahoo-backed homepage values and the visible Turnstile widget |
+| Local browser visual smoke | A chat sender and recipient used the real local PostgreSQL-backed web app. Delivery, generic unread badge, persisted history and read acknowledgement worked; normal desktop and 390-by-844 phone views had no horizontal overflow, warning or console error. An isolated 1366x560 administrator session verified internal hamburger-menu overflow and access to logout after scrolling. An earlier isolated check also loaded real Yahoo-backed homepage values and the visible Turnstile widget |
 | Homepage market-data smoke | Live cards use the configured Yahoo-backed service when available; provider failure renders explicit unavailable/stale states and never invented values |
 | Prediction-worker container | Healthy on the Hetzner release; dedicated role and image; current snapshot contains 220 symbols |
 | Network policy | Backend network is internal; web binds only to `127.0.0.1:5000`; external 22/80/443 are reachable while 5000/5432/3310 are closed |
@@ -156,7 +162,7 @@ release checks listed below.
 | Prediction image | Dependency check and bundled two-pair model load succeed with CPU XGBoost runtime |
 | Registration email | Verification message arrived at the configured testing mailbox |
 | Account recovery email | Forgot-password reset message arrived at the configured testing mailbox |
-| Production account-email incident | Live `/status` reported configured/healthy email and an in-container self-addressed SMTP submission was accepted. Logs showed the original verification link was fetched and two later resends occurred inside the hidden five-minute cooldown. A fresh verification message was accepted after cooldown; no address, token, or SMTP secret was recorded in this report |
+| Production account-email incidents | Live `/status` reported configured/healthy email and in-container self-addressed SMTP submissions were accepted. The 31 August incident was a hidden five-minute cooldown. On 1 September production received the reported resend POST, but the selected account was already verified, so no second verification token or message was correctly created. The new UI explains that state and logs a sanitized category; no address, token, or SMTP secret is recorded here |
 | Forum MP4 and ClamAV | MP4 decoding and scanner fail-closed behavior are covered deterministically. ClamAV is an optional production control and is not represented as enabled on this release |
 | Private chat | Current two-account PostgreSQL smoke verified authenticated send, persistence, incremental display, unread badge and read acknowledgement without printing message content. Participant-only authorization, media, Push-event privacy and account-deletion cleanup are covered by focused deterministic tests |
 | Hetzner release | Three services healthy; `/status` ready; release SHA and image revision labels match; protected runtime/release files are mode 600; same-release pre-deploy PostgreSQL dump exists |

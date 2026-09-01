@@ -174,6 +174,37 @@ def test_home_actions_are_centered_and_hamburger_menu_is_styled(
     assert "justify-content: center;" in css
 
 
+def test_hamburger_menu_stays_scrollable_at_short_viewport_heights(
+    app: Flask,
+    client: FlaskClient,
+) -> None:
+    """Keep every authenticated navigation action reachable at any zoom.
+
+    Args:
+        app: Isolated Flask application used to create a signed-in member.
+        client: Flask client used to render authenticated navigation.
+
+    Returns:
+        None. Assertions guard keyboard, touch, and visible-scrollbar support.
+    """
+    create_user(app, "ScrollableMenuMember")
+    login_as(client, "ScrollableMenuMember")
+
+    html = client.get("/").get_data(as_text=True)
+    css = STYLE_PATH.read_text(encoding="utf-8")
+
+    assert 'class="nav-menu-panel" tabindex="0"' in html
+    assert 'aria-label="אפשרויות ניווט למשתמש"' in html
+    assert "max-height: calc(100vh - 94px);" in css
+    assert "max-height: calc(100dvh - 94px);" in css
+    assert "overflow-y: auto;" in css
+    assert "overscroll-behavior: contain;" in css
+    assert "scrollbar-gutter: stable;" in css
+    assert "scrollbar-width: thin;" in css
+    assert "touch-action: pan-y;" in css
+    assert ".nav-menu-panel::-webkit-scrollbar-thumb" in css
+
+
 def test_site_declares_mobile_viewport_and_responsive_breakpoints(
     client: FlaskClient,
 ) -> None:

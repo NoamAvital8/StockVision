@@ -191,6 +191,42 @@ def test_resend_verification_is_refused_when_smtp_is_not_configured(
     assert dispatcher_for(app).drain() == 0
 
 
+@pytest.mark.parametrize(
+    ("path", "expected_message"),
+    [
+        ("/resend-verification", "לא ניתן לתזמן את אימייל האימות כרגע"),
+        ("/forgot-password", "לא ניתן לתזמן אימייל לשחזור הסיסמה כרגע"),
+    ],
+)
+def test_account_email_request_reports_an_unavailable_dispatch_queue(
+    app: Flask,
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    path: str,
+    expected_message: str,
+) -> None:
+    """Return a visible error instead of claiming a rejected event was sent.
+
+    Args:
+        app: Isolated Flask application that owns the bounded dispatcher.
+        client: Flask client used to submit the account-email request.
+        monkeypatch: Pytest helper that simulates a full or stopped queue.
+        path: Verification or password-recovery route under test.
+        expected_message: Route-specific Hebrew failure text.
+
+    Returns:
+        None. Assertions verify HTTP 503 and visible truthful feedback.
+    """
+    dispatcher = dispatcher_for(app)
+    monkeypatch.setattr(dispatcher, "enqueue", lambda email, purpose: False)
+
+    response = client.post(path, data={"email": "alice@example.com"})
+
+    assert response.status_code == 503
+    assert expected_message in response.get_data(as_text=True)
+    assert dispatcher.pending_count == 0
+
+
 def test_forgot_password_is_refused_when_smtp_is_not_configured(
     app: Flask,
     client: FlaskClient,
@@ -256,6 +292,46 @@ def test_verification_resend_is_generic_and_obeys_account_cooldown(
         assert AccountToken.query.filter_by(
             purpose=account_service.VERIFY_EMAIL_PURPOSE
         ).count() == 1
+
+
+def test_verified_account_resend_is_explained_without_sending_email(
+    app: Flask,
+    client: FlaskClient,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Keep verified-account resends safe, clear, and observable.
+
+    Args:
+        app: Isolated Flask application containing a verified account.
+        client: Flask client used to request another verification message.
+        monkeypatch: Pytest helper used to reject any unexpected delivery.
+        caplog: Pytest log capture used to inspect identifier-free diagnostics.
+
+    Returns:
+        None. Assertions prove no token or email is created for a verified user.
+    """
+    create_user(app, "AlreadyVerified")
+    monkeypatch.setattr(
+        account_service,
+        "send_verification_email",
+        lambda user, raw_token: pytest.fail("verified account received email"),
+    )
+    caplog.set_level("INFO")
+
+    response = client.post(
+        "/resend-verification",
+        data={"email": email_for("AlreadyVerified")},
+    )
+    assert dispatcher_for(app).run_one() is True
+
+    html = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "אם החשבון כבר אומת, לא נשלח אימייל נוסף" in html
+    assert email_for("AlreadyVerified") not in caplog.text
+    assert "already verified" in caplog.text
+    with app.app_context():
+        assert AccountToken.query.count() == 0
 
 
 def test_password_reset_is_one_use_and_invalidates_existing_sessions(

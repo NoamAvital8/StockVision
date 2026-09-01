@@ -272,7 +272,12 @@ home feature cards, dashboards, forum/chat forms, and support tables reflow
 rather than depending on one fixed screen width. Signed-out navigation keeps
 the public home tab centered and the login/register actions on the right;
 signed-in navigation moves the app sections, a red account
-deletion entry, support report, and logout actions into a hamburger menu.
+deletion entry, support report, and logout actions into a hamburger menu. The
+opened panel uses the available dynamic viewport height and its own vertical
+scroll area, with a reserved visible scrollbar, touch panning, contained
+overscroll, and keyboard focus. This keeps the final administrator and logout
+actions reachable when browser zoom or a short display cannot show the entire
+menu at once.
 Market news renders under a standalone `חדשות` title as a newest-first
 full-width feed, without a separate source heading and without duplicating the
 homepage market-index cards. Support tables become labelled stacked rows below
@@ -851,6 +856,11 @@ system, for example) can accept and then silently filter or quarantine a
 message from an unfamiliar sender with no error ever visible to this app.
 The shared confirmation page also explains the five-minute per-account,
 per-purpose resend cooldown without revealing whether an address is registered.
+The verification form and confirmation page also state that an already verified
+account receives no additional verification message and can sign in normally.
+This clarification preserves the same anti-enumeration response for known and
+unknown addresses. A verified-account no-op is recorded only as a sanitized
+operational category, without the address or token.
 If SMTP rejects a queued message, the dispatcher deletes the unusable token and
 releases only the cooldown reservation created for that exact attempt. The user
 can therefore retry immediately after a genuine delivery failure; successful
@@ -866,23 +876,30 @@ resend, until an administrator fixed the configuration. Refusing here is safe
 against account enumeration: whether SMTP is configured is a server-wide
 fact, unrelated to any specific email address.
 
+The resend-verification and forgot-password routes also check whether their
+bounded dispatcher queue accepted the event. A full or stopped queue is a
+server-wide condition, so both routes safely return HTTP 503 with a visible
+retry message instead of rendering the generic email-sent result.
+
 If email does not arrive:
 
 1. Check `docker compose ... ps` and `/status`; `account_email.configured`
    must be `true`, and `EMAIL_VERIFICATION_REQUIRED` with incomplete SMTP
    settings logs a startup warning.
-2. Check web logs for a sanitized accepted, cooldown-suppressed, or delivery
-   failure category. No address, raw token, credential, or provider detail is
-   written to these messages.
+2. Check web logs for a sanitized accepted, already-verified,
+   cooldown-suppressed, or delivery-failure category. No address, raw token,
+   credential, or provider detail is written to these messages.
 3. Confirm Gmail 2-Step Verification and an app password.
 4. Confirm `SMTP_FROM_EMAIL` is accepted by the provider.
 5. Check spam, then retry after the documented five-minute cooldown. A failed
    SMTP attempt releases its reservation automatically and may be retried at
    once.
-6. If an account already exists with no working token (SMTP was broken when
+6. If the account is already verified, use the ordinary login form; resend
+   intentionally creates no token and sends no additional email.
+7. If an account already exists with no working token (SMTP was broken when
    it registered), fixing SMTP does not retroactively deliver anything —
    use `/resend-verification` once the server reports healthy again.
-7. Operators can run `flask --app main:app check-account-email` inside the web
+8. Operators can run `flask --app main:app check-account-email` inside the web
    container. It sends one self-addressed message through the same certificate-
    verified SMTP path and exits non-zero without printing provider secrets if
    configuration or delivery fails.
