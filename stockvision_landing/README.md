@@ -432,6 +432,14 @@ released immediately. The rejection endpoint is administrator-only,
 CSRF-protected, rate-limited, and returns HTTP 404 when the pending group no
 longer exists.
 
+The dedicated prediction worker reads the active managed-symbol catalog again
+at every scheduled five-minute boundary. If an administrator has approved or
+removed a stock, the worker rebuilds its warm feature state for the changed set
+before inference. A newly approved stock therefore receives both strategy
+predictions and its threshold-relative Signal Score on the next scan without a
+container restart; removed stocks are also pruned from the shared prediction
+snapshot immediately.
+
 ## Notification behavior
 
 ### Price rules

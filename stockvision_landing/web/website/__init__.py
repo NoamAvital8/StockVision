@@ -959,12 +959,22 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
                 observed_at,
             )
 
+    def load_active_prediction_symbols() -> list[str]:
+        """Read the latest administrator-managed prediction symbol set."""
+        with app.app_context():
+            return symbol_service.get_active_symbols()
+
     prediction_service = get_live_prediction_service(
         state_path=prediction_state_path,
         logger=app.logger,
         symbols=active_symbols,
         publication_callback=(
             publish_prediction_notifications
+            if service_role in {"combined", "prediction"}
+            else None
+        ),
+        symbol_source=(
+            load_active_prediction_symbols
             if service_role in {"combined", "prediction"}
             else None
         ),

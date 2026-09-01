@@ -203,3 +203,91 @@ def test_web_service_reloads_snapshot_written_by_external_worker(tmp_path):
 
     assert service.symbol_snapshot("AAPL") is None
     assert service.symbol_snapshot("MSFT")["close"] == pytest.approx(421.5)
+
+
+def test_scheduled_cycle_rewarms_and_predicts_newly_approved_symbol(
+    monkeypatch,
+    tmp_path,
+):
+    """Include a database-approved symbol without restarting the worker.
+
+    :param monkeypatch: Pytest patch helper for isolating model warmup/inference.
+    :param tmp_path: Isolated prediction snapshot directory.
+    :return: Nothing. The new symbol reaches the next cycle after one rewarm.
+    """
+    active_symbols = ["AAPL"]
+    service = svc.LivePredictionService(
+        project_root=tmp_path,
+        state_path=tmp_path / "prediction.json",
+        symbols=["AAPL"],
+        symbol_source=lambda: active_symbols,
+    )
+    initialization_symbols = []
+    cycle_calls = []
+    monkeypatch.setattr(
+        service,
+        "_initialize",
+        lambda: initialization_symbols.append(service.symbols),
+    )
+
+    def record_cycle(use_startup_fallback=False):
+        cycle_calls.append((service.symbols, use_startup_fallback))
+        return True
+
+    monkeypatch.setattr(service, "run_prediction_cycle", record_cycle)
+    active_symbols.append("nvda")
+
+    assert service.run_scheduled_prediction_cycle() is True
+    assert initialization_symbols == [["AAPL", "NVDA"]]
+    assert cycle_calls == [(["AAPL", "NVDA"], True)]
+    assert service.status_snapshot()["symbols_configured"] == 2
+
+    assert service.run_scheduled_prediction_cycle() is True
+    assert initialization_symbols == [["AAPL", "NVDA"]]
+    assert cycle_calls[-1] == (["AAPL", "NVDA"], False)
+
+
+def test_symbol_refresh_removes_deactivated_stock_prediction(tmp_path):
+    """Delete stale scores as soon as a symbol leaves the managed catalog.
+
+    :param tmp_path: Isolated prediction snapshot directory.
+    :return: Nothing. Only active symbols remain in memory and persisted JSON.
+    """
+    service = svc.LivePredictionService(
+        project_root=tmp_path,
+        state_path=tmp_path / "prediction.json",
+        symbols=["AAPL", "MSFT"],
+        symbol_source=lambda: ["MSFT"],
+    )
+    service._predictions = {
+        "AAPL": {"symbol": "AAPL", "pairs": {}},
+        "MSFT": {"symbol": "MSFT", "pairs": {}},
+    }
+
+    assert service._refresh_active_symbols() is True
+    assert service.symbols == ["MSFT"]
+    assert service.symbol_snapshot("AAPL") is None
+    assert set(service.all_predictions_snapshot()["predictions"]) == {"MSFT"}
+
+    persisted = json.loads(service.state_path.read_text(encoding="utf-8"))
+    assert set(persisted["predictions"]) == {"MSFT"}
+
+
+def test_symbol_refresh_keeps_last_good_set_when_database_read_fails(tmp_path):
+    """Keep inference available during a transient catalog database failure.
+
+    :param tmp_path: Isolated prediction snapshot directory.
+    :return: Nothing. A failed source read does not erase configured symbols.
+    """
+    def unavailable_source():
+        raise RuntimeError("database unavailable")
+
+    service = svc.LivePredictionService(
+        project_root=tmp_path,
+        state_path=tmp_path / "prediction.json",
+        symbols=["AAPL"],
+        symbol_source=unavailable_source,
+    )
+
+    assert service._refresh_active_symbols() is False
+    assert service.symbols == ["AAPL"]

@@ -179,7 +179,7 @@ def add_symbol() -> Response:
         current_user.id,
     )
     flash(
-        f"{symbol} נוסף בהצלחה. שירות התחזיות יכלול אותו בהפעלה הבאה של האתר.",
+        f"{symbol} נוסף בהצלחה. שירות התחזיות יכלול אותו בסריקה הקרובה.",
         "success",
     )
     return redirect(url_for("admin.index"))
@@ -232,7 +232,7 @@ def remove_symbol(symbol: str) -> Response:
 
     if symbol_service.deactivate_symbol(symbol):
         flash(
-            f"{symbol} הוסר. שירות התחזיות יפסיק לכלול אותו בהפעלה הבאה.",
+            f"{symbol} הוסר. שירות התחזיות יפסיק לכלול אותו בסריקה הקרובה.",
             "success",
         )
     else:

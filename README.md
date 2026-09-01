@@ -8,6 +8,9 @@ application-wide account and IP budgets in addition to stricter per-action
 limits and durable database quotas. Administrators can approve pending stock
 requests or reject a grouped request with the Hebrew `מחק` action, which
 deletes every pending request for that symbol without activating it.
+The prediction worker reloads administrator-managed symbols at each scheduled
+five-minute scan, warms newly approved stocks, and publishes their model output
+and Signal Score without requiring an application restart.
 Account verification and password-reset email use a five-minute per-account
 cooldown. A failed SMTP attempt releases only its own cooldown reservation so
 the user can retry immediately, and production deployment now proves that SMTP

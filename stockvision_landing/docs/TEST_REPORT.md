@@ -40,7 +40,7 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 856 passed, 11 skipped, 0 warnings in 387.43 seconds from 867 collected cases.
+Final full regression result: 860 passed, 11 skipped, 0 warnings in 722.02 seconds from 871 collected cases.
 ```
 
 No test failed and no warning was emitted. The 11 skips are explicit
@@ -61,6 +61,7 @@ Affected-feature evidence table for the current working tree:
 | Final focused private-chat routes, polling, media, notification, read-race and quota-boundary run | 57 passed, 2 skipped in 31.11s; both skipped cases require `TEST_DATABASE_URL` for their PostgreSQL-only lock and concurrent-boundary assertions, which were then exercised directly in Compose |
 | Continuous-deployment and container-architecture checks | 12 passed; production Compose also parsed successfully in strict production mode |
 | Administrator stock-request rejection | 10 focused administration/request cases passed; the `מחק` action, grouped deletion, no-activation invariant, non-admin denial, and repeated/missing HTTP 404 path are covered |
+| Dynamic approved-stock prediction | 161 affected admin, symbol, stock, notification and prediction cases passed with 2 explicit environment skips. New focused cases prove the prediction role reads post-startup catalog changes, rebuilds warm state before the next scan, includes the approved symbol in inference with startup fallback, prunes removed-symbol scores, and retains the last good set during a database read failure |
 | Verification-email recovery and deployment gate | 54 focused account-email, recovery, deployment, dispatcher, and health cases passed; failed delivery releases its exact token/cooldown reservation, immediate retry succeeds, CLI success/failure is sanitized, and deployment runs the real SMTP command before recording release state |
 | Verification resend and scrollable navigation | 37 focused recovery, dispatcher, and responsive-navigation cases passed. Verified accounts create no token or email and receive explicit generic guidance; full/stopped queues return HTTP 503; a 1366x560 administrator browser showed a 465 px internally scrollable menu containing 593 px of options and reached logout at the maximum scroll position |
 
@@ -109,6 +110,7 @@ recorded separately and does not stand in for the current chat checks.
 | Email versus installed-web-app choice | Route/service subscription ownership and VAPID readiness tests | Pass |
 | Real crossing, no repeated level | Ordered observation, crossing and idempotency tests | Pass |
 | Correct BUY classification and ranking | Threshold-relative score tests map every strategy cutoff to 50%; BUY/WAIT derives from `meta_score >= cutoff` despite contradictory saved Booleans; regression reproduces a higher raw WAIT score and verifies the valid BUY ranks above it across list/detail/home/publication paths | Pass |
+| Newly approved-stock model coverage | The prediction role receives a fresh database-backed active-symbol source at each five-minute boundary. Tests activate a symbol after application startup, prove it triggers exactly one warm-state rebuild and reaches inference with the warmup fallback, then prove unchanged scans avoid rewarming. Deactivated symbols are removed from the persisted snapshot and transient catalog read failures retain the last known-good set | Pass (focused regression) |
 | Watchlist-only BUY transition | Publication lifecycle and prior-signal-state tests derive BUY from raw score/cutoff and reject repeated state | Pass |
 | Removed-stock cleanup and owner notice | Multi-owner event/deletion test plus injected rollback failure | Pass |
 | Durable email/Web Push delivery | Completion, retry/backoff, stale claim and expired endpoint tests | Pass |

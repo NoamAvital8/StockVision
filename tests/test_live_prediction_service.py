@@ -15,7 +15,8 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 WEB_ROOT = PROJECT_ROOT / "stockvision_landing" / "web"
 sys.path.insert(0, str(WEB_ROOT))
 
-from website import create_app
+from website import create_app, db
+from website.models import ManagedSymbol
 from website.services.live_prediction_service import LivePredictionService
 from website.services.live_prediction_service import calibrated_display_score
 from website.services.live_prediction_service import next_scheduled_run
@@ -201,6 +202,36 @@ def test_live_schedule_defaults_are_fixed_in_code(monkeypatch, tmp_path):
 
     assert service.interval_minutes == 5
     assert service.schedule_second == 0
+
+
+def test_prediction_worker_symbol_source_reads_catalog_changes(monkeypatch):
+    """Expose post-startup administrator approvals to the prediction worker.
+
+    :param monkeypatch: Pytest environment isolation helper.
+    :return: Nothing. A symbol activated after app creation appears in a fresh
+        source read without recreating the application or prediction service.
+    """
+    monkeypatch.setenv("STOCKVISION_SERVICE_ROLE", "prediction")
+    app = create_app(
+        {
+            "TESTING": True,
+            "LIVE_PREDICTIONS_ENABLED": False,
+            "SQLALCHEMY_DATABASE_URI": "sqlite://",
+        }
+    )
+    service = app.extensions["live_prediction_service"]
+    assert service.symbol_source is not None
+
+    before = service.symbol_source()
+    dynamic_symbol = "ZZZZ"
+    with app.app_context():
+        db.session.add(ManagedSymbol(symbol=dynamic_symbol, is_active=True))
+        db.session.commit()
+
+    after = service.symbol_source()
+
+    assert dynamic_symbol not in before
+    assert dynamic_symbol in after
 
 
 def test_prediction_status_routes_and_meta_score_ordering_work_while_disabled(monkeypatch):

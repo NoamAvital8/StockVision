@@ -256,6 +256,7 @@ class LivePredictionService:
             None,
         ]
         | None = None,
+        symbol_source: Callable[[], list[str] | tuple[str, ...]] | None = None,
     ) -> None:
         self.project_root = Path(project_root or resolve_project_root()).resolve()
         default_state_path = (
@@ -266,6 +267,7 @@ class LivePredictionService:
         self.state_path = Path(state_path or default_state_path).resolve()
         self.logger = logger or logging.getLogger(__name__)
         self.publication_callback = publication_callback
+        self.symbol_source = symbol_source
 
         self.interval_minutes = LIVE_PREDICTION_INTERVAL_MINUTES
         self.schedule_second = LIVE_PREDICTION_SECOND
@@ -534,7 +536,7 @@ class LivePredictionService:
                 )
                 if self._stop_event.wait(wait_seconds):
                     break
-                self.run_prediction_cycle()
+                self.run_scheduled_prediction_cycle()
         except Exception as exc:
             self.logger.exception("Live prediction service stopped during startup")
             self._set_status(
@@ -544,6 +546,81 @@ class LivePredictionService:
                 initialized=False,
                 next_run_at=None,
             )
+
+    def _refresh_active_symbols(self) -> bool:
+        """Synchronize worker symbols with the current managed-stock catalog.
+
+        The web application changes active symbols without restarting the
+        prediction container. This refresh runs only at scheduled boundaries;
+        a changed set is persisted immediately so removed symbols cannot leave
+        stale scores in the web snapshot.
+
+        Returns:
+            ``True`` when the configured symbol set changed, otherwise
+            ``False``. Database failures retain the last known-good set.
+        """
+        if self.symbol_source is None:
+            return False
+        try:
+            discovered = self.symbol_source()
+            if isinstance(discovered, (str, bytes)):
+                raise TypeError("symbol source must return a collection")
+            refreshed = sorted(
+                {
+                    str(symbol).strip().upper()
+                    for symbol in discovered
+                    if str(symbol).strip()
+                }
+            )
+        except Exception as exc:
+            self.logger.warning(
+                "Could not refresh active prediction symbols: %s",
+                type(exc).__name__,
+            )
+            return False
+
+        with self._lock:
+            if refreshed == self._symbols:
+                return False
+            previous_count = len(self._symbols)
+            active = set(refreshed)
+            self._symbols = refreshed
+            self._predictions = {
+                symbol: prediction
+                for symbol, prediction in self._predictions.items()
+                if symbol in active
+            }
+            self._status.update(
+                {
+                    "symbols_configured": len(refreshed),
+                    "symbols_predicted": len(self._predictions),
+                }
+            )
+
+        self._persist()
+        self.logger.info(
+            "Active prediction symbols changed from %d to %d; rebuilding warm state.",
+            previous_count,
+            len(refreshed),
+        )
+        return True
+
+    def run_scheduled_prediction_cycle(self) -> bool:
+        """Refresh the catalog and run one scheduled inference cycle.
+
+        A catalog change rebuilds warm feature state before inference and uses
+        the newest warmup candle as a startup fallback. Unchanged cycles avoid
+        that extra work.
+
+        Returns:
+            Whether the prediction cycle produced at least one result.
+        """
+        symbols_changed = self._refresh_active_symbols()
+        if symbols_changed:
+            self._initialize()
+        return self.run_prediction_cycle(
+            use_startup_fallback=symbols_changed,
+        )
 
     def _import_pipeline(self):
         root_text = str(self.project_root)
@@ -963,6 +1040,7 @@ def get_live_prediction_service(
         None,
     ]
     | None = None,
+    symbol_source: Callable[[], list[str] | tuple[str, ...]] | None = None,
 ) -> LivePredictionService:
     global _service
     with _service_lock:
@@ -973,6 +1051,7 @@ def get_live_prediction_service(
                 logger=logger,
                 symbols=symbols,
                 publication_callback=publication_callback,
+                symbol_source=symbol_source,
             )
             atexit.register(_service.stop)
         return _service
