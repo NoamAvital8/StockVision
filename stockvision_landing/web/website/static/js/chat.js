@@ -398,8 +398,10 @@
     const body = fragment.querySelector("[data-chat-message-body]");
     const mediaRoot = fragment.querySelector("[data-chat-message-media]");
     const time = fragment.querySelector("[data-chat-message-time]");
+    const expires = fragment.querySelector("[data-chat-message-expires]");
     const read = fragment.querySelector("[data-chat-message-read]");
-    if (!article || !author || !body || !mediaRoot || !time || !read) {
+    const deleteRoot = fragment.querySelector("[data-chat-message-delete]");
+    if (!article || !author || !body || !mediaRoot || !time || !expires || !read || !deleteRoot) {
       return null;
     }
 
@@ -444,7 +446,27 @@
       time.dateTime = isoValue;
     }
     time.textContent = displayTimestamp(message);
-    read.hidden = !(mine && message.read_at);
+    if (message.expires_at) {
+      expires.textContent = `תימחק: ${displayTimestamp({created_at: message.expires_at})}`;
+      expires.hidden = false;
+    }
+    read.hidden = app.dataset.selfChat === "true" || !(mine && message.read_at);
+    if (app.dataset.selfChat === "true" && typeof message.delete_url === "string") {
+      const deleteForm = document.createElement("form");
+      const csrf = document.createElement("input");
+      const button = document.createElement("button");
+      deleteForm.method = "post";
+      deleteForm.action = message.delete_url;
+      csrf.type = "hidden";
+      csrf.name = "csrf_token";
+      csrf.value = csrfInput ? csrfInput.value : "";
+      button.type = "submit";
+      button.className = "chat-message-delete";
+      button.textContent = "מחיקה";
+      button.setAttribute("aria-label", "מחיקת ההודעה לצמיתות");
+      deleteForm.append(csrf, button);
+      deleteRoot.appendChild(deleteForm);
+    }
     return article;
   }
 

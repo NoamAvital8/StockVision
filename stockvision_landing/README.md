@@ -57,6 +57,17 @@ The project is for research and learning. Its output is not investment advice.
   in-page notices, and Web Push for subscribed recipients. A message requires
   1-2,000 text characters and may include either one image or one constrained
   MP4 video; each attachment is capped at 1 MiB.
+- One revocable API key per verified account. Only its SHA-256 digest is stored,
+  the complete key is displayed once, and the text-only
+  `POST /api/v1/messages` endpoint reuses chat validation, idempotency and
+  durable send quotas. The recipient may be another verified user or the key
+  owner.
+- A private self-conversation with permanent per-message and clear-all deletion.
+  Users can enable a temporary mode in which only new self-messages expire
+  seven days after creation; existing messages remain permanent. Deletion
+  removes message text and media immediately; a content-free send timestamp can
+  remain for at most the rolling 24-hour quota window so deletion cannot reset
+  abuse limits.
 - Chat sends have independent base limits of 30/minute and 100/hour per user
   plus 150/minute and 500/hour per IP. Attachment attempts also have tighter
   limits of 10/hour per user and 50/hour per IP. A PostgreSQL-serialized ledger
@@ -928,6 +939,42 @@ python .\main.py
 
 Stop with `Ctrl+C`. SQLite remains supported for isolated development/tests;
 the Compose deployment uses PostgreSQL.
+
+## Message API
+
+Create or rotate the single active key on `/account`. The complete value is
+shown only in that response; the database stores a digest and a short display
+prefix. Rotating or revoking the key invalidates the old value immediately.
+Keep the key outside source control and send it only over HTTPS.
+
+The API accepts text messages only. `recipient` is an exact username
+(case-insensitive), `message` contains 1-2,000 non-blank characters, and
+`idempotency_key` is a caller-generated UUID that may be reused only for an
+identical retry:
+
+```powershell
+$env:STOCKVISION_API_KEY = "sv_live_replace_with_the_once_displayed_key"
+$body = @{
+  recipient = "ExampleUser"
+  message = "Hello from the StockVision API"
+  idempotency_key = [guid]::NewGuid().ToString()
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri "https://stockvision.duckdns.org/api/v1/messages" `
+  -Headers @{ Authorization = "Bearer $env:STOCKVISION_API_KEY" } `
+  -ContentType "application/json" `
+  -Body $body
+```
+
+A new message returns HTTP `201`; an exact idempotent retry returns `200` with
+`created: false`. Invalid/revoked credentials return `401`, unknown recipients
+return `404`, conflicting UUID reuse returns `409`, quota exhaustion returns
+`429`, and a temporary service failure returns `503`. The API key has
+30/minute and 100/hour limits; API and browser sends jointly consume the same
+durable 200-successful-messages/rolling-24-hours account quota. Sending to the
+key owner's username creates a self-message.
 
 ## Tests
 

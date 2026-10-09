@@ -24,8 +24,13 @@ from sqlalchemy import func
 from sqlalchemy.exc import IntegrityError
 
 from . import db, ip_rate_limit_key, limiter
-from .models import User, utc_now
-from .services import account_service, email_service, human_verification_service
+from .models import User, UserApiKey, utc_now
+from .services import (
+    account_service,
+    api_key_service,
+    email_service,
+    human_verification_service,
+)
 from .services.account_email_dispatcher import AccountEmailDispatcher
 
 
@@ -587,11 +592,58 @@ def account() -> Response:
 
     :return: A private, no-store page containing the permanent deletion form.
     """
+    return _render_account_template(200)
+
+
+def _render_account_template(status_code: int, **context: object) -> Response:
+    """Render account controls while preserving current API-key state."""
     return _render_auth_template(
         "account.html",
-        200,
+        status_code,
         active_page="account",
+        api_key=UserApiKey.query.filter_by(user_id=current_user.id).first(),
+        **context,
     )
+
+
+@auth.post("/account/api-key")
+@login_required
+@limiter.limit("5 per hour")
+@limiter.limit("20 per hour", key_func=ip_rate_limit_key)
+def create_api_key() -> Response:
+    """Create or rotate the user's single API key and reveal it once."""
+    try:
+        token = api_key_service.create_or_replace_key(current_user.id)
+    except api_key_service.ApiKeyPersistenceError:
+        flash("לא ניתן ליצור מפתח API כרגע. נסו שוב מאוחר יותר.", "error")
+        response = redirect(url_for("auth.account"))
+        response.status_code = 303
+        response.headers["Retry-After"] = "5"
+        return response
+    return _render_account_template(
+        201,
+        newly_generated_api_key=token,
+    )
+
+
+@auth.post("/account/api-key/revoke")
+@login_required
+@limiter.limit("5 per hour")
+@limiter.limit("20 per hour", key_func=ip_rate_limit_key)
+def revoke_api_key() -> Response:
+    """Immediately revoke the user's active API key."""
+    try:
+        removed = api_key_service.revoke_key(current_user.id)
+    except api_key_service.ApiKeyPersistenceError:
+        flash("לא ניתן לבטל את מפתח ה-API כרגע. נסו שוב מאוחר יותר.", "error")
+        response = redirect(url_for("auth.account"))
+        response.headers["Retry-After"] = "5"
+        return response
+    flash(
+        "מפתח ה-API בוטל." if removed else "אין מפתח API פעיל.",
+        "success",
+    )
+    return redirect(url_for("auth.account"))
 
 
 @auth.route("/account/delete", methods=["POST"])
@@ -611,11 +663,7 @@ def delete_account() -> Response:
     """
     if "password" in request.files or "confirm_username" in request.files:
         flash("יש להזין סיסמה ושם משתמש כטקסט בלבד.", "error")
-        return _render_auth_template(
-            "account.html",
-            400,
-            active_page="account",
-        )
+        return _render_account_template(400)
 
     user_id = current_user.id
     try:
@@ -626,18 +674,10 @@ def delete_account() -> Response:
         )
     except account_service.AccountDeletionError as exc:
         flash(str(exc), "error")
-        return _render_auth_template(
-            "account.html",
-            exc.status_code,
-            active_page="account",
-        )
+        return _render_account_template(exc.status_code)
     except account_service.AccountDeletionPersistenceError:
         flash("לא ניתן למחוק את החשבון כרגע. נסו שוב מאוחר יותר.", "error")
-        response = _render_auth_template(
-            "account.html",
-            503,
-            active_page="account",
-        )
+        response = _render_account_template(503)
         response.headers["Retry-After"] = "5"
         return response
 

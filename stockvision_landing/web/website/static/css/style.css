@@ -1696,6 +1696,29 @@ svg {
   margin-bottom: 22px;
 }
 
+.account-api-card {
+  margin: 1.5rem 0;
+  padding: 1.25rem;
+  border: 1px solid rgba(33, 91, 138, 0.22);
+  border-radius: 16px;
+  background: rgba(235, 246, 255, 0.58);
+}
+
+.account-api-card form {
+  display: inline-block;
+  margin: 0.35rem 0.35rem 0 0;
+}
+
+.api-key-reveal {
+  display: grid;
+  gap: 0.55rem;
+  margin: 1rem 0;
+  padding: 0.9rem;
+  border-radius: 12px;
+  background: #fff7d6;
+  overflow-wrap: anywhere;
+}
+
 .account-danger-card {
   padding: clamp(20px, 4vw, 30px);
   border: 1px solid rgba(255, 85, 111, 0.42);

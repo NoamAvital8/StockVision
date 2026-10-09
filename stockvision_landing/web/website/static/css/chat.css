@@ -309,6 +309,30 @@
   font-size: 0.8rem;
 }
 
+.chat-self-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid rgba(50, 91, 126, 0.16);
+  background: rgba(237, 247, 255, 0.7);
+}
+
+.chat-self-controls form {
+  margin: 0;
+}
+
+.chat-message-delete {
+  border: 0;
+  padding: 0;
+  color: #a72b2b;
+  background: transparent;
+  font: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
 .chat-history-wrap {
   position: relative;
   display: grid;

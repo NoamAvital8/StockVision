@@ -1,6 +1,6 @@
 # StockVision Verification Report
 
-Date: 1 September 2026
+Date: 9 October 2026
 
 Baseline: deployed release `112be72fbfd0bcbca2daa4d71a53f933eea45e06`; successful GitHub Actions run `33520505554`; current post-release test-audit working tree
 
@@ -40,7 +40,7 @@ the complete regression result.
 
 ```text
 python -m pytest -q
-Final full regression result: 860 passed, 8 skipped, 0 warnings in 1217.26 seconds from 868 collected cases.
+Final full regression result: 865 passed, 8 skipped, 0 warnings in 290.20 seconds from 873 collected cases.
 ```
 
 No test failed and no warning was emitted. The eight local skips are exactly
@@ -57,6 +57,7 @@ Affected-feature evidence table for the current working tree:
 
 | Scope | Result |
 |---|---|
+| API-key messaging and temporary self-chat | 6 focused cases passed, covering one digest-only active key, one-time display, rotation/revocation, bearer authentication, text sends to another user and self, exact idempotent retry, invalid requests, self-only permanent deletion, seven-day expiry for new messages only, physical cleanup, retained content-free quota timestamps, and an in-place legacy SQLite migration |
 | Forum video/scanner service | 27 cases passed within the combined media regression |
 | Dedicated comment/reply media and health regression | 65 passed in 37.62s |
 | Reaction pages, chat-demo cold seed, and container wiring | 25 passed in 11.52s; real browser checks also covered owner links, post/comment lists, deleted-user display, desktop layout, 390×844 layout, and a clean console |
@@ -107,6 +108,7 @@ recorded separately and does not stand in for the current chat checks.
 
 | Feature / risk | Automated evidence | Result |
 |---|---|---|
+| API-key messaging and self-chat retention | One active key per verified account with digest-only persistence and once-only reveal; immediate rotation/revocation; bearer-authenticated text-only sends reuse chat validation, idempotency, per-key/IP limits and the durable account quota; self-messages are read immediately and create no Push event; temporary mode affects only new rows, hides them at exactly seven days and physically removes them plus media on the five-minute cleanup cycle; individual/clear-all deletion is self-only and retains no body or media | Pass (focused and full regression) |
 | Permanent account deletion | Authenticated account page, current-password and exact-username confirmation, user and IP limits, credential/private-record cleanup, immediate old-login rejection, reusable identity, administrator audit-reference nulling, retained anonymous public activity, final-admin protection, and cascade deletion of private conversations/messages/chat media/chat events when either participant leaves. Recipient deletion may retain only a surviving sender/time quota row with no recipient, body, media or message reference | Pass (focused regression) |
 | Anonymous support retention | Fresh-schema and legacy migration tests prove nullable `user_id` plus `ON DELETE SET NULL`; deletion retains original report text/time, renders the exact label `משתמש שנמחק`, removes former username/email, and lets admins close/note the report without queuing an impossible notification | Pass |
 | Anonymous forum retention | Fresh and legacy schemas retain posts, comments/replies, images/videos, likes and dislikes; nullable SET-NULL ownership removes the old account identity, every relevant template renders `משתמש שנמחק`, and discussion can continue without notifying a missing author | Pass |

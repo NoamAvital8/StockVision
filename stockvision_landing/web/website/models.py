@@ -86,6 +86,12 @@ class User(UserMixin, db.Model):
         cascade="all, delete-orphan",
         lazy=True,
     )
+    api_key = db.relationship(
+        "UserApiKey",
+        back_populates="user",
+        cascade="all, delete-orphan",
+        uselist=False,
+    )
 
     def set_password(self, password: str) -> None:
         """Hash and store a password that was validated by the service layer.
@@ -123,6 +129,29 @@ class User(UserMixin, db.Model):
             self.email_verified_at is not None
             and AdminUser.query.filter_by(user_id=self.id).first() is not None
         )
+
+
+class UserApiKey(db.Model):
+    """Store the digest for a user's single revocable API key."""
+
+    __tablename__ = "user_api_key"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("user.id", ondelete="CASCADE"),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    token_digest = db.Column(
+        db.String(64), unique=True, nullable=False, index=True
+    )
+    token_prefix = db.Column(db.String(16), nullable=False)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    last_used_at = db.Column(db.DateTime, nullable=True)
+
+    user = db.relationship("User", back_populates="api_key")
 
 
 class AccountToken(db.Model):

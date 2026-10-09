@@ -26,6 +26,7 @@ MAX_INITIAL_CONTACTS = 50
 MAX_CONTACT_SEARCH_RESULTS = 20
 MAX_CONTACT_SEARCH_LENGTH = 30
 MAX_DATABASE_INTEGER = 2_147_483_647
+SELF_MESSAGE_LIFETIME = timedelta(days=7)
 
 
 class ChatDomainError(ValueError):
@@ -101,7 +102,7 @@ def normalize_client_token(value: object) -> str:
 
 
 def verified_recipient(recipient_id: object, sender_id: int) -> User:
-    """Return one verified recipient while rejecting self-addressed chats."""
+    """Return one verified recipient, including the sender for self-chat."""
     if isinstance(recipient_id, bool):
         raise ChatNotFoundError()
     if isinstance(recipient_id, int):
@@ -119,8 +120,6 @@ def verified_recipient(recipient_id: object, sender_id: int) -> User:
         raise ChatNotFoundError()
     if normalized_id <= 0 or normalized_id > MAX_DATABASE_INTEGER:
         raise ChatNotFoundError()
-    if normalized_id == sender_id:
-        raise ChatDomainError("לא ניתן לשלוח הודעה לעצמך.")
     recipient = User.query.filter_by(id=normalized_id).first()
     if recipient is None or recipient.email_verified_at is None:
         raise ChatNotFoundError()
@@ -130,11 +129,8 @@ def verified_recipient(recipient_id: object, sender_id: int) -> User:
 def initial_contacts(user_id: int) -> list[User]:
     """Return a bounded alphabetical starter list of verified recipients."""
     return (
-        User.query.filter(
-            User.id != user_id,
-            User.email_verified_at.is_not(None),
-        )
-        .order_by(func.lower(User.username).asc(), User.id.asc())
+        User.query.filter(User.email_verified_at.is_not(None))
+        .order_by((User.id != user_id).asc(), func.lower(User.username).asc(), User.id.asc())
         .limit(MAX_INITIAL_CONTACTS)
         .all()
     )
@@ -149,10 +145,7 @@ def search_contacts(user_id: int, query: object) -> list[User]:
         raise ChatDomainError(
             f"החיפוש יכול להכיל עד {MAX_CONTACT_SEARCH_LENGTH} תווים."
         )
-    filters = [
-        User.id != user_id,
-        User.email_verified_at.is_not(None),
-    ]
+    filters = [User.email_verified_at.is_not(None)]
     if normalized:
         escaped = (
             normalized.replace("\\", "\\\\")
@@ -162,7 +155,7 @@ def search_contacts(user_id: int, query: object) -> list[User]:
         filters.append(User.username.ilike(f"%{escaped}%", escape="\\"))
     return (
         User.query.filter(*filters)
-        .order_by(func.lower(User.username).asc(), User.id.asc())
+        .order_by((User.id != user_id).asc(), func.lower(User.username).asc(), User.id.asc())
         .limit(MAX_CONTACT_SEARCH_RESULTS)
         .all()
     )
@@ -170,9 +163,20 @@ def search_contacts(user_id: int, query: object) -> list[User]:
 
 def participant_pair(first_user_id: int, second_user_id: int) -> tuple[int, int]:
     """Return the canonical ordered pair used by conversation uniqueness."""
-    if first_user_id == second_user_id:
-        raise ChatDomainError("לא ניתן לפתוח שיחה עם עצמך.")
     return tuple(sorted((first_user_id, second_user_id)))
+
+
+def verified_recipient_by_username(username: object, sender_id: int) -> User:
+    """Resolve an exact verified username for the bearer-token API."""
+    if not isinstance(username, str):
+        raise ChatNotFoundError()
+    normalized = username.strip()
+    if not normalized or len(normalized) > 30:
+        raise ChatNotFoundError()
+    recipient = User.query.filter(func.lower(User.username) == normalized.casefold()).first()
+    if recipient is None or recipient.email_verified_at is None:
+        raise ChatNotFoundError()
+    return recipient
 
 
 def find_conversation(
@@ -373,6 +377,12 @@ def send_message(
             image_filename=image_filename,
             video_filename=video_filename,
             created_at=moment,
+            expires_at=(
+                moment + SELF_MESSAGE_LIFETIME
+                if sender_id == recipient_id and conversation.temporary_mode
+                else None
+            ),
+            read_at=moment if sender_id == recipient_id else None,
         )
         db.session.add(message)
         db.session.flush()
@@ -435,7 +445,10 @@ def conversation_messages(
     page_size = maximum if limit is None else min(maximum, limit)
     if isinstance(page_size, bool) or not isinstance(page_size, int) or page_size <= 0:
         raise ChatDomainError("מגבלת מספר ההודעות אינה תקינה.")
-    query = ChatMessage.query.filter_by(conversation_id=conversation.id)
+    moment = utc_now()
+    query = ChatMessage.query.filter_by(conversation_id=conversation.id).filter(
+        or_(ChatMessage.expires_at.is_(None), ChatMessage.expires_at > moment)
+    )
     if before_id is not None:
         query = query.filter(ChatMessage.id < before_id)
         messages = (
@@ -464,6 +477,7 @@ def conversation_messages(
         and ChatMessage.query.filter(
             ChatMessage.conversation_id == conversation.id,
             ChatMessage.id < first_id,
+            or_(ChatMessage.expires_at.is_(None), ChatMessage.expires_at > moment),
         ).first()
     )
     return messages, has_older
@@ -489,12 +503,14 @@ def conversation_summaries(user_id: int) -> list[dict[str, object]]:
     last_messages: dict[int, ChatMessage] = {}
     unread_counts: dict[int, int] = {}
     if conversation_ids:
+        moment = utc_now()
         last_message_rows = (
             db.session.query(
                 ChatMessage.conversation_id,
                 func.max(ChatMessage.id).label("message_id"),
             )
             .filter(ChatMessage.conversation_id.in_(conversation_ids))
+            .filter(or_(ChatMessage.expires_at.is_(None), ChatMessage.expires_at > moment))
             .group_by(ChatMessage.conversation_id)
             .all()
         )
@@ -516,6 +532,7 @@ def conversation_summaries(user_id: int) -> list[dict[str, object]]:
                     ChatMessage.conversation_id.in_(conversation_ids),
                     ChatMessage.recipient_id == user_id,
                     ChatMessage.read_at.is_(None),
+                    or_(ChatMessage.expires_at.is_(None), ChatMessage.expires_at > moment),
                 )
                 .group_by(ChatMessage.conversation_id)
                 .all()
@@ -543,7 +560,10 @@ def conversation_summaries(user_id: int) -> list[dict[str, object]]:
 
 def unread_count(user_id: int) -> int:
     """Count all unread private messages for one recipient."""
-    return ChatMessage.query.filter_by(recipient_id=user_id, read_at=None).count()
+    moment = utc_now()
+    return ChatMessage.query.filter_by(recipient_id=user_id, read_at=None).filter(
+        or_(ChatMessage.expires_at.is_(None), ChatMessage.expires_at > moment)
+    ).count()
 
 
 def sent_read_through_id(
@@ -568,8 +588,10 @@ def sent_read_through_id(
 def unread_summary(user_id: int) -> dict[str, object]:
     """Return generic unread metadata without exposing message bodies."""
     count = unread_count(user_id)
+    moment = utc_now()
     newest = (
         ChatMessage.query.filter_by(recipient_id=user_id, read_at=None)
+        .filter(or_(ChatMessage.expires_at.is_(None), ChatMessage.expires_at > moment))
         .order_by(ChatMessage.id.desc())
         .first()
     )
@@ -607,3 +629,104 @@ def mark_conversation_read(
         current_app.logger.exception("Could not mark private chat as read.")
         raise ChatPersistenceError("The chat state could not be saved.") from exc
     return updated
+
+
+def set_self_conversation_temporary_mode(user_id: int, enabled: bool) -> ChatConversation:
+    """Enable or disable seven-day expiry for future self-messages."""
+    try:
+        conversation = find_conversation(user_id, user_id, lock=True)
+        if conversation is None:
+            moment = utc_now()
+            conversation = ChatConversation(
+                participant_one_id=user_id,
+                participant_two_id=user_id,
+                created_at=moment,
+                last_message_at=moment,
+            )
+            db.session.add(conversation)
+        conversation.temporary_mode = bool(enabled)
+        db.session.commit()
+        return conversation
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        raise ChatPersistenceError("The self-chat setting could not be saved.") from exc
+
+
+def delete_self_message(user_id: int, message_id: int) -> tuple[str | None, str | None]:
+    """Permanently remove one self-message body and any attachment reference."""
+    try:
+        message = ChatMessage.query.filter_by(
+            id=message_id,
+            sender_id=user_id,
+            recipient_id=user_id,
+        ).with_for_update().first()
+        if message is None:
+            raise ChatNotFoundError("ההודעה לא נמצאה.")
+        conversation = message.conversation
+        filenames = (message.image_filename, message.video_filename)
+        db.session.delete(message)
+        db.session.flush()
+        newest = ChatMessage.query.filter_by(conversation_id=conversation.id).order_by(
+            ChatMessage.created_at.desc(), ChatMessage.id.desc()
+        ).first()
+        if newest is None:
+            conversation.last_message_at = conversation.created_at
+        else:
+            conversation.last_message_at = newest.created_at
+        db.session.commit()
+        return filenames
+    except ChatDomainError:
+        db.session.rollback()
+        raise
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        raise ChatPersistenceError("The self-message could not be deleted.") from exc
+
+
+def clear_self_conversation(user_id: int) -> list[tuple[str | None, str | None]]:
+    """Permanently remove all self-message content while retaining quota rows."""
+    try:
+        conversation = find_conversation(user_id, user_id, lock=True)
+        if conversation is None:
+            return []
+        messages = ChatMessage.query.filter_by(conversation_id=conversation.id).all()
+        filenames = [(row.image_filename, row.video_filename) for row in messages]
+        for message in messages:
+            db.session.delete(message)
+        conversation.last_message_at = conversation.created_at
+        db.session.commit()
+        return filenames
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        raise ChatPersistenceError("The self-conversation could not be cleared.") from exc
+
+
+def purge_expired_self_messages(moment: datetime | None = None) -> list[tuple[str | None, str | None]]:
+    """Physically delete expired temporary messages and return media references."""
+    cutoff = moment or utc_now()
+    try:
+        messages = ChatMessage.query.filter(
+            ChatMessage.expires_at.is_not(None),
+            ChatMessage.expires_at <= cutoff,
+            ChatMessage.sender_id == ChatMessage.recipient_id,
+        ).all()
+        filenames = [(row.image_filename, row.video_filename) for row in messages]
+        conversation_ids = {row.conversation_id for row in messages}
+        for message in messages:
+            db.session.delete(message)
+        db.session.flush()
+        for conversation_id in conversation_ids:
+            conversation = db.session.get(ChatConversation, conversation_id)
+            if conversation is None:
+                continue
+            newest = ChatMessage.query.filter_by(conversation_id=conversation_id).order_by(
+                ChatMessage.created_at.desc(), ChatMessage.id.desc()
+            ).first()
+            conversation.last_message_at = (
+                newest.created_at if newest is not None else conversation.created_at
+            )
+        db.session.commit()
+        return filenames
+    except SQLAlchemyError as exc:
+        db.session.rollback()
+        raise ChatPersistenceError("Expired self-messages could not be deleted.") from exc

@@ -54,6 +54,7 @@ PRIVATE_SEED_TABLES = frozenset(
         "chat_conversation",
         "chat_message",
         "chat_message_creation",
+        "user_api_key",
     }
 )
 REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
@@ -76,6 +77,7 @@ REQUIRED_RUNTIME_TABLES = REQUIRED_DATABASE_TABLES | frozenset(
         "chat_conversation",
         "chat_message",
         "chat_message_creation",
+        "user_api_key",
     }
 )
 FORUM_REACTION_TABLES = {
@@ -622,6 +624,178 @@ def ensure_account_schema() -> None:
         )
     )
     db.session.commit()
+
+
+def ensure_chat_schema() -> None:
+    """Upgrade persisted chat tables for self-chat and expiring messages."""
+    schema = inspect(db.engine)
+    if "chat_conversation" not in schema.get_table_names():
+        return
+    conversation_columns = {
+        column["name"] for column in schema.get_columns("chat_conversation")
+    }
+    message_columns = {
+        column["name"] for column in schema.get_columns("chat_message")
+    }
+    if db.engine.dialect.name == "postgresql":
+        if "temporary_mode" not in conversation_columns:
+            db.session.execute(
+                text(
+                    "ALTER TABLE chat_conversation ADD COLUMN temporary_mode "
+                    "BOOLEAN NOT NULL DEFAULT FALSE"
+                )
+            )
+        if "expires_at" not in message_columns:
+            db.session.execute(
+                text("ALTER TABLE chat_message ADD COLUMN expires_at TIMESTAMP")
+            )
+        db.session.execute(
+            text(
+                "ALTER TABLE chat_conversation DROP CONSTRAINT IF EXISTS "
+                "ck_chat_conversation_ordered_participants"
+            )
+        )
+        db.session.execute(
+            text(
+                "ALTER TABLE chat_conversation ADD CONSTRAINT "
+                "ck_chat_conversation_ordered_participants CHECK "
+                "(participant_one_id <= participant_two_id)"
+            )
+        )
+        db.session.execute(
+            text(
+                "ALTER TABLE chat_message DROP CONSTRAINT IF EXISTS "
+                "ck_chat_message_distinct_participants"
+            )
+        )
+        db.session.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_chat_message_expires_at "
+                "ON chat_message(expires_at)"
+            )
+        )
+        db.session.commit()
+        return
+
+    if db.engine.dialect.name != "sqlite":
+        return
+    definition = db.session.execute(
+        text(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='chat_conversation'"
+        )
+    ).scalar() or ""
+    message_definition = db.session.execute(
+        text(
+            "SELECT sql FROM sqlite_master WHERE type='table' "
+            "AND name='chat_message'"
+        )
+    ).scalar() or ""
+    needs_rebuild = (
+        "temporary_mode" not in conversation_columns
+        or "expires_at" not in message_columns
+        or "participant_one_id < participant_two_id" in definition
+        or "sender_id <> recipient_id" in message_definition
+    )
+    if not needs_rebuild:
+        return
+    db.session.remove()
+    connection = db.engine.raw_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=OFF")
+        cursor.executescript(
+            """
+            BEGIN;
+            CREATE TABLE chat_conversation_upgrade (
+                id INTEGER NOT NULL PRIMARY KEY,
+                participant_one_id INTEGER NOT NULL,
+                participant_two_id INTEGER NOT NULL,
+                created_at DATETIME NOT NULL,
+                last_message_at DATETIME NOT NULL,
+                temporary_mode BOOLEAN NOT NULL DEFAULT 0,
+                CONSTRAINT uq_chat_conversation_participants UNIQUE
+                    (participant_one_id, participant_two_id),
+                CONSTRAINT ck_chat_conversation_ordered_participants CHECK
+                    (participant_one_id <= participant_two_id),
+                FOREIGN KEY(participant_one_id) REFERENCES user(id) ON DELETE CASCADE,
+                FOREIGN KEY(participant_two_id) REFERENCES user(id) ON DELETE CASCADE
+            );
+            INSERT INTO chat_conversation_upgrade
+                (id, participant_one_id, participant_two_id, created_at,
+                 last_message_at, temporary_mode)
+            SELECT id, participant_one_id, participant_two_id, created_at,
+                   last_message_at, 0
+            FROM chat_conversation;
+            DROP TABLE chat_conversation;
+            ALTER TABLE chat_conversation_upgrade RENAME TO chat_conversation;
+            CREATE INDEX ix_chat_conversation_participant_one_id
+                ON chat_conversation(participant_one_id);
+            CREATE INDEX ix_chat_conversation_participant_two_id
+                ON chat_conversation(participant_two_id);
+            CREATE INDEX ix_chat_conversation_last_message_at
+                ON chat_conversation(last_message_at);
+            CREATE INDEX ix_chat_conversation_last_message
+                ON chat_conversation(last_message_at, id);
+
+            CREATE TABLE chat_message_upgrade (
+                id INTEGER NOT NULL PRIMARY KEY,
+                conversation_id INTEGER NOT NULL,
+                sender_id INTEGER NOT NULL,
+                recipient_id INTEGER NOT NULL,
+                client_token VARCHAR(36) NOT NULL,
+                body TEXT NOT NULL,
+                image_filename VARCHAR(80),
+                video_filename VARCHAR(80),
+                created_at DATETIME NOT NULL,
+                expires_at DATETIME,
+                read_at DATETIME,
+                CONSTRAINT ck_chat_message_body_length CHECK
+                    (length(trim(body)) BETWEEN 1 AND 2000),
+                CONSTRAINT ck_chat_message_single_media CHECK
+                    (image_filename IS NULL OR video_filename IS NULL),
+                CONSTRAINT ck_chat_message_client_token_length CHECK
+                    (length(client_token) = 36),
+                CONSTRAINT uq_chat_message_sender_client_token UNIQUE
+                    (sender_id, client_token),
+                FOREIGN KEY(conversation_id) REFERENCES chat_conversation(id)
+                    ON DELETE CASCADE,
+                FOREIGN KEY(sender_id) REFERENCES user(id) ON DELETE CASCADE,
+                FOREIGN KEY(recipient_id) REFERENCES user(id) ON DELETE CASCADE
+            );
+            INSERT INTO chat_message_upgrade
+                (id, conversation_id, sender_id, recipient_id, client_token,
+                 body, image_filename, video_filename, created_at, expires_at,
+                 read_at)
+            SELECT id, conversation_id, sender_id, recipient_id, client_token,
+                   body, image_filename, video_filename, created_at, NULL,
+                   read_at
+            FROM chat_message;
+            DROP TABLE chat_message;
+            ALTER TABLE chat_message_upgrade RENAME TO chat_message;
+            CREATE INDEX ix_chat_message_conversation_id
+                ON chat_message(conversation_id);
+            CREATE INDEX ix_chat_message_sender_id ON chat_message(sender_id);
+            CREATE INDEX ix_chat_message_recipient_id ON chat_message(recipient_id);
+            CREATE INDEX ix_chat_message_created_at ON chat_message(created_at);
+            CREATE INDEX ix_chat_message_expires_at ON chat_message(expires_at);
+            CREATE INDEX ix_chat_message_read_at ON chat_message(read_at);
+            CREATE INDEX ix_chat_message_image_filename ON chat_message(image_filename);
+            CREATE INDEX ix_chat_message_video_filename ON chat_message(video_filename);
+            CREATE INDEX ix_chat_message_conversation_id_id
+                ON chat_message(conversation_id, id);
+            CREATE INDEX ix_chat_message_recipient_unread
+                ON chat_message(recipient_id, read_at, id);
+            COMMIT;
+            """
+        )
+        cursor.execute("PRAGMA foreign_keys=ON")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()
 
 
 def ensure_forum_schema() -> None:

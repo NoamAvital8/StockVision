@@ -9,6 +9,37 @@
     <h1>החשבון שלי</h1>
     <p>מחוברים בתור <strong>{{ current_user.username }}</strong></p>
 
+    <section class="account-api-card" aria-labelledby="api-key-title">
+      <h2 id="api-key-title">מפתח API</h2>
+      <p>המפתח מאפשר לשלוח הודעות טקסט בשם החשבון דרך <code>POST /api/v1/messages</code>. שמרו אותו בסוד ואל תכניסו אותו לקוד או ל-Git.</p>
+
+      {% if newly_generated_api_key %}
+        <div class="api-key-reveal" role="status">
+          <strong>זהו העותק היחיד שיוצג. העתיקו אותו עכשיו:</strong>
+          <code dir="ltr">{{ newly_generated_api_key }}</code>
+        </div>
+      {% endif %}
+
+      {% if api_key %}
+        <p>מפתח פעיל: <code dir="ltr">{{ api_key.token_prefix }}…</code></p>
+        <p>נוצר: {{ api_key.created_at|israel_datetime }}{% if api_key.last_used_at %}; שימוש אחרון: {{ api_key.last_used_at|israel_datetime }}{% endif %}</p>
+        <form method="post" action="{{ url_for('auth.create_api_key') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="icon-text-button" type="submit">החלפת המפתח</button>
+        </form>
+        <form method="post" action="{{ url_for('auth.revoke_api_key') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="icon-text-button danger-button" type="submit">ביטול המפתח</button>
+        </form>
+      {% else %}
+        <p>אין כרגע מפתח פעיל.</p>
+        <form method="post" action="{{ url_for('auth.create_api_key') }}">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+          <button class="icon-text-button" type="submit">יצירת מפתח API</button>
+        </form>
+      {% endif %}
+    </section>
+
     <section class="account-danger-card" aria-labelledby="delete-account-title">
       <h2 id="delete-account-title">מחיקת החשבון לצמיתות</h2>
       <p>

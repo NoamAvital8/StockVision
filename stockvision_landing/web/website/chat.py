@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from typing import Any
 
 from flask import (
@@ -26,6 +27,18 @@ from .services import chat_media_service, chat_service, time_service
 
 
 chat = Blueprint("chat", __name__, url_prefix="/chat")
+
+
+@chat.before_request
+def purge_expired_self_messages() -> None:
+    """Remove expired self-message content before serving chat resources."""
+    try:
+        filenames = chat_service.purge_expired_self_messages()
+    except chat_service.ChatPersistenceError:
+        current_app.logger.warning("Could not purge expired self-chat messages.")
+        return
+    for image_filename, video_filename in filenames:
+        chat_media_service.remove_stored_chat_media(image_filename, video_filename)
 
 
 @chat.after_request
@@ -63,6 +76,12 @@ def _serialize_message(message: ChatMessage) -> dict[str, object]:
             message.created_at
         ),
         "read_at": message.read_at.isoformat() if message.read_at else None,
+        "expires_at": message.expires_at.isoformat() if message.expires_at else None,
+        "delete_url": (
+            url_for("chat.delete_self_message", message_id=message.id)
+            if message.sender_id == message.recipient_id == current_user.id
+            else None
+        ),
         "media_type": media_type,
         "media_url": (
             url_for("chat.media", message_id=message.id)
@@ -115,6 +134,10 @@ def _render_chat(
         chat_image_max_bytes=int(current_app.config["CHAT_IMAGE_MAX_BYTES"]),
         chat_video_max_bytes=int(current_app.config["CHAT_VIDEO_MAX_BYTES"]),
         client_token=str(uuid.uuid4()),
+        is_self_chat=bool(
+            selected_user is not None and selected_user.id == current_user.id
+        ),
+        temporary_mode=bool(conversation and conversation.temporary_mode),
     )
     if status_code == 200:
         return rendered
@@ -461,6 +484,70 @@ def unread_count() -> Response:
     return jsonify(summary)
 
 
+@chat.post("/self/temporary-mode")
+@login_required
+@limiter.limit("20 per hour")
+@limiter.limit("60 per hour", key_func=ip_rate_limit_key)
+def set_self_temporary_mode() -> Response:
+    """Apply seven-day expiry to future messages in the user's self-chat."""
+    enabled = request.form.get("enabled") == "1"
+    try:
+        chat_service.set_self_conversation_temporary_mode(current_user.id, enabled)
+    except chat_service.ChatPersistenceError:
+        flash("לא ניתן לעדכן את מצב השיחה כרגע.", "error")
+        response = redirect(url_for("chat.conversation", user_id=current_user.id))
+        response.headers["Retry-After"] = "5"
+        return response
+    flash(
+        "מצב זמני הופעל. הודעות חדשות יימחקו לאחר שבעה ימים."
+        if enabled
+        else "מצב זמני בוטל. הודעות חדשות יישמרו ללא תפוגה.",
+        "success",
+    )
+    return redirect(url_for("chat.conversation", user_id=current_user.id))
+
+
+@chat.post("/self/messages/<int:message_id>/delete")
+@login_required
+@limiter.limit("60 per hour")
+@limiter.limit("180 per hour", key_func=ip_rate_limit_key)
+def delete_self_message(message_id: int) -> Response:
+    """Permanently delete one message only from the caller's self-chat."""
+    try:
+        image_filename, video_filename = chat_service.delete_self_message(
+            current_user.id, message_id
+        )
+    except chat_service.ChatDomainError:
+        abort(404)
+    except chat_service.ChatPersistenceError:
+        flash("לא ניתן למחוק את ההודעה כרגע.", "error")
+        response = redirect(url_for("chat.conversation", user_id=current_user.id))
+        response.headers["Retry-After"] = "5"
+        return response
+    chat_media_service.remove_stored_chat_media(image_filename, video_filename)
+    flash("ההודעה נמחקה לצמיתות.", "success")
+    return redirect(url_for("chat.conversation", user_id=current_user.id))
+
+
+@chat.post("/self/clear")
+@login_required
+@limiter.limit("10 per hour")
+@limiter.limit("30 per hour", key_func=ip_rate_limit_key)
+def clear_self_conversation() -> Response:
+    """Permanently remove every message from the caller's self-chat."""
+    try:
+        filenames = chat_service.clear_self_conversation(current_user.id)
+    except chat_service.ChatPersistenceError:
+        flash("לא ניתן למחוק את ההודעות כרגע.", "error")
+        response = redirect(url_for("chat.conversation", user_id=current_user.id))
+        response.headers["Retry-After"] = "5"
+        return response
+    for image_filename, video_filename in filenames:
+        chat_media_service.remove_stored_chat_media(image_filename, video_filename)
+    flash("כל ההודעות בשיחה העצמית נמחקו לצמיתות.", "success")
+    return redirect(url_for("chat.conversation", user_id=current_user.id))
+
+
 @chat.get("/media/<int:message_id>")
 @login_required
 @limiter.limit("240 per minute")
@@ -470,10 +557,14 @@ def media(message_id: int) -> Response:
     if message_id > chat_service.MAX_DATABASE_INTEGER:
         abort(404)
     message = ChatMessage.query.filter_by(id=message_id).first()
-    if message is None or current_user.id not in {
+    if (
+        message is None
+        or (message.expires_at is not None and message.expires_at <= datetime.utcnow())
+        or current_user.id not in {
         message.sender_id,
         message.recipient_id,
-    }:
+        }
+    ):
         abort(404)
     filename = message.image_filename or message.video_filename
     mimetype = chat_media_service.stored_media_mimetype(filename)

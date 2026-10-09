@@ -557,6 +557,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
         app.before_request(enforce_global_request_limits)
 
     from .admin import admin
+    from .api import api
     from .auth import auth
     from .chat import chat
     from .forum import forum
@@ -591,6 +592,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     app.register_blueprint(notifications)
     app.register_blueprint(forum)
     app.register_blueprint(chat)
+    app.register_blueprint(api)
     app.add_template_filter(
         time_service.format_israel_datetime,
         "israel_datetime",
@@ -859,6 +861,7 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
             database_service.ensure_account_schema()
             database_service.ensure_bug_report_schema()
             database_service.ensure_forum_schema()
+            database_service.ensure_chat_schema()
             if app.config["CHAT_DEMO_SEED_ENABLED"]:
                 chat_demo_seed_service.seed_chat_demo_users(
                     app.config["CHAT_DEMO_PASSWORD"]
@@ -937,6 +940,10 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     notification_dispatcher = NotificationDispatcher(app)
     app.extensions["notification_dispatcher"] = notification_dispatcher
 
+    from .services.self_chat_cleanup_service import SelfChatCleanupService
+    self_chat_cleanup = SelfChatCleanupService(app)
+    app.extensions["self_chat_cleanup_service"] = self_chat_cleanup
+
     from .services.live_prediction_service import (
         get_live_prediction_service,
         reset_live_prediction_service,
@@ -991,5 +998,6 @@ def create_app(test_config: dict[str, object] | None = None) -> Flask:
     ):
         account_email_dispatcher.start()
         notification_dispatcher.start()
+        self_chat_cleanup.start()
 
     return app

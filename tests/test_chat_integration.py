@@ -182,13 +182,13 @@ def test_admin_has_no_private_history_bypass(app: Flask) -> None:
 
 
 def test_recipient_and_cursor_validation_return_defined_errors(app: Flask) -> None:
-    """Reject self, unavailable users, malformed UUIDs, and oversized cursors."""
+    """Allow self while rejecting unavailable users, bad UUIDs, and cursors."""
     sender = create_user(app, "ChatValidationSender")
     unverified = create_user(app, "ChatUnverifiedRecipient", verified=False)
     client = app.test_client()
     login_as(client, sender.username)
 
-    assert _send(client, sender.id, "self message").status_code == 400
+    assert _send(client, sender.id, "self message").status_code == 201
     assert _send(client, 999_999, "missing recipient").status_code == 404
     assert _send(client, unverified.id, "unverified recipient").status_code == 404
     malformed_token = _send(

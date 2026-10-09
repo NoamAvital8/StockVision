@@ -20,6 +20,10 @@ does not receive another message, and a rejected dispatcher event now returns
 HTTP 503 instead of a false success. The authenticated hamburger menu is
 height-limited and vertically scrollable, keeping every user and administrator
 action reachable at short viewport heights or increased browser zoom.
+Each verified user can create one revocable API key from the account page and
+use it to send text messages through `POST /api/v1/messages`. Private chat also
+supports a personal self-conversation, permanent self-message deletion, and an
+optional mode that expires only newly created self-messages after seven days.
 
 ## Run locally
 

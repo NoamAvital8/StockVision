@@ -229,13 +229,18 @@ jobs:
 
           chat_table_count="$(docker compose exec -T database \
             psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
-            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('chat_conversation', 'chat_message', 'chat_message_creation')")"
-          test "$chat_table_count" -eq 3
+            "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('chat_conversation', 'chat_message', 'chat_message_creation', 'user_api_key')")"
+          test "$chat_table_count" -eq 4
 
           chat_constraint_count="$(docker compose exec -T database \
             psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
             "SELECT COUNT(*) FROM information_schema.table_constraints WHERE table_schema = 'public' AND constraint_name IN ('uq_chat_conversation_participants', 'ck_chat_message_body_length', 'ck_chat_message_single_media', 'uq_chat_message_sender_client_token')")"
           test "$chat_constraint_count" -eq 4
+
+          self_chat_column_count="$(docker compose exec -T database \
+            psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Atqc \
+            "SELECT COUNT(*) FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'chat_conversation' AND column_name = 'temporary_mode') OR (table_name = 'chat_message' AND column_name = 'expires_at'))")"
+          test "$self_chat_column_count" -eq 2
 
           chat_anonymous_status="$(curl --silent --output /dev/null \
             --write-out '%{http_code}' http://127.0.0.1:5000/chat)"

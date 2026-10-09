@@ -87,7 +87,6 @@ def test_conversation_requires_one_canonical_unique_participant_pair(
     [
         {"body": ""},
         {"body": "x" * 2001},
-        {"same_participant": True},
         {"image_filename": "a" * 32 + ".png", "video_filename": "b" * 32 + ".mp4"},
         {"client_token": "not-a-36-character-client-token"},
     ],
@@ -105,16 +104,7 @@ def test_message_database_constraints_reject_invalid_content(
         "client_token": str(uuid4()),
         "body": "valid message",
     }
-    same_participant = bool(invalid_values.get("same_participant", False))
-    values.update(
-        {
-            key: value
-            for key, value in invalid_values.items()
-            if key != "same_participant"
-        }
-    )
-    if same_participant:
-        values["recipient_id"] = sender_id
+    values.update(invalid_values)
 
     with app.app_context():
         db.session.add(ChatMessage(**values))

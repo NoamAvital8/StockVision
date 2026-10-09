@@ -17,7 +17,7 @@ class ChatConversation(db.Model):
             name="uq_chat_conversation_participants",
         ),
         db.CheckConstraint(
-            "participant_one_id < participant_two_id",
+            "participant_one_id <= participant_two_id",
             name="ck_chat_conversation_ordered_participants",
         ),
         db.Index(
@@ -47,6 +47,7 @@ class ChatConversation(db.Model):
         nullable=False,
         index=True,
     )
+    temporary_mode = db.Column(db.Boolean, default=False, nullable=False)
 
     participant_one = db.relationship(
         "User",
@@ -84,10 +85,6 @@ class ChatMessage(db.Model):
         db.CheckConstraint(
             "length(trim(body)) BETWEEN 1 AND 2000",
             name="ck_chat_message_body_length",
-        ),
-        db.CheckConstraint(
-            "sender_id <> recipient_id",
-            name="ck_chat_message_distinct_participants",
         ),
         db.CheckConstraint(
             "image_filename IS NULL OR video_filename IS NULL",
@@ -139,6 +136,7 @@ class ChatMessage(db.Model):
     image_filename = db.Column(db.String(80), nullable=True, index=True)
     video_filename = db.Column(db.String(80), nullable=True, index=True)
     created_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+    expires_at = db.Column(db.DateTime, nullable=True, index=True)
     read_at = db.Column(db.DateTime, nullable=True, index=True)
 
     conversation = db.relationship("ChatConversation", back_populates="messages")

@@ -11,6 +11,7 @@
   data-latest-message-id="{{ latest_message_id|default(0, true) }}"
   data-oldest-message-id="{{ oldest_message_id|default(0, true) }}"
   data-media-url-base="{{ url_for('chat.media', message_id=0) }}"
+  data-self-chat="{{ 'true' if is_self_chat else 'false' }}"
   data-contact-search-url="{{ url_for('chat.contact_search') }}"
   {% if selected_user %}
     data-feed-url="{{ url_for('chat.message_feed', user_id=selected_user.id) }}"
@@ -53,7 +54,7 @@
               >
                 <span class="chat-avatar" aria-hidden="true">{{ summary.user.username[:1]|upper }}</span>
                 <span class="chat-contact-copy">
-                  <strong>{{ summary.user.username }}</strong>
+                  <strong>{{ 'הודעות לעצמי' if summary.user.id == current_user.id else summary.user.username }}</strong>
                   <span>{{ summary.last_message_preview if summary.last_message else 'פתיחת שיחה' }}</span>
                 </span>
                 <span
@@ -84,7 +85,7 @@
                 data-user-id="{{ contact.id }}"
               >
                 <span class="chat-avatar" aria-hidden="true">{{ contact.username[:1]|upper }}</span>
-                <strong>{{ contact.username }}</strong>
+                <strong>{{ 'הודעות לעצמי' if contact.id == current_user.id else contact.username }}</strong>
                 <span
                   class="chat-contact-unread"
                   data-chat-contact-unread
@@ -106,10 +107,27 @@
         <header class="chat-panel-header">
           <span class="chat-avatar chat-avatar-large" aria-hidden="true">{{ selected_user.username[:1]|upper }}</span>
           <div>
-            <h2 id="chat-panel-title">{{ selected_user.username }}</h2>
-            <p>שיחה פרטית</p>
+            <h2 id="chat-panel-title">{{ 'הודעות לעצמי' if is_self_chat else selected_user.username }}</h2>
+            <p>{{ 'פתקים פרטיים בחשבון שלך' if is_self_chat else 'שיחה פרטית' }}</p>
           </div>
         </header>
+
+        {% if is_self_chat %}
+          <section class="chat-self-controls" aria-label="הגדרות השיחה העצמית">
+            <form method="post" action="{{ url_for('chat.set_self_temporary_mode') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="enabled" value="{{ '0' if temporary_mode else '1' }}">
+              <button class="chat-file-button" type="submit">
+                {{ 'ביטול מצב זמני' if temporary_mode else 'הפעלת מצב זמני' }}
+              </button>
+            </form>
+            <span>{{ 'הודעות חדשות נמחקות אחרי 7 ימים.' if temporary_mode else 'הודעות חדשות נשמרות ללא תפוגה.' }}</span>
+            <form method="post" action="{{ url_for('chat.clear_self_conversation') }}" onsubmit="return window.confirm('למחוק לצמיתות את כל ההודעות בשיחה העצמית?');">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <button class="chat-remove-attachment" type="submit">מחיקת כל ההודעות</button>
+            </form>
+          </section>
+        {% endif %}
 
         <div class="chat-history-wrap">
           <button
@@ -151,7 +169,14 @@
                 {% endif %}
                 <footer>
                   <time datetime="{{ message.created_at|israel_datetime_iso }}">{{ message.created_at|israel_datetime }}</time>
-                  {% if mine %}<span data-chat-message-read {% if not message.read_at %}hidden{% endif %}>נקראה</span>{% endif %}
+                  {% if message.expires_at %}<span>תימחק: {{ message.expires_at|israel_datetime }}</span>{% endif %}
+                  {% if mine and not is_self_chat %}<span data-chat-message-read {% if not message.read_at %}hidden{% endif %}>נקראה</span>{% endif %}
+                  {% if is_self_chat %}
+                    <form method="post" action="{{ url_for('chat.delete_self_message', message_id=message.id) }}">
+                      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                      <button class="chat-message-delete" type="submit" aria-label="מחיקת ההודעה לצמיתות">מחיקה</button>
+                    </form>
+                  {% endif %}
                 </footer>
               </article>
             {% endfor %}
@@ -183,7 +208,7 @@
           ></textarea>
           <div class="chat-compose-meta">
             <span data-chat-character-count>0 / {{ max_message_body_length }}</span>
-            <span>ניתן לצרף קובץ אחד בלבד.</span>
+            <span>ניתן לצרף קובץ אחד בלבד.{% if is_self_chat and temporary_mode %} ההודעה תימחק בתוך 7 ימים.{% endif %}</span>
           </div>
           <div class="chat-attachment-row">
             <label class="chat-file-button" for="chat-message-image">צירוף תמונה</label>
@@ -231,7 +256,9 @@
       <div data-chat-message-media></div>
       <footer>
         <time data-chat-message-time></time>
+        <span data-chat-message-expires hidden></span>
         <span data-chat-message-read hidden>נקראה</span>
+        <span data-chat-message-delete></span>
       </footer>
     </article>
   </template>

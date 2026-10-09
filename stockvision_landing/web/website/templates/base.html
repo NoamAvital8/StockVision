@@ -55,7 +55,7 @@
             <a class="{% if active_page == 'dashboard' %}active{% endif %}" href="{{ url_for('views.dashboard') }}">המניות שלי</a>
             <a class="{% if active_page == 'personal_area' %}active{% endif %}" href="{{ url_for('forum.personal_area') }}">אזור אישי</a>
             <a class="nav-support-link {% if active_page == 'notifications' %}active{% endif %}" href="{{ url_for('notifications.notifications_overview') }}">ההתראות והפניות שלי</a>
-            <a class="nav-user nav-delete-account {% if active_page == 'account' %}active{% endif %}" href="{{ url_for('auth.account') }}">מחיקת החשבון</a>
+            <a class="nav-user nav-delete-account {% if active_page == 'account' %}active{% endif %}" href="{{ url_for('auth.account') }}">החשבון ו-API</a>
             {% if current_user.is_admin %}
             <a class="{% if active_page == 'admin' %}active{% endif %}" href="{{ url_for('admin.index') }}">ניהול</a>
             <a class="nav-admin-badge" href="{{ url_for('admin.index') }}">משתמש מנהל</a>
