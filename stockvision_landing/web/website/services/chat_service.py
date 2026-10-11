@@ -659,7 +659,7 @@ def delete_self_message(user_id: int, message_id: int) -> tuple[str | None, str 
             id=message_id,
             sender_id=user_id,
             recipient_id=user_id,
-        ).with_for_update().first()
+        ).with_for_update(of=ChatMessage).first()
         if message is None:
             raise ChatNotFoundError("ההודעה לא נמצאה.")
         conversation = message.conversation
