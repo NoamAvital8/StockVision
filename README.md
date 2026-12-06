@@ -1,29 +1,16 @@
 # StockVision
 
-StockVision is a three-service stock-prediction web application: Flask web,
-prediction worker, and PostgreSQL. The repository-root `compose.yaml` delegates
-to the versioned Compose definition under `stockvision_landing`, so the standard
-first-run command works from this directory. Dynamic requests are protected by
-application-wide account and IP budgets in addition to stricter per-action
-limits and durable database quotas. Administrators can approve pending stock
-requests or reject a grouped request with the Hebrew `מחק` action, which
-deletes every pending request for that symbol without activating it.
-The prediction worker reloads administrator-managed symbols at each scheduled
-five-minute scan, warms newly approved stocks, and publishes their model output
-and Signal Score without requiring an application restart.
-Account verification and password-reset email use a five-minute per-account
-cooldown. A failed SMTP attempt releases only its own cooldown reservation so
-the user can retry immediately, and production deployment now proves that SMTP
-accepts a self-addressed account-email check before recording a release. The
-verification-resend page explicitly explains that an already verified account
-does not receive another message, and a rejected dispatcher event now returns
-HTTP 503 instead of a false success. The authenticated hamburger menu is
-height-limited and vertically scrollable, keeping every user and administrator
-action reachable at short viewport heights or increased browser zoom.
-Each verified user can create one revocable API key from the account page and
-use it to send text messages through `POST /api/v1/messages`. Private chat also
-supports a personal self-conversation, permanent self-message deletion, and an
-optional mode that expires only newly created self-messages after seven days.
+StockVision is a stock research and prediction web application developed as a Technion course project. It combines historical market data, machine learning models and a live prediction service with a Hebrew web interface.
+
+## Overview
+
+- Data processing, feature engineering, model training and backtesting in Python.
+- Ten base-model predictions and two meta-model scores, refreshed every five minutes during the trading session.
+- Flask web application with stock charts, technical indicators, watchlists and price notifications.
+- Separate web, prediction worker and PostgreSQL services managed with Docker Compose.
+- Automated tests and CI through GitHub Actions.
+
+The project is intended for research and learning, not investment advice.
 
 ## Run locally
 
@@ -63,10 +50,37 @@ It contains the application and feature explanation, detailed test evidence for
 each feature, and the integrated backend risk assessment required by
 `Proj_Guidelines.pdf`.
 
-## Submission checklist
+## Implementation notes
 
-- Submit the private repository link:
-  <https://github.com/NoamAvital8/stocks-prediction-site---Technion>.
+StockVision is a three-service stock-prediction web application: Flask web,
+prediction worker, and PostgreSQL. The repository-root `compose.yaml` delegates
+to the versioned Compose definition under `stockvision_landing`, so the standard
+first-run command works from this directory. Dynamic requests are protected by
+application-wide account and IP budgets in addition to stricter per-action
+limits and durable database quotas. Administrators can approve pending stock
+requests or reject a grouped request with the Hebrew `מחק` action, which
+deletes every pending request for that symbol without activating it.
+The prediction worker reloads administrator-managed symbols at each scheduled
+five-minute scan, warms newly approved stocks, and publishes their model output
+and Signal Score without requiring an application restart.
+Account verification and password-reset email use a five-minute per-account
+cooldown. A failed SMTP attempt releases only its own cooldown reservation so
+the user can retry immediately, and production deployment now proves that SMTP
+accepts a self-addressed account-email check before recording a release. The
+verification-resend page explicitly explains that an already verified account
+does not receive another message, and a rejected dispatcher event now returns
+HTTP 503 instead of a false success. The authenticated hamburger menu is
+height-limited and vertically scrollable, keeping every user and administrator
+action reachable at short viewport heights or increased browser zoom.
+Each verified user can create one revocable API key from the account page and
+use it to send text messages through `POST /api/v1/messages`. Private chat also
+supports a personal self-conversation, permanent self-message deletion, and an
+optional mode that expires only newly created self-messages after seven days.
+
+## Original course submission checklist
+
+- Submit the repository link:
+  <https://github.com/NoamAvital8/StockVision>.
 - Before submission, confirm that `EladKal6` and `cnoam` have accepted
   collaborator access. Pending invitations do not appear in the accepted
   collaborator list.
@@ -76,4 +90,4 @@ each feature, and the integrated backend risk assessment required by
   specified by the course staff. The poster is not part of this repository
   submission.
 - Submit only after the latest `main` workflow is green in
-  [GitHub Actions](https://github.com/NoamAvital8/stocks-prediction-site---Technion/actions).
+  [GitHub Actions](https://github.com/NoamAvital8/StockVision/actions).
